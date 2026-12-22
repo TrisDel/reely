@@ -52,3 +52,30 @@ Description: TV front end for Jellyfin, with NBA/MLB highlights
  from YouTube, and (with RetroArch) retro games. Managed from a phone
  browser on port 8080.
 
+Package: reely
+Architecture: amd64
+Version: 0.20.0
+Priority: optional
+Section: video
+Maintainer: reely <reely@localhost>
+Installed-Size: 9116
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.0), libmpv2 (>= 0.29), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.2.0), libqt6httpserver6 (>= 6.8.2), libqt6network6 (>= 6.8.2), libqt6opengl6 (>= 6.1.2), libqt6qml6 (>= 6.6.0), libqt6quick6 (>= 6.6.0), libqt6websockets6 (>= 6.6.0), libstdc++6 (>= 11), libva-drm2 (>= 1.1.0), libva2 (>= 2.2.0), cage, qt6-wayland, qml6-module-qtquick, qml6-module-qtquick-controls,
+ qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtquick-effects,
+ qml6-module-qtqml-workerscript, qml6-module-qtqml, qml6-module-qtqml-models,
+ wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, passwd, adduser
+Recommends: intel-media-va-driver-non-free | intel-media-va-driver | mesa-va-drivers, vainfo,
+ firmware-sof-signed, plymouth, plymouth-label
+Suggests: retroarch, libretro-nestopia, libretro-snes9x, libretro-genesisplusgx,
+ libretro-gambatte, libretro-mgba
+Filename: ./reely_0.20.0_amd64.deb
+Size: 5210024
+MD5sum: d7b9d0beb3e539edd1e7226ab0bf8e46
+SHA1: 07bb7b680a47cc609c98d79fb7fb42bf82989f46
+SHA256: 3bce3d545f0a49fa63acf56a833823fdcba17e0234c68f93294b3d51745ae6e5
+SHA512: 8d21b9f1c726b06327d2ec8587bdd69e5b6ddc069edb815f9140ba84e20946f6a726f292978e1e62ccd33254176b5bff5b102fbd1bc8334676e20e997c569ab4
+Description: TV front end for Jellyfin, with NBA/MLB highlights
+ Full-screen on the TV at boot (cage), driven by a remote. Plays your
+ Jellyfin library with hardware video decoding, NBA and MLB game recaps
+ from YouTube, and (with RetroArch) retro games. Managed from a phone
+ browser on port 8080.
+
