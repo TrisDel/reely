@@ -186,7 +186,9 @@ ctest --test-dir build --output-on-failure
   the box from the stick, one Enter, fully automatic; first boot installs
   (drivers, build, retroarch + five libretro cores, yt-dlp seed).
 - **Updates (0.19.0)**: releases are tags on GitHub (TrisDel/reely).
-  .github/workflows/release.yml, on a `v*` tag: checks the tag against
+  .github/workflows/release.yml, on a push to main with a version that has
+  no GitHub release yet (or a `v*` tag; tags can't be pushed from the dev
+  sandbox, so the workflow makes the tag with the release): checks
   CMakeLists.txt and CHANGELOG.md, builds and tests in debian:trixie
   (deb/build-inside.sh), then deploy/release/make-repo.sh makes a flat apt
   repository (Suites ./; Packages, Release, InRelease, Release.gpg; the
