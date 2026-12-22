@@ -6,7 +6,7 @@
       "distribution": "internal",
       "ios": { "resourceClass": "m-medium" }
     },
-    "preview": { "distribution": "internal" },
+    "preview": { "distribution": "internal", "android": { "buildType": "apk" } },
     "production": { "autoIncrement": true }
   },
   "submit": { "production": {} }
