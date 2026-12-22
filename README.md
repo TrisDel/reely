@@ -1,597 +1,202 @@
-# reely
+<p align="center">
+  <img src="icons/reely.png" alt="reely" width="150">
+</p>
 
-A Jellyfin client for the TV, built to feel like an Apple TV: boots into an
-app launcher, works with a 7-button remote, and stays out of the way while
-you watch. The Jellyfin library is the main app; NBA and MLB highlights apps
-share the shelf.
+<h1 align="center">reely</h1>
 
-![Home](docs/screenshots/home.png)
+<p align="center">
+  <b>Your films and series on the big screen, as calm as an Apple TV.</b><br>
+  A small PC under the TV, a simple remote, and nothing in the way.
+</p>
 
-![Series](docs/screenshots/series.png)
+<p align="center">
+  <a href="https://github.com/TrisDel/reely/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/TrisDel/reely?label=release&color=f5a623&style=for-the-badge"></a>
+  <img alt="Jellyfin" src="https://img.shields.io/badge/Jellyfin-supported-00a4dc?style=for-the-badge&logo=jellyfin&logoColor=white">
+  <img alt="Plex" src="https://img.shields.io/badge/Plex-supported-e5a00d?style=for-the-badge&logo=plex&logoColor=white">
+  <img alt="Debian 13" src="https://img.shields.io/badge/Debian-13-a81d33?style=for-the-badge&logo=debian&logoColor=white">
+</p>
 
-## What works
+---
 
-- **Sign-in without typing**: finds Jellyfin servers on the network (UDP
-  discovery), then signs in with **Quick Connect**: a code on the TV that you
-  approve on your phone. Username/password is the fallback.
-- **More than one Jellyfin server**: the small server button at the top right
-  of the TV home (Up from the first row) lists every server reely is signed
-  in to, green when it's reachable right now, red when not; Select switches,
-  hold Select removes one, "Add a server" signs in to another. The phone
-  remote's settings do the same (Use / Remove / Add a server, with address,
-  user and password).
-- **Home**: full-screen backdrop of the focused item with title and summary;
-  rows for Continue Watching (movies and shows separately), Next Up, and
-  Libraries. Rows load in parallel and appear in a fixed order once they have
-  content, so focus never lands on an empty row.
-- **Detail pages** for movies and series: title logo (when the library has
-  one), year · rating · runtime · score · genres, quality badges (4K, Dolby
-  Vision / HDR10, Dolby Atmos, 5.1), summary, "Ends at 22:41", and buttons for
-  Resume / From Beginning / Watched / Favorite.
-- **Series**: the big button plays the next episode to watch (with resume);
-  season tabs and an episode row open on that episode's season. Going down
-  into the episodes slides the page up and shows each episode's summary.
-- **Context menu** (hold Select): Resume / Play from Beginning, Go to Series,
-  Show Details, Mark as (Un)watched, Add to / Remove from Favorites.
-- **Audio & subtitles**: chosen automatically from your Jellyfin profile
-  (Settings → Playback / Subtitles: preferred languages and subtitle mode,
-  including Smart: full subtitles only when the audio is in another language).
-  External subtitle files on the server are included. Press Down (or hold
-  Select) while watching for the track panel: readable names like
-  "Dutch · Dolby Digital · 5.1" or "English · Forced · PGS". What you pick
-  there is remembered: per film, and per series for all its episodes.
-- **Plays everything**: a hardware check asks the GPU which formats it decodes;
-  Jellyfin plays the original file when the box can handle it and converts
-  it on the server when it can't (e.g. AV1 on a J4125). The player says
-  "Converted by server" when that happens.
-- **Cast & Crew and More Like This** on detail pages; selecting a person
-  shows everything they're in.
-- **Match frame rate**: films play with the TV at their own refresh rate
-  (23.976 Hz, 25/50 Hz, ...) instead of 60 Hz: no judder in slow pans. See
-  [Settings](#settings).
-- **Screensaver**: after 5 minutes without input (browsing, or with a video
-  paused). Backdrops from your library drift slowly with their title logos,
-  or, if your server has a library, collection or playlist named
-  **Screensaver**, clips from it play silently: add your own drone or nature
-  footage for an Apple-TV-like aerial screensaver. Long videos play about
-  three minutes at a time from a random point, fading between segments; with
-  chapters (see [Screensaver videos](#screensaver-videos)) each segment is a
-  whole scene. A clock with the date sits top right. Any button wakes it
-  without doing anything else.
-  `--screensaver=SECONDS` changes the delay, `--screensaver=0` turns it off.
-- **App launcher**: reely starts on an Apple-TV-style shelf of app icons:
-  TV (your Jellyfin library, or sign-in when there's no session yet) and one
-  tile per highlights app. Focus enlarges the icon with a soft shadow; the
-  app's name and status sit underneath.
-- **NBA & MLB highlights**: the last days' games from configured YouTube
-  channels, listed per day as landscape shelves. Scores are never shown —
-  every entry is "Team A vs Team B" (no final score, overtime or extra
-  innings either). Only matchup-titled recaps make the list, not interviews,
-  top plays or headlines; Shorts and clips under three minutes never do.
-  Games are grouped by the US day they were played. Select plays the recap:
-  yt-dlp resolves the stream (H.264 first, which every box decodes in
-  hardware), mpv plays it like anything else.
-- **Self-updating yt-dlp**: the highlights apps run on a reely-owned copy of
-  yt-dlp, downloaded on first use (or during installation) and checked for
-  updates every 15 minutes. YouTube also needs a JavaScript runtime: the
-  installer puts Deno in `/usr/local/bin`.
-- **Games**: NES, SNES, Mega Drive/Genesis, Game Boy (Color) and GBA through
-  RetroArch. Set up from the TV (OK on the Games tile) or the phone: reely
-  installs RetroArch and the chosen consoles from Debian. ROMs are sent
-  from the phone (Settings › Games › Add games) or go in
-  `~reely/games/<system>/`. Hold OK on the tile to change consoles or
-  remove Games. Back (Esc) leaves a game. Box art comes from the libretro
-  thumbnails project, matched by file name (the phone can choose another,
-  or a photo). Phones are game controllers too:
-  "Play along" on the phone remote while a game plays (up to four players).
-- **Browse** a whole library in a grid, or **search** it (Search on the
-  home, top right; the phone remote brings up a keyboard for it by itself).
-- **Live refresh**: after playback or a menu action, home rows, detail pages
-  and grids update in place, keeping focus where it was.
-- **Playback** through libmpv: direct play, VA-API hardware decode, resume
-  position, subtitle/audio track cycling, a minimal OSD.
-- **Sync**: start/progress/stop are reported to Jellyfin, so resume points and
-  "watched" stay correct on every other client.
-- **Artwork disk cache** (512 MB): instant after the first load, survives
-  restarts.
+reely turns a small, quiet PC into a TV box. Switch it on and you're on a
+shelf of big app tiles. Pick **TV** and your Jellyfin or Plex library is
+there: what you were watching, what's next, everything else. It plays almost
+any file, starts where you left off, and stays out of the way while you
+watch.
 
-## Remote (FLIRC, Kodi profile, or any keyboard)
-
-The three non-arrow buttons have a long press (hold ~½ s), Apple TV style.
-
-| Button | Browsing | Playing |
-|---|---|---|
-| Arrows | Move | ←/→ −10 s / +30 s, hold to scrub; ↓ audio & subtitles panel (↑ opens it on subtitles) |
-| Select (Enter) | Open; plays from Continue Watching / Next Up | Pause |
-| **hold** Select | Context menu | Audio & subtitles panel |
-| Play/Pause (Space) | Play the focused item | Pause |
-| **hold** Play/Pause | | Stop |
-| Back (Esc / Backspace) | Back | Stop |
-| **hold** Back | Home screen | Stop and go home |
-
-Keyboards and remotes with real Menu / Home / Stop keys work without holding
-anything; FLIRC's Kodi profile keys `C` (context menu) and `X` (stop) too.
-Long presses are turned into those keys in one place, `src/input/RemoteInput`.
-
-## Phone app
-
-`app/` holds reely's own phone app (iPhone first; Expo/React Native, so
-Android can follow): pair by scanning the TV's code (hold OK on the TV
-tile), boxes found on the network by themselves, the remote (pad with
-arrows and swipes, Back/Home/Play, -10/+30, Menu, typing for the search,
-the phone's volume buttons for the TV's volume) and now playing (picture,
-drag to seek, tracks, stop). How to build and install it: `app/README.md`.
-
-What it uses on the box (all but `/api/info` need the phone's token):
+## ✨ What you get
 
 | | |
 |---|---|
-| `GET /api/info` | name, reely version, API version (no sign-in) |
-| `POST /api/remote/pair` | `{"code"}` from the TV's QR code (or the password) → the phone's token |
-| `GET /api/remote/state` | volume, what's playing (with its tracks and a picture key), the TV's search |
-| `POST /api/remote/key`, `/text`, `/volume`, `/open` | as the web remote |
-| `POST /api/remote/player` | `{"action": "pause"/"play"/"toggle"/"stop"}`, `{"action": "seek", "position" or "delta"}`, `{"action": "audio"/"subtitles", "id"}` |
-| `GET /api/remote/artwork` | the playing item's picture |
-| `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
+| 🎬 **Your library, beautifully** | Big artwork, Continue Watching, Next Up, whole seasons at a glance, cast and "More like this". |
+| ▶️ **Plays almost anything** | 4K and Dolby sound. If the box can't play a file, the server converts it without you noticing. |
+| 🗣️ **The right language, automatically** | Audio and subtitles follow your preferences, and what you pick for a series is remembered for every episode. |
+| 🎞️ **Smooth films** | The TV switches to the film's own frame rate, so slow pans don't stutter. |
+| 🔑 **No typing to sign in** | reely finds your server on the network. You approve a code on your phone, and that's it. |
+| 📱 **Your phone as a remote** | Scan a QR code on the TV and your phone becomes the remote, with a keyboard for search. |
+| 🏀 **Sports highlights** | NBA and MLB game recaps from the last few days, without spoiling the score. |
+| 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, with phones as controllers for up to four players. |
+| 🌄 **A screensaver worth looking at** | Your own artwork drifting by, or your own aerial clips, with the time in the corner. |
+| 🔄 **Updates itself** | When there's a new version, an Update tile appears. One press and it's done. |
 
-## Updates
+## 🚀 Getting started
 
-A box with the reely package looks for updates once a day: a newer reely
-from reely's own signed repository (https://trisdel.github.io/reely/apt/,
-which the package adds with its key) and Debian's updates. When there is
-something, an **Update** tile shows on the TV's home screen with what's
-new; press OK, then "Update now". The web page (Updates) and the phone app
-(a line on the remote) do the same. reely restarts by itself when it's
-done; a new kernel asks for a restart of the box, from the same screen.
+> [!TIP]
+> The easiest way is the **live USB stick**. It starts reely straight from
+> the stick on any PC, without changing anything on it. If you like it, you
+> install it from the TV in a few minutes.
 
-Boxes that build reely from source (deploy/install.sh, in /opt/reely)
-switch to the package once, after which they update the same way and need
-no build tools:
+**You need:** a small Intel or AMD PC with HDMI, a TV, and a Jellyfin or
+Plex server on your network. A remote helps (a FLIRC receiver with any
+remote, or just a USB keyboard), but your phone works too.
 
-```
-sudo /opt/reely/deploy/switch-to-package.sh      # --keep-build-tools keeps them
-```
+1. **Make the stick.** On a Debian or Ubuntu computer, in the reely folder:
+   ```sh
+   sudo apt install debootstrap squashfs-tools gdisk dosfstools mtools debian-archive-keyring
+   sudo deploy/live/build-live.sh --write /dev/sdX
+   ```
+   It takes about 15 minutes the first time. Use an 8 GB stick or bigger;
+   it asks before erasing it.
+2. **Start the box from the stick.** reely starts by itself. Everything you
+   set up is saved on the stick.
+3. **Connect your phone.** On the TV, hold **OK** on the TV tile. Scan the
+   QR code, or open the address shown. The login is user **`reely`**,
+   password **`reely`**; you can change it there.
+4. **Install it, if you like.** Open the **Install** tile, pick the box's
+   disk and hold **OK**. After a few minutes, take the stick out and
+   restart. Everything you set up comes along.
 
-Releasing (for the maintainer): set the version in CMakeLists.txt, add its
-`## X.Y.Z` section to CHANGELOG.md (the boxes show it as "what's new"),
-and push to main. The release workflow sees a version that isn't out yet,
-builds the package in Debian 13, runs every test, signs the repository
-(repository secret `REELY_SIGNING_KEY`, the private half of
-deploy/apt/reely-archive-keyring.gpg), publishes it with GitHub Pages
-(branch gh-pages) and makes a GitHub release with the .deb.
+> [!IMPORTANT]
+> Want to log in to the box later (SSH)? Install from the **phone or laptop
+> page** (Settings → Install) and fill in an **admin login** there. Without
+> one, reely works fine, but nobody can log in to the system itself.
 
-## Architecture
+Other ways to install (a ready-made package, or building on the box itself)
+are in the [full guide](docs/GUIDE.md#install-on-the-box).
 
-```
-src/
-  main.cpp                  app setup, OpenGL scene graph, image disk cache
-  core/DiskCacheNamFactory  persistent cache for QML Image
-  core/HardwareCaps         which codecs the GPU decodes (VA-API)
-  core/DisplayMode          match frame rate: TV mode switch via wlr-randr
-                            (QML singleton `Display`); RefreshRate picks the mode
-  jellyfin/
-    JellyfinClient          all server I/O: discovery, auth, browsing, reporting
-                            (QML singleton `Jellyfin`)
-    MediaItem               BaseItemDto → the fields the UI uses, image URLs
-    ItemListModel           one list of items (a row, a grid); refreshes in place
-    HomeModel               ordered rows that appear only once they have items
-    ItemDetails             one movie/series: seasons, episodes, next up
-  web/
-    WebServer               phone remote + settings page, JSON API (port 8080)
-  highlights/
-    HighlightCore           game titles without scores; what counts as a game
-    HighlightListModel      one app's entries for the list
-    HighlightsProvider      channel listings via yt-dlp, stream resolving,
-                            yt-dlp auto-update (QML singleton `Highlights`)
-  input/
-    RemoteInput             long presses -> Menu / Home / Stop keys
-  player/
-    MpvItem                 libmpv render API inside Qt Quick (QML `MpvPlayer`),
-                            track lists, external subtitles
-    Tracks                  track names and automatic audio/subtitle choice
-qml/
-  Main.qml                  window, navigation stack, player overlay, toasts
-  Theme.qml                 colours, sizes (1080p canvas, scales to 4K), key helpers
-  LoginView / AppsHome / HomeView / DetailView / GridPage / PlayerView
-  HighlightsView            the NBA/MLB shelves
-  MediaRow / PosterCard / Backdrop / DetailButton / ActionMenu
-  ServerPicker              the Jellyfin servers list (switch, add, remove)
-  TrackPanel / Screensaver / AppIcon
-  segments.js               which part of a long screensaver video to play
-icons/                      app-icon artwork, bundled into the binary
-tests/
-  fake_jellyfin.py          small stateful fake Jellyfin server
-                            (--media DIR also serves video, to run the app)
-  test_client               the real client against the fake server
-  test_remoteinput          long-press timing
-  test_tracks               subtitle modes, language codes, track names
-  test_profile              what the DeviceProfile asks the server for
-  test_segments             screensaver segment planning
-  test_refreshrate          mode choice, wlr-randr parsing, switch + restore
-  test_highlights           game-title cleaning, game/Shorts filters, the
-                            provider against a stand-in yt-dlp, stream URLs
-  test_games                systems, ROM import/delete, the emulator process
-  test_web                  the web API: login, phone tokens, remote, settings, ROM upload
-  deploy/test_install.sh    install.sh and update.sh on a fake system
-  deploy/test_build_usb.sh  the USB image, booted in QEMU (label slow)
-  deploy/test_install_helper.sh  the live stick's installer: disks, refusals
-  deploy/test_update_helper.sh   the updater against a stand-in apt
-  deploy/test_switch_to_package.sh  a source install switching to the package
-tools/
-  split-scenes.sh           scene detection: chapters or clips for the screensaver
-deploy/
-  build-deb.sh              a Debian 13 package, built in a container (Docker/Podman)
-  deb/                      the package's build script and install/remove scripts
-  reely-setup               user, service, web password, yt-dlp, Deno, start (both ways)
-  install.sh                build on the box itself, in /opt/reely, then reely-setup
-  update.sh                 a newer release (.tar.gz or .bundle) → install.sh
-  reely-update-helper       updates (root, asked by reely through an inbox; daily check)
-  switch-to-package.sh      a source install → the package and its updates, once
-  apt/                      the repository's public key and apt source (in the package)
-  release/make-repo.sh      the signed apt repository (used by .github/workflows/release.yml)
-  reely.service              systemd unit: cage kiosk on tty1
-  reely-firstboot.service    one-time setup on the first boot after the USB installer
-  usb/build-usb.sh          USB installer: Debian 13 netinst + answers + reely
-  live/build-live.sh        live USB stick: reely starts from it; installs from the TV
-  live/reely-install-helper the stick's installer (root, asked by reely through an inbox)
-  live/reely-live-start     on the stick, per box: video decoding, sound, web password
-  live/initramfs/           first boot: makes the stick's data partition
-```
+## 🎛️ The remote
 
-Design rules: the C++ side owns data and the network; QML owns presentation
-and navigation. Nothing in QML builds URLs or parses JSON.
+Arrows, OK, Back and Play/Pause are all you need. Holding a button for half
+a second does a little extra, just like on an Apple TV.
 
-## Build
+| Button | While browsing | While watching |
+|---|---|---|
+| ⬅️ ➡️ ⬆️ ⬇️ | Move around | ⬅️ back 10 s · ➡️ forward 30 s · ⬇️ audio & subtitles |
+| **OK** | Open or play | Pause |
+| **OK**, held | Options (watched, favourite, …) | Audio & subtitles |
+| **Play/Pause** | Play right away | Pause |
+| **Play/Pause**, held | | Stop |
+| **Back** | Go back | Stop |
+| **Back**, held | Home screen | Stop and go home |
 
-Needs Qt ≥ 6.5 (Debian 13 ships 6.8) and libmpv.
+With a keyboard: arrows, Enter is OK, Esc is Back, Space is Play/Pause.
+
+## 📱 On your phone
+
+- **In the browser:** open `http://reely.local:8080` (or the address the TV
+  shows). You get the remote, a keyboard for searching, and all the
+  settings: sound, picture, servers, games, updates.
+- **The reely app** for iPhone (Android later): pair by scanning the TV's QR
+  code, and your boxes are found by themselves. It has the remote, what's
+  playing with its picture, audio and subtitle choices, and dragging to
+  seek. See [app/README.md](app/README.md) to build it.
+
+> [!NOTE]
+> The phone page is plain HTTP for your home network only. Never open port
+> 8080 to the internet.
+
+## 🔄 Updates
+
+reely looks for a new version once a day. When there is one, an **Update**
+tile appears on the home screen with what's new. Press **Update now**, and
+reely installs it with the system's own security updates and restarts by
+itself. You can do the same from your phone.
+
+<p align="center">
+  <img src="docs/screenshots/update.png" alt="An update is ready" width="49%">
+  <img src="docs/screenshots/updating.png" alt="Updating" width="49%">
+</p>
+
+Updates come signed from this project's own package repository, so a box
+only installs what really comes from here.
+
+<details>
+<summary><b>A box that was built from source</b> (installed with <code>deploy/install.sh</code>)</summary>
+
+<br>
+
+Switch it to the package once. After that it updates like every other box,
+and the build tools can go:
 
 ```sh
-sudo apt install build-essential cmake ninja-build pkg-config \
-  qt6-base-dev qt6-base-private-dev qt6-declarative-dev libqt6opengl6-dev libmpv-dev \
-  qt6-httpserver-dev \
-  qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates \
-  qml6-module-qtquick-window qml6-module-qtquick-effects qml6-module-qtqml-workerscript
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-./build/reely --windowed      # on a desktop, for development
+sudo /opt/reely/deploy/switch-to-package.sh
 ```
 
-## Settings
+</details>
 
-`~/.config/reely/reely.conf` (the installer creates it with the web password; edit while reely is closed, or use the web page).
-On the box that's `/home/reely/.config/reely/reely.conf`:
-`sudo systemctl stop reely`, edit, `sudo systemctl start reely`.
+<details>
+<summary><b>A box on 0.18 or older</b></summary>
 
-```ini
-[audio]
-# Where the sound goes. Default: ALSA's default output, which reely-setup
-# points at the HDMI output with the TV (/etc/asound.conf: on the GK41,
-# HDMI 1 of the sof-essx8336 card instead of its analog jack, through
-# ALSA's mixer with a large buffer, since straight to the hardware it
-# stuttered). To choose yourself, an mpv audio device: `sudo aplay -l`
-# lists them. Keep the quotes; without them the comma splits the value.
-#device="alsa/plughw:CARD=sofessx8336,DEV=6"
-# Lip sync, in ms: negative plays the sound earlier, positive later.
-# Try your TV's own "A/V sync" setting first.
-#delayMs=0
-# Send these formats untouched to an AV receiver or soundbar (HDMI/ARC).
-# Leave out what your device can't decode. Without this line, reely decodes
-# all audio itself, which works with any TV.
-passthrough=ac3,eac3,dts,dts-hd,truehd
-# Speaker layout: 2, 6 (5.1) or 8 (7.1). Default: whatever HDMI reports.
-maxChannels=6
+<br>
 
-[home]
-# "Recently Added in <library>" rows on the home screen (default false).
-recentlyAdded=false
-
-[display]
-# Match frame rate (default true): while a video plays, the TV runs at the
-# video's rate (23.976 Hz for most films), so slow pans don't judder.
-# The screen goes black for a moment when a video starts and ends.
-matchFrameRate=true
-# How long to wait for the TV after switching, in ms (some TVs need 3000).
-switchDelayMs=2000
-# reely's own screen mode. auto (default): the TV's own mode, unless that
-# runs below 50 Hz (a 4K TV on a box whose HDMI does 4K at 30 Hz at most):
-# then 1920x1080 at 60 Hz. keep: never switch. Or a size: 1920x1080, 1280x720@60.
-mode=auto
-
-[highlights]
-# Where the apps' games come from (defaults shown).
-nbaUrl=https://www.youtube.com/@TheGametimeHighlights/videos
-mlbUrl=https://www.youtube.com/@MLB/videos
-# How many days back the listings go (default 3).
-days=3
-# yt-dlp update check interval in minutes (default 15; 0 = off).
-updateMinutes=15
-# Shortest listing in seconds: Shorts and short clips never reach the list
-# (default 180; 0 = keep everything).
-minDurationSec=180
-# The channels post interviews, top-play shows and headlines next to their
-# recaps; only matchup-titled videos ("A vs B") make the list (default true).
-nbaRequireMatchup=true
-mlbRequireMatchup=true
-
-[web]
-# The phone remote and settings page (default on): open http://reely:8080 on
-# your phone, on the same network. It opens on the remote; the cog has the
-# settings (audio, display, highlights) and games. Sign in once with user
-# reely and the password the installer made (shown at the end of the
-# install); "Remember this phone" keeps it signed in. Settings changed there
-# take effect when reely restarts (the drawer's Restart button).
-# Plain HTTP for your own network only: never forward this port.
-enabled=true
-port=8080
-user=reely
-password=<random, set by the installer>
-```
-
-If a mode switch ever crashes the display, reely sets `matchFrameRate=false`
-by itself and logs why (`sudo journalctl -t reely | grep "frame rate"`).
-
-Audio and subtitle languages come from your Jellyfin profile (Settings →
-Playback / Subtitles), not from this file. Tracks you pick in the track
-panel are remembered under `[tracks]` (per film / per series, the last 300);
-delete a line there to forget one.
-
-## Screensaver videos
-
-Put videos in a Jellyfin library (type "Home videos and photos"), collection
-or playlist named **Screensaver**. A library with that name is used only by
-the screensaver; it doesn't show on the home screen.
-
-- Any length works. Clips up to 4½ minutes play whole; longer videos play
-  about 3 minutes at a time, each time from a different random point, with
-  a fade to black in between. One hour-long compilation is fine.
-- Formats: H.264 or HEVC (MP4 or MKV) play directly on the GK41; VP9 too.
-  Anything the box can't decode (AV1 on the GK41) still works, but the
-  server has to convert it while the screensaver runs.
-- Audio is never played; leave it out to save space.
-- Don't end a file name in `-clip`, `-trailer`, `-sample`, `-scene`,
-  `-featurette`, `-short`, `-extra` or similar: Jellyfin takes such files for
-  extras of some film and hides them. `Aerials.mp4` is fine;
-  `screensaver-clip.mp4` is never shown.
-
-`tools/split-scenes.sh` (needs ffmpeg) finds the scene changes in a long
-video, so segments start and end at a cut instead of mid-shot:
-
-    # Same video, losslessly, with a chapter at each scene (recommended):
-    tools/split-scenes.sh --chapters aerials.mp4          # -> "aerials (scenes).mkv"
-    # Or separate clips of 20 s to 3 min, cut at scene changes:
-    tools/split-scenes.sh aerials.mp4                     # -> aerials-clips/
-    tools/split-scenes.sh --exact --no-audio aerials.mp4  # frame-exact (re-encodes to HEVC)
-    tools/split-scenes.sh --dry-run aerials.mp4           # just print the cuts
-
-`--min`/`--max` set the shortest and longest clip (default 20 and 180 s),
-`--threshold` the sensitivity (default 0.3; lower finds more cuts). The
-lossless split starts each clip at the next keyframe after the cut, often a
-second or two later; `--exact` doesn't. Jellyfin reads the chapters when it
-scans the file (refresh the item's metadata if it was already there).
-
-## Tests and safety checks
-
-Warnings are errors for reely's own code (`REEL_WERROR`, on by default). For
-development, build with AddressSanitizer + UndefinedBehaviorSanitizer and the
-tests:
+Install 0.19.0 once by hand. Download `reely_0.19.0_amd64.deb` from
+[Releases](https://github.com/TrisDel/reely/releases), copy it to the box,
+and run:
 
 ```sh
-cmake -S . -B build-dev -G Ninja -DCMAKE_BUILD_TYPE=Debug -DREEL_SANITIZE=ON -DREEL_BUILD_TESTS=ON
-cmake --build build-dev
-ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build-dev --output-on-failure
-ASAN_OPTIONS=detect_leaks=0 ./build-dev/reely --windowed   # memory bugs stop here, with the exact line
+sudo apt install ./reely_0.19.0_amd64.deb
 ```
 
-`detect_leaks=0` because GPU drivers deliberately don't free everything at exit.
+</details>
 
-The installer has tests too (in `ctest`): `install.sh` against fake hardware
-with apt/systemctl stubbed out, the disk choice against fake disks, and a
-full USB image built from a stand-in for Debian's ISO and booted in QEMU
-(UEFI and BIOS; label `slow`, skipped without xorriso/qemu; `ctest -LE slow`
-leaves it out).
+## ❓ Good to know
 
-## Diagnosing video decoding
+<details>
+<summary><b>I forgot the password for the phone page</b></summary>
 
-When a video starts, reely logs the decoder in use:
+<br>
 
-```
-reely: mpv render context, native display: wayland
-reely: playing hevc, decoder: vaapi (Qt platform: wayland)
-```
+On the TV, hold **OK** on the TV tile. It shows the address, the user and
+the password, and **New password** makes a fresh one.
+</details>
 
-`software` means the CPU is decoding. Check that VA-API works at all with
-`vainfo` (needs `intel-media-va-driver-non-free` on Intel), then rerun with
-`REEL_MPV_LOG=v` to see why each hardware decoder was accepted or rejected.
-`REEL_HWDEC` overrides the decoder choice (e.g. `vaapi`, `vaapi-copy`, `no`).
+<details>
+<summary><b>Where are the settings?</b></summary>
 
-## Install on the box
+<br>
 
-Four ways. Easiest: the live USB stick (below) starts straight into reely
-on any PC, and installs it on the box from the TV when you like. For a box
-with other jobs (like the panel): build a package on another computer and
-install that; the box gets only what reely needs to run. Or build on the
-box itself, or install an empty box with the network-installer stick.
+On the phone page, under the ⚙️ cog: sound (including passing Dolby and DTS
+to a receiver), picture and frame rate, servers, highlights, games and
+updates. Everything is also in `~reely/.config/reely/reely.conf`,
+explained in the [full guide](docs/GUIDE.md#settings).
+</details>
 
-### Live USB stick: try it, then install (recommended for a new box)
+<details>
+<summary><b>Something doesn't work</b></summary>
 
-On a Debian or Ubuntu computer, in an unpacked release:
+<br>
 
-```sh
-sudo apt install debootstrap squashfs-tools gdisk dosfstools mtools debian-archive-keyring
-sudo deploy/live/build-live.sh --write /dev/sdX      # or: --out reely-live.img
-```
+reely's log tells the story: `sudo journalctl -t reely -f`. For video
+problems, see [Diagnosing video decoding](docs/GUIDE.md#diagnosing-video-decoding).
+</details>
 
-It builds reely's package (in a Debian 13 system of its own, 10-20 minutes
-the first time; `--deb reely_X.Y.Z_amd64.deb` uses one you have), then a
-Debian 13 system with reely, the drivers and firmware for Intel and AMD
-boxes, and writes it to the stick (8 GB or more; it asks before erasing).
-The `.img` can also be written with balenaEtcher or Rufus (DD mode).
+## 📚 More
 
-1. **Boot any box or PC from the stick** (Beelink: F7 at power-on). It
-   starts straight into reely: no installing, nothing on the box changes.
-   UEFI (Secure Boot too) and older BIOS machines both work. The
-   phone/laptop page: `http://reely.local:8080`, **user `reely`, password
-   `reely`** (change it there; an install keeps your choice). No remote
-   yet? Any USB keyboard works: arrows, Enter = OK, Esc = Back.
-   Lost the password? On the TV, hold OK on the TV tile: it shows the
-   address, user and password, and can make a new one.
-2. **Everything you do is kept on the stick**: on its first start it makes
-   a data partition in the rest of the stick, so sign-ins, settings and
-   Games stay between restarts (the boot menu, Esc while starting, has
-   "forgetting this session's changes" for a clean try). Moved to another
-   box, it checks that box's video decoding and sound on its first start
-   there.
-3. **Install**: the Install tile on the home screen (only on the stick).
-   It shows the phone/laptop page's address and password, and the box's
-   disks (never the stick itself; 8 GB or more). Choose one, **hold OK**
-   to erase it and install: a few minutes, copying the stick's system with
-   everything you set up, no internet needed. Then take the stick out and
-   restart. The same is on the phone or laptop page (Settings → Install),
-   which also sets an **admin login** for SSH and sudo (name, password,
-   optional SSH key; without one the box works but nobody can log in).
+| | |
+|---|---|
+| 📖 [Full guide](docs/GUIDE.md) | Every feature, setting and install method, in detail |
+| 📝 [Changelog](CHANGELOG.md) | What's new in each version |
+| 📱 [Phone app](app/README.md) | Building and installing the iPhone app |
+| 🧰 [Handover](HANDOVER.md) | How it's built, for whoever works on it next |
 
-An installed box updates with the package: `sudo apt install ./reely_X.Y.Z_amd64.deb`
-(build-live.sh leaves it in `dist/`, or `deploy/build-deb.sh`).
+<details>
+<summary><b>For developers: making a release</b></summary>
 
-### A package, built on another computer (recommended)
+<br>
 
-On any Linux computer with Docker or Podman (a Mac or Windows PC with
-Docker Desktop works too), in an unpacked release:
-
-```sh
-deploy/build-deb.sh            # -> dist/reely_X.Y.Z_amd64.deb (10-20 minutes the first time)
-```
-
-It builds in a Debian 13 container, so the package fits the box's
-libraries exactly, and runs the tests first. Copy the `.deb` to the box and:
-
-```sh
-sudo apt install ./reely_X.Y.Z_amd64.deb
-```
-
-apt adds what reely needs to run: cage, Qt's libraries and QML parts,
-mpv's library, the video driver (Intel or AMD), python3. No compilers, no
-development packages. Then the package's setup (`reely-setup`):
-
-- creates the user `reely` (no login) and the service that starts reely
-  full-screen on the first screen at boot (`cage`, no desktop);
-- gives the web page a random password and shows it;
-- fetches yt-dlp and Deno for the highlights apps (YouTube needs both);
-- checks hardware video decoding; older Intel graphics get `i965`;
-- checks there's a sound card (on the GK41, HDMI sound needs
-  `firmware-sof-signed` from Debian's `non-free-firmware`, then a reboot),
-  and points the system's sound at the HDMI output with the TV on it
-  (`/etc/asound.conf`, written only when there's none);
-- sets up how the box starts (a box that's just for reely): reely's picture
-  instead of scrolling text (a Plymouth theme), the boot menu hidden (Esc
-  while starting still shows it). `--keep-boot` leaves the boot as it is,
-  and so does a box with the panel on it. To undo:
-  `sudo rm /etc/default/grub.d/reely.cfg && sudo update-grub`;
-- starts reely (not when you run it on the TV's own console: then reboot).
-
-When reely starts it plays a short start-up animation from that same
-picture (any key skips it; "Start-up animation" in the phone's settings
-turns it off).
-
-It changes nothing else: no apt sources, no network or firewall settings
-(setting Games up later adds Debian's contrib and non-free sections, see
-below). `sudo reely-setup` repeats it any time (say, if the box
-was offline for the downloads). Logs: `sudo journalctl -t reely -f`.
-
-**Updating**: build the newer release the same way and
-`sudo apt install ./reely_X.Y.Z_amd64.deb` again; settings, sign-in and the
-web password are kept. **Removing**: `sudo apt remove reely` (your settings
-stay in /home/reely).
-
-**Games**: not installed by default; set it up from the TV (OK on the
-Games tile) or the phone (Settings › Games). reely asks the box's Games
-installer, `reely-games-helper`, which `reely-setup` installs with two
-systemd units: `reely-games.path` watches `/var/lib/reely-games/inbox`
-(reely's to write) and starts `reely-games.service`, which runs the helper
-as root. The helper only ever installs or removes `retroarch` and the five
-`libretro-*` cores, and the first time adds Debian's contrib and non-free
-sections in `/etc/apt/sources.list.d/reely-games.sources` (the box's own
-mirror; delete the file to undo). Progress: `/var/lib/reely-games/status.json`,
-apt's output: `last.log` there. By hand, the same is
-`sudo apt install retroarch libretro-nestopia libretro-snes9x libretro-genesisplusgx libretro-gambatte libretro-mgba`.
-
-**Phones as controllers**: `reely-setup` also installs the gamepad helper,
-`reely-gamepad-helper`, started by `reely-gamepad.socket`
-(`/run/reely-gamepad.sock`, group reely only). It makes virtual gamepads
-through `/dev/uinput` for the phones playing along, and nothing else.
-
-**On a machine with the panel** (the router/NAS manager) the setup notices
-the panel and adds three notes at the end:
-
-- reely takes the first screen (tty1), where the panel's console was.
-  `Ctrl+Alt+F2` gives a text console; the panel itself is in the browser
-  as always.
-- The panel's firewall decides who may reach reely's web page: allow TCP
-  8080 from the LAN on its Firewall page to use it from your phone.
-- Jellyfin on the same machine (the panel's Media/Apps) is found by itself
-  at sign-in (reely also asks the machine it runs on, which no firewall
-  stops); otherwise its address is `http://127.0.0.1:8096`.
-
-### Building on the box
-
-On a Debian 13 that may have build tools:
-
-```sh
-tar -xzf reely-X.Y.Z.tar.gz && cd reely
-sudo ./deploy/install.sh --check     # only shows what it finds and would install
-sudo ./deploy/install.sh             # --games adds RetroArch and its cores
-```
-
-It installs the build tools and Qt's development packages, copies the
-source to `/opt/reely`, builds it there (a failed build changes nothing
-installed) and runs the same setup as the package. Updating:
-`sudo /opt/reely/deploy/update.sh reely-X.Y.Z.tar.gz` (or a git `.bundle`);
-the release before stays in `/opt/reely.previous`.
-
-### Network-installer USB stick (empty box, fully automatic)
-
-On any Linux computer, in an unpacked release (or a git checkout, where
-only committed work goes on the stick):
-
-```sh
-sudo apt install xorriso curl openssl
-deploy/usb/build-usb.sh --ssh-key ~/.ssh/id_ed25519.pub
-sudo dd if=reely-installer-vX.Y.Z.iso of=/dev/sdX bs=4M status=progress conv=fsync
-```
-
-It downloads Debian 13's network installer (checked against Debian's
-checksums), adds reely and the answers to all of the installer's questions,
-and asks for the password of your admin login (your own user name, for SSH
-and sudo; not `reely`, which is the app's own account). `--write /dev/sdX`
-writes the stick for you; `--help` lists the rest (`--disk`, `--hostname`,
-`--timezone`, `--keymap`, ...).
-
-Then boot the box from the stick (Beelink: F7 at power-on) and press Enter
-on **Install reely**:
-
-1. Debian installs by itself (10–20 minutes). **It erases the disk**: the
-   only internal disk (never a USB disk). With more than one internal disk
-   (eMMC plus an SSD) it asks which; that question hasn't been tried on a
-   real installer yet, so for such a box pass `--disk` when building
-   (`/dev/mmcblk0` is the GK41's eMMC).
-2. When done, the box switches off. Take out the stick and switch it on.
-3. On the first start the screen shows "Setting up reely": the installer
-   above runs by itself (about 10 minutes on a GK41). Then reely starts,
-   and does so on every boot from then on.
-
-Log in with `ssh YOURNAME@reely.local`. Setup log: `/var/log/reely-install.log`
-(the web password is in it); if setup failed (no network?), fix that and
-reboot to retry.
-
-## Known limits / next steps
-
-1. **HDR**: video is rendered inside the Qt scene in SDR. Plan: hand mpv the
-   display directly (DRM/KMS) during playback for HDR10 output and
-   refresh-rate matching, and return to the UI afterwards.
-2. Trailers on detail pages; library paging for very large collections.
-3. CEC/TV power integration; subtitle styling (size, background).
-4. The USB installer is tested on a stand-in for Debian's ISO in a virtual
-   machine; the first real install is the real test.
-5. The highlights apps lean on YouTube's pages and the channels' title
-   formats; when YouTube changes something, updating yt-dlp is usually the
-   whole fix (it updates itself). The `[highlights]` keys are the knobs.
+Set the new version in `CMakeLists.txt`, add a `## X.Y.Z` section to
+`CHANGELOG.md` (boxes show it as "what's new"), and push to `main`. The
+release workflow builds the package on Debian 13, runs every test, signs it,
+publishes it to the package repository on GitHub Pages, and makes a GitHub
+release. Building and testing yourself: [full guide](docs/GUIDE.md#build).
+</details>
