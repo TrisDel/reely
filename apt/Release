@@ -1,0 +1,23 @@
+Architectures: amd64
+Codename: stable
+Date: Tue, 22 Dec 2026 15:18:39 +0000
+Description: reely, a TV front end for Jellyfin and Plex
+Label: reely
+Origin: reely
+Suite: stable
+MD5Sum:
+ 9f305f8dfb2f679b1c3a25f214c41067             1724 Packages
+ 202f5e2f221efa3f1068ed2db5b7b425              952 Packages.gz
+ c3dd462d12a5ce06d6f999119b1ee54f              174 Release
+SHA1:
+ 57e290e568c552806fbac0b6a85a0e290b03f49c             1724 Packages
+ a63334fe2fa2c9c3afc4eb9b41dd366d0e1b738e              952 Packages.gz
+ c68aa6f82bff3659bfe2baaf2e7b2741ab837100              174 Release
+SHA256:
+ bfef6880875da13c147f0b539c7c8345af7fa67328342c18233eb8d1d95e9cc7             1724 Packages
+ f8605d6574d6159349b01f9823d893322e5ff355516a7dc494d94ae94438664f              952 Packages.gz
+ 09daeb644cb645fe5ac6d606a94f9029ce698559ab05d8242dd662ed01182da2              174 Release
+SHA512:
+ 3f189334de006c9056a834d98d0917f1501d5aad197bf3cd58207089d3c911369d1f4fa5bfeaaa0b7eb3f977ef1f6364d4af8b29255dea67cadb6fcff4419aca             1724 Packages
+ f77db19f6ff39eb93f0288e0f6fe4fd2fe50bcd90fdb8cb0c44ff1ff27ea5a9f9759098b636d56905cfbb82fb09c91dbaaa8effb7b5ab0a0d2a86603079af3d2              952 Packages.gz
+ 2b6eef9278cf9ccdf952151b2f9ec07c6e6d34d217eede34edf7555b2a28530706b277c4e2044e8ef5126e77fbd9b5fd21db46695c4f0358363902d414e4075d              174 Release
