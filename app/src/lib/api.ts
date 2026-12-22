@@ -32,6 +32,12 @@ export type RemoteState = {
 };
 
 /** A box this phone is paired with. */
+export type UpdateStatus = {
+  supported: boolean; current?: string; available?: string; notes?: string; others?: number;
+  any?: boolean; reboot?: boolean; state?: '' | 'checking' | 'working' | 'done' | 'failed';
+  step?: string; percent?: number; message?: string;
+};
+
 export type Box = { id: string; name: string; host: string; token: string };
 
 export type Key =
@@ -143,6 +149,12 @@ export const api = {
 
   player: (box: Box, action: PlayerAction) =>
     call(box.host, '/api/remote/player', { method: 'POST', token: box.token, body: action }),
+
+  /** Updates for the box (reely and Debian's). */
+  update: (box: Box) => call<UpdateStatus>(box.host, '/api/update', { token: box.token, timeoutMs: 3000 }),
+
+  updateAction: (box: Box, action: 'check' | 'install' | 'restart') =>
+    call(box.host, `/api/update/${action}`, { method: 'POST', token: box.token }),
 
   /** Open a search result on the TV. */
   open: (box: Box, id: string) =>

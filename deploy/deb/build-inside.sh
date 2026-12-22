@@ -46,11 +46,13 @@ sed -i -e 's#^BIN=${REEL_BIN:-/usr/local/bin/reely}#BIN=${REEL_BIN:-/usr/bin/ree
        -e 's#^UNIT_TEMPLATE=.*#UNIT_TEMPLATE=${REEL_UNIT_TEMPLATE:-/usr/share/reely/reely.service}#' \
        -e 's#^GAMES_HELPER=.*#GAMES_HELPER=${REEL_GAMES_HELPER:-/usr/libexec/reely/reely-games-helper}#' \
        -e 's#^GAMEPAD_HELPER=.*#GAMEPAD_HELPER=${REEL_GAMEPAD_HELPER:-/usr/libexec/reely/reely-gamepad-helper}#' \
-       -e 's#^UPDATE_HINT=.*#UPDATE_HINT=${REEL_UPDATE_HINT:-sudo apt install ./reely_X.Y.Z_'"$ARCH"'.deb}#' \
+       -e 's#^UPDATE_HELPER=.*#UPDATE_HELPER=${REEL_UPDATE_HELPER:-/usr/libexec/reely/reely-update-helper}#' \
+       -e 's#^UPDATE_HINT=.*#UPDATE_HINT=${REEL_UPDATE_HINT:-on the TV (Update tile), the phone or the web page}#' \
        -e 's#^SPLASH_THEME=.*#SPLASH_THEME=${REEL_SPLASH_THEME:-/usr/share/reely/plymouth}#' \
        "$P/usr/sbin/reely-setup"
 grep -q '^GAMES_HELPER=${REEL_GAMES_HELPER:-/usr/libexec/reely/' "$P/usr/sbin/reely-setup" \
     && grep -q '^GAMEPAD_HELPER=${REEL_GAMEPAD_HELPER:-/usr/libexec/reely/' "$P/usr/sbin/reely-setup" \
+    && grep -q '^UPDATE_HELPER=${REEL_UPDATE_HELPER:-/usr/libexec/reely/' "$P/usr/sbin/reely-setup" \
     && grep -q '^BIN=${REEL_BIN:-/usr/bin/reely}' "$P/usr/sbin/reely-setup" \
     && grep -q '^SPLASH_THEME=${REEL_SPLASH_THEME:-/usr/share/reely/plymouth}' "$P/usr/sbin/reely-setup" \
     || { echo "internal: setup paths not set"; exit 1; }
@@ -60,6 +62,10 @@ for f in reely.plymouth reely.script splash.png; do
 done
 install -D -m 0755 "$SRC/deploy/reely-games-helper" "$P/usr/libexec/reely/reely-games-helper"
 install -D -m 0755 "$SRC/deploy/reely-gamepad-helper" "$P/usr/libexec/reely/reely-gamepad-helper"
+install -D -m 0755 "$SRC/deploy/reely-update-helper" "$P/usr/libexec/reely/reely-update-helper"
+# Updates: reely's signed repository (its key, and the source apt reads).
+install -D -m 0644 "$SRC/deploy/apt/reely-archive-keyring.gpg" "$P/usr/share/keyrings/reely-archive-keyring.gpg"
+install -D -m 0644 "$SRC/deploy/apt/reely.sources" "$P/etc/apt/sources.list.d/reely.sources"
 install -D -m 0644 "$SRC/README.md" "$P/usr/share/doc/reely/README.md"
 install -D -m 0644 "$SRC/CHANGELOG.md" "$P/usr/share/doc/reely/CHANGELOG.md"
 install -D -m 0755 "$SRC/tools/split-scenes.sh" "$P/usr/share/reely/split-scenes.sh"
@@ -95,6 +101,7 @@ Description: TV front end for Jellyfin, with NBA/MLB highlights
  browser on port 8080.
 CONTROL
 for f in postinst prerm postrm; do install -m 0755 "$SRC/deploy/deb/$f" "$P/DEBIAN/$f"; done
+echo /etc/apt/sources.list.d/reely.sources > "$P/DEBIAN/conffiles"
 
 mkdir -p "$OUT"
 DEB=$OUT/reely_${VERSION}_${ARCH}.deb

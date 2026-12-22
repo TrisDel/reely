@@ -235,6 +235,7 @@ ApplicationWindow {
             onGamesMenuRequested: win.showGamesMenu()
             onOpenInstall: stack.push(installPage)
             onConnectRequested: stack.push(connectPage)
+            onOpenUpdate: stack.push(updatePage)
             onOpenHighlights: sport => stack.push(highlightsPage, {
                 title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),
                 model: sport === "nba" ? Highlights.nba : Highlights.mlb
@@ -254,6 +255,10 @@ ApplicationWindow {
                 toast.show(message)
             }
         }
+    }
+    Component {
+        id: updatePage
+        UpdateView { }
     }
     Component {
         id: connectPage

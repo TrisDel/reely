@@ -1,0 +1,184 @@
+#include "Updater.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRandomGenerator>
+#include <QSaveFile>
+
+#ifdef REEL_WEB
+#include "WebServer.h"
+#endif
+
+namespace {
+
+QDir updateDir()
+{
+    const QByteArray dir = qgetenv("REEL_UPDATE_DIR");
+    return QDir(dir.isEmpty() ? QStringLiteral("/var/lib/reely-update") : QString::fromUtf8(dir));
+}
+
+qint64 pickupMs()
+{
+    const int ms = qEnvironmentVariableIntValue("REEL_UPDATE_PICKUP_MS");
+    return ms > 0 ? ms : 20 * 1000;
+}
+
+// The updater says something at least this often while it works.
+constexpr qint64 kSilentSecs = 15 * 60;
+
+} // namespace
+
+Updater::Updater(QObject *parent)
+    : QObject(parent)
+{
+    m_supported = QFileInfo(updateDir().filePath(QStringLiteral("inbox"))).isWritable();
+#ifdef REEL_WEB
+    WebServer::setUpdater(this);
+#endif
+    // Idle: the daily check may write a new status; working: follow closely.
+    m_poll.setInterval(30 * 1000);
+    connect(&m_poll, &QTimer::timeout, this, &Updater::read);
+    if (!m_supported)
+        return;
+    read();
+    // Started again after installing (the reely package restarts reely):
+    // say so once on the home screen.
+    const qint64 at = m_status.value(QStringLiteral("installedAt")).toLongLong();
+    if (m_status.value(QStringLiteral("step")).toString() == QLatin1String("installed")
+        && QDateTime::currentSecsSinceEpoch() - at < 15 * 60)
+        m_justUpdated = current();
+    m_poll.start();
+}
+
+Updater::~Updater()
+{
+#ifdef REEL_WEB
+    if (WebServer::updater() == this)
+        WebServer::setUpdater(nullptr);
+#endif
+}
+
+QString Updater::current() const
+{
+    const QString fromStatus = m_status.value(QStringLiteral("current")).toString();
+    return fromStatus.isEmpty() ? QCoreApplication::applicationVersion() : fromStatus;
+}
+
+QString Updater::state() const
+{
+    if (!m_error.isEmpty())
+        return QStringLiteral("failed");
+    if (!m_pendingId.isEmpty() && m_status.value(QStringLiteral("id")).toString() != m_pendingId)
+        return m_pendingAction == QLatin1String("check") ? QStringLiteral("checking") : QStringLiteral("working");
+    const QString s = m_status.value(QStringLiteral("state")).toString();
+    if (s == QLatin1String("working"))
+        return m_status.value(QStringLiteral("action")).toString() == QLatin1String("install")
+                   ? QStringLiteral("working") : QStringLiteral("checking");
+    if (m_status.value(QStringLiteral("action")).toString() == QLatin1String("check") && s == QLatin1String("done"))
+        return {};
+    return s;
+}
+
+QString Updater::message() const
+{
+    return m_error.isEmpty() ? m_status.value(QStringLiteral("message")).toString() : m_error;
+}
+
+QVariantMap Updater::status() const
+{
+    return {{QStringLiteral("supported"), m_supported},
+            {QStringLiteral("current"), current()},
+            {QStringLiteral("available"), available()},
+            {QStringLiteral("notes"), notes()},
+            {QStringLiteral("others"), others()},
+            {QStringLiteral("packages"), m_status.value(QStringLiteral("packages")).toList()},
+            {QStringLiteral("any"), any()},
+            {QStringLiteral("reboot"), reboot()},
+            {QStringLiteral("checked"), checked()},
+            {QStringLiteral("state"), state()},
+            {QStringLiteral("step"), step()},
+            {QStringLiteral("percent"), percent()},
+            {QStringLiteral("message"), message()}};
+}
+
+void Updater::read()
+{
+    QFile file(updateDir().filePath(QStringLiteral("status.json")));
+    QVariantMap status;
+    if (file.open(QIODevice::ReadOnly) && file.size() < 256 * 1024)
+        status = QJsonDocument::fromJson(file.readAll()).object().toVariantMap();
+
+    if (!m_pendingId.isEmpty()) {
+        const bool answered = status.value(QStringLiteral("id")).toString() == m_pendingId;
+        const QString s = status.value(QStringLiteral("state")).toString();
+        const qint64 age = QDateTime::currentSecsSinceEpoch() - status.value(QStringLiteral("updated")).toLongLong();
+        if (answered && s != QLatin1String("working")) {
+            m_pendingId.clear();
+            m_pendingAction.clear();
+            m_poll.setInterval(30 * 1000);
+        } else if (!answered && m_clock.elapsed() > pickupMs()) {
+            QFile::remove(updateDir().filePath(QStringLiteral("inbox/request")));
+            m_error = tr("The updater didn't start.");
+            m_pendingId.clear();
+            m_pendingAction.clear();
+            m_poll.setInterval(30 * 1000);
+        } else if (answered && age > kSilentSecs) {
+            m_error = tr("The updater stopped answering. Its log: /var/lib/reely-update/last.log");
+            m_pendingId.clear();
+            m_pendingAction.clear();
+            m_poll.setInterval(30 * 1000);
+        }
+    }
+    if (status != m_status) {
+        m_status = status;
+        emit changed();
+    }
+}
+
+bool Updater::send(const QString &action)
+{
+    if (!m_supported || !m_pendingId.isEmpty() || state() == QLatin1String("working"))
+        return false;
+    const QString id = QString::number(QRandomGenerator::global()->generate64(), 16);
+    QSaveFile file(updateDir().filePath(QStringLiteral("inbox/request")));
+    if (!file.open(QIODevice::WriteOnly)
+        || file.write(QJsonDocument(QJsonObject{{"id", id}, {"action", action}}).toJson(QJsonDocument::Compact)) < 0
+        || !file.commit()) {
+        qWarning("reely: couldn't ask the updater: %s", qPrintable(file.errorString()));
+        return false;
+    }
+    m_pendingId = id;
+    m_pendingAction = action;
+    m_error.clear();
+    m_clock.start();
+    m_poll.setInterval(500);
+    m_poll.start();
+    emit changed();
+    return true;
+}
+
+bool Updater::check() { return send(QStringLiteral("check")); }
+
+bool Updater::install()
+{
+    if (!send(QStringLiteral("install")))
+        return false;
+    qInfo("reely: installing updates (reely %s → %s, %d other)", qPrintable(current()),
+          qPrintable(available().isEmpty() ? current() : available()), others());
+    return true;
+}
+
+bool Updater::restartBox() { return send(QStringLiteral("reboot")); }
+
+void Updater::dismissJustUpdated()
+{
+    if (m_justUpdated.isEmpty())
+        return;
+    m_justUpdated.clear();
+    emit changed();
+}

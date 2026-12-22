@@ -1,0 +1,7 @@
+# reely's own package repository: new versions of reely, signed with its
+# key. The box looks daily and asks before installing (Update on the TV, the
+# phone or the web page). To stop updates from here: delete this file.
+Types: deb
+URIs: https://trisdel.github.io/reely/apt/
+Suites: ./
+Signed-By: /usr/share/keyrings/reely-archive-keyring.gpg

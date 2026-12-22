@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, volumeStep,
+  clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep,
 } from '../src/lib/logic.ts';
 import { baseUrl } from '../src/lib/api.ts';
 
@@ -72,4 +72,18 @@ test("the phone's volume buttons", () => {
   assert.equal(volumeStep(0.5), 0);
   assert.equal(volumeStep(0.5625), 1);
   assert.equal(volumeStep(0.4375), -1);
+});
+
+test('the update line', () => {
+  assert.equal(updateLine(null), null);
+  assert.equal(updateLine({ supported: false }), null);
+  assert.equal(updateLine({ supported: true, state: '', others: 0 }), null);
+  assert.deepEqual(updateLine({ supported: true, available: '0.19.0', others: 3 }),
+    { text: 'reely 0.19.0 and 3 other updates ready to install.', action: { title: 'Update', does: 'install' } });
+  assert.equal(updateLine({ supported: true, others: 1 })!.text, '1 system update ready to install.');
+  assert.deepEqual(updateLine({ supported: true, state: 'working', step: 'downloading', percent: 12, available: '0.19.0' }),
+    { text: 'Downloading updates… 12%', busy: true });
+  assert.equal(updateLine({ supported: true, state: 'failed', message: 'No space left' })!.action!.does, 'retry');
+  assert.equal(updateLine({ supported: true, state: 'done', reboot: true })!.action!.does, 'restart');
+  assert.equal(updateLine({ supported: true, state: 'done', step: 'restarting' })!.busy, true);
 });

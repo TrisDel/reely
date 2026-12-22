@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.18.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.19.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,6 +60,7 @@ set(REEL_SOURCES
     src/ui/QrCode.h                 src/ui/QrCode.cpp
     src/ui/BoxInfo.h                src/ui/BoxInfo.cpp
     src/core/Installer.h            src/core/Installer.cpp
+    src/core/Updater.h              src/core/Updater.cpp
 )
 
 if(REEL_HAVE_WEB)
@@ -98,6 +99,7 @@ qt_add_qml_module(reely
         qml/GamesSetupView.qml
         qml/InstallView.qml
         qml/ConnectView.qml
+        qml/UpdateView.qml
         qml/DetailView.qml
         qml/DetailButton.qml
         qml/ActionMenu.qml
@@ -114,6 +116,7 @@ qt_add_qml_module(reely
         icons/mlb.png
         icons/games.png
         icons/install.png
+        icons/update.png
         intro/end.png
         intro/bloom.png
         intro/tile.png

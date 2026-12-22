@@ -3,6 +3,7 @@
 // TV gets, swipes into arrow presses, and times into text.
 
 import { HOST_RE } from './api.ts';
+import type { UpdateStatus } from './api.ts';
 
 /** What the TV's QR code says: the box's address and the pairing code. */
 export type Pairing = { host: string; code: string };
@@ -98,4 +99,28 @@ export const VOLUME_HOME = 0.5;
 export function volumeStep(value: number): -1 | 0 | 1 {
   if (Math.abs(value - VOLUME_HOME) < 0.01) return 0;
   return value > VOLUME_HOME ? 1 : -1;
+}
+
+/** What the remote's update line says, and what its button does. */
+export type UpdateLine = { text: string; action?: { title: string; does: 'install' | 'restart' | 'retry' }; busy?: boolean };
+
+export function updateLine(u: UpdateStatus | null): UpdateLine | null {
+  if (!u || !u.supported) return null;
+  if (u.step === 'restarting') return { text: 'The box is restarting…', busy: true };
+  if (u.state === 'working') {
+    const what = u.step === 'downloading' ? 'Downloading' : 'Installing';
+    return { text: `${what} updates… ${Math.max(0, Math.min(100, u.percent ?? 0))}%`, busy: true };
+  }
+  if (u.state === 'failed') {
+    return { text: `The update didn't work${u.message ? `: ${u.message}` : '.'}`, action: { title: 'Try again', does: 'retry' } };
+  }
+  if (u.reboot) return { text: 'Updated. Restart the box to finish.', action: { title: 'Restart', does: 'restart' } };
+  if (u.available) {
+    const more = u.others ? ` and ${u.others} other update${u.others === 1 ? '' : 's'}` : '';
+    return { text: `reely ${u.available}${more} ready to install.`, action: { title: 'Update', does: 'install' } };
+  }
+  if (u.others) {
+    return { text: `${u.others} system update${u.others === 1 ? '' : 's'} ready to install.`, action: { title: 'Update', does: 'install' } };
+  }
+  return null;
 }

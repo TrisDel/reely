@@ -5,6 +5,7 @@
 #include "games/BoxArt.h"
 #include "games/GameLibrary.h"
 #include "core/Installer.h"
+#include "core/Updater.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
 
@@ -178,6 +179,15 @@ WebServer::WebServer(QObject *parent)
                     [this](const QHttpServerRequest &request) {
                         return authed(request, [this, &request] { return setUpGames(request); });
                     });
+    // Updates: what's there, look now, install, restart the box.
+    m_server->route(QStringLiteral("/api/update"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return updateAction(QString()); });
+                    });
+    m_server->route(QStringLiteral("/api/update/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return updateAction(action); });
+                    });
     // Installing from the live stick.
     m_server->route(QStringLiteral("/api/install"), QHttpServerRequest::Method::Get,
                     [this](const QHttpServerRequest &request) {
@@ -343,6 +353,7 @@ quint16 WebServer::port() const { return m_tcp ? m_tcp->serverPort() : 0; }
 
 GameLibrary *WebServer::s_games = nullptr;
 Installer *WebServer::s_installer = nullptr;
+Updater *WebServer::s_updater = nullptr;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -711,6 +722,29 @@ QHttpServerResponse jsonError(const char *message, QHttpServerResponse::StatusCo
 }
 
 } // namespace
+
+// GET /api/update: the status; POST /api/update/check | install | restart.
+QHttpServerResponse WebServer::updateAction(const QString &action) const
+{
+    if (!s_updater || !s_updater->supported())
+        return action.isEmpty() ? QHttpServerResponse(QJsonObject{{"supported", false}})
+                                : jsonError("updates aren't set up on this box (sudo reely-setup)",
+                                            QHttpServerResponse::StatusCode::NotFound);
+    if (action.isEmpty())
+        return QHttpServerResponse(QJsonObject::fromVariantMap(s_updater->status()));
+    bool ok = false;
+    if (action == QLatin1String("check"))
+        ok = s_updater->check();
+    else if (action == QLatin1String("install"))
+        ok = s_updater->install();
+    else if (action == QLatin1String("restart"))
+        ok = s_updater->restartBox();
+    else
+        return jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound);
+    if (!ok)
+        return jsonError("busy: the updater is already at work", QHttpServerResponse::StatusCode::Conflict);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
 
 QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) const
 {

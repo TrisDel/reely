@@ -20,6 +20,7 @@
 
 #include "core/AudioLevel.h"
 #include "core/Installer.h"
+#include "core/Updater.h"
 #include "ui/BoxInfo.h"
 #include "games/GameLibrary.h"
 #include "input/RemoteControl.h"
@@ -409,6 +410,108 @@ private slots:
         WebServer::reloadLogin();
     }
 
+    // Updates: GET /api/update is the updater's status; check, install and
+    // restart drop a request in its inbox; one at a time; not set up → 404.
+    void updatesFromThePhone()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QTemporaryDir dir;
+        {
+            qputenv("REEL_UPDATE_DIR", dir.filePath("none").toUtf8());
+            Updater off;
+            QScopedPointer<QNetworkReply> st(request("/api/update"));
+            QCOMPARE(code(st.data()), 200);
+            QVERIFY(!json(st.data()).value("supported").toBool());
+            QScopedPointer<QNetworkReply> go(request("/api/update/install", "POST"));
+            QCOMPARE(code(go.data()), 404);
+        }
+        qputenv("REEL_UPDATE_DIR", dir.path().toUtf8());
+        QDir().mkpath(dir.filePath("inbox"));
+        QFile status(dir.filePath("status.json"));
+        auto answer = [&](const QJsonObject &o) {
+            QVERIFY(status.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QJsonObject full = o;
+            full.insert("updated", QDateTime::currentSecsSinceEpoch());
+            status.write(QJsonDocument(full).toJson());
+            status.close();
+        };
+        // What the daily check found.
+        answer({{"id", "daily"}, {"action", "check"}, {"state", "done"}, {"step", "checked"}, {"current", "0.18.0"},
+                {"available", "0.19.0"}, {"notes", "reely 0.19.0\nUpdates from the TV."}, {"others", 3},
+                {"packages", QJsonArray{"libc6", "openssl", "tzdata"}}, {"reboot", false}, {"checked", 1700000000}});
+        Updater up;
+        QVERIFY(up.supported());
+        QVERIFY(up.any());
+        {
+            QScopedPointer<QNetworkReply> anon(request("/api/update", "GET", {}, false));
+            QCOMPARE(code(anon.data()), 401);
+            QScopedPointer<QNetworkReply> anonGo(request("/api/update/install", "POST", {}, false));
+            QCOMPARE(code(anonGo.data()), 401);
+            QVERIFY(!QFile::exists(dir.filePath("inbox/request")));
+        }
+        QScopedPointer<QNetworkReply> st(request("/api/update"));
+        QJsonObject o = json(st.data());
+        QVERIFY(o.value("supported").toBool());
+        QCOMPARE(o.value("current").toString(), QStringLiteral("0.18.0"));
+        QCOMPARE(o.value("available").toString(), QStringLiteral("0.19.0"));
+        QCOMPARE(o.value("others").toInt(), 3);
+        QVERIFY(o.value("any").toBool());
+        QCOMPARE(o.value("state").toString(), QString());
+        QScopedPointer<QNetworkReply> unknown(request("/api/update/everything", "POST"));
+        QCOMPARE(code(unknown.data()), 404);
+
+        // Install: a request in the inbox, then busy until the updater answers.
+        QScopedPointer<QNetworkReply> go(request("/api/update/install", "POST"));
+        QCOMPARE(code(go.data()), 200);
+        QFile req(dir.filePath("inbox/request"));
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        const QJsonObject asked = QJsonDocument::fromJson(req.readAll()).object();
+        req.close();
+        QCOMPARE(asked.value("action").toString(), QStringLiteral("install"));
+        QCOMPARE(up.state(), QStringLiteral("working"));
+        QScopedPointer<QNetworkReply> twice(request("/api/update/check", "POST"));
+        QCOMPARE(code(twice.data()), 409);
+        QFile::remove(dir.filePath("inbox/request"));
+        answer({{"id", asked.value("id")}, {"action", "install"}, {"state", "working"}, {"step", "installing"},
+                {"percent", 55}, {"current", "0.18.0"}, {"available", "0.19.0"}, {"others", 3}});
+        QTRY_COMPARE_WITH_TIMEOUT(up.percent(), 55, 3000);
+        QScopedPointer<QNetworkReply> during(request("/api/update"));
+        o = json(during.data());
+        QCOMPARE(o.value("state").toString(), QStringLiteral("working"));
+        QCOMPARE(o.value("step").toString(), QStringLiteral("installing"));
+        QScopedPointer<QNetworkReply> busy(request("/api/update/install", "POST"));
+        QCOMPARE(code(busy.data()), 409);
+        answer({{"id", asked.value("id")}, {"action", "install"}, {"state", "done"}, {"step", "installed"},
+                {"percent", 100}, {"current", "0.19.0"}, {"available", ""}, {"others", 0}, {"reboot", true},
+                {"installedAt", QDateTime::currentSecsSinceEpoch()}});
+        QTRY_COMPARE_WITH_TIMEOUT(up.state(), QStringLiteral("done"), 3000);
+        QVERIFY(!up.any());
+        QVERIFY(up.reboot());
+        // reely, started again by the new package, says it was updated.
+        {
+            Updater next;
+            QCOMPARE(next.justUpdated(), QStringLiteral("0.19.0"));
+        }
+        WebServer::setUpdater(&up);                  // reely has one; this test had two
+        QScopedPointer<QNetworkReply> restart(request("/api/update/restart", "POST"));
+        QCOMPARE(code(restart.data()), 200);
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(req.readAll()).object().value("action").toString(), QStringLiteral("reboot"));
+        req.close();
+
+        // An updater that never picks the request up: said, not stuck.
+        QFile::remove(dir.filePath("inbox/request"));
+        qputenv("REEL_UPDATE_PICKUP_MS", "300");
+        Updater slow;
+        QVERIFY(slow.check());
+        QTRY_COMPARE_WITH_TIMEOUT(slow.state(), QStringLiteral("failed"), 5000);
+        QVERIFY(!QFile::exists(dir.filePath("inbox/request")));
+        QVERIFY(slow.check());                       // and can be asked again
+        qunsetenv("REEL_UPDATE_PICKUP_MS");
+        qunsetenv("REEL_UPDATE_DIR");
+    }
+
     // Installing from the live stick: nothing off the stick; on it, the
     // disks through the installer's inbox and status, the admin login
     // checked, installing only with "confirm": "erase" and a known disk.
@@ -464,16 +567,16 @@ private slots:
         // The admin login: checked like the installer checks it.
         for (const QByteArray &bad : {QByteArray(R"({"name":"root","password":"secret1"})"),
                                       QByteArray(R"({"name":"Bad Name","password":"secret1"})"),
-                                      QByteArray(R"({"name":"martijn"})"),
-                                      QByteArray(R"({"name":"martijn","password":"123"})"),
-                                      QByteArray(R"({"name":"martijn","key":"not a key"})")}) {
+                                      QByteArray(R"({"name":"sam"})"),
+                                      QByteArray(R"({"name":"sam","password":"123"})"),
+                                      QByteArray(R"({"name":"sam","key":"not a key"})")}) {
             QScopedPointer<QNetworkReply> r(request("/api/install/admin", "POST", bad));
             QCOMPARE(code(r.data()), 400);
         }
         QScopedPointer<QNetworkReply> admin(request("/api/install/admin", "POST",
-            R"({"name":"martijn","password":"secret1","key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@laptop"})"));
+            R"({"name":"sam","password":"secret1","key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@laptop"})"));
         QCOMPARE(code(admin.data()), 200);
-        QCOMPARE(live.adminName(), QStringLiteral("martijn"));
+        QCOMPARE(live.adminName(), QStringLiteral("sam"));
         QVERIFY(live.adminHasKey());
 
         // Installing: only confirmed, only a listed disk.
@@ -489,7 +592,7 @@ private slots:
         req.close();
         QCOMPARE(install.value("action").toString(), QStringLiteral("install"));
         QCOMPARE(install.value("disk").toString(), QStringLiteral("/dev/nvme0n1"));
-        QCOMPARE(install.value("admin").toObject().value("name").toString(), QStringLiteral("martijn"));
+        QCOMPARE(install.value("admin").toObject().value("name").toString(), QStringLiteral("sam"));
         QCOMPARE(install.value("admin").toObject().value("password").toString(), QStringLiteral("secret1"));
         QCOMPARE(live.state(), QStringLiteral("working"));
         QScopedPointer<QNetworkReply> twice(request("/api/install/start", "POST", R"({"disk":"/dev/nvme0n1","confirm":"erase"})"));

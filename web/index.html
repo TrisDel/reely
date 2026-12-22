@@ -467,6 +467,13 @@
       </div>
       <div id="settings" style="display:flex; flex-direction:column; gap:22px"><p class="small">Loading…</p></div>
       <button class="wide" id="save">Save</button>
+      <div class="group" id="updateGroup" hidden>
+        <h3>Updates</h3>
+        <button class="gamesentry" id="updateEntry">
+          <span class="what"><b>reely <span id="updateVersion"></span></b><span id="updateLine">Up to date</span></span>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </button>
+      </div>
       <div class="group" id="installGroup" hidden>
         <h3>Install</h3>
         <button class="gamesentry" id="installEntry">
@@ -503,6 +510,16 @@
       <button class="round" data-close="gamesSheet" aria-label="Close Games"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
     </div>
     <div class="sheetbody" id="gamesBody"><p class="small">Loading…</p></div>
+  </section>
+</div>
+
+<!-- Updates -->
+<div id="updateSheet" class="overlay" hidden>
+  <button class="scrim" data-close="updateSheet" aria-label="Close"></button>
+  <section class="sheet" aria-label="Updates" style="height: 92%">
+    <div class="sheethead"><h2>Updates</h2>
+      <button class="round" data-close="updateSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody" id="updateBody"><p class="small">Loading…</p></div>
   </section>
 </div>
 
@@ -728,6 +745,7 @@ $("signinForm").addEventListener("submit", async e => {
   poll()
   if (location.hash === "#games") openGames()
   if (location.hash === "#install") openInstall()
+  if (location.hash === "#update") openUpdate()
 })
 
 // ---------------------------------------------------------------- now playing, volume
@@ -994,6 +1012,7 @@ $("cog").addEventListener("click", () => {
   loadSettings()
   loadGamesLine()
   loadInstallLine()
+  loadUpdateLine()
 })
 
 // ---------------------------------------------------------------- servers (Jellyfin, Plex)
@@ -1900,7 +1919,7 @@ function renderInstall() {
       el("button", { class: "listbtn bad", text: "Remove the admin login", onclick: async () => {
         try { await api("/api/install/admin", { method: "POST", json: {} }) } catch (e) { toast(e.message) } ; refreshInstall() } }))
   } else {
-    const name = el("input", { type: "text", autocomplete: "off", autocapitalize: "none", placeholder: "your name, like martijn" })
+    const name = el("input", { type: "text", autocomplete: "off", autocapitalize: "none", placeholder: "your name, like sam" })
     const pass = el("input", { type: "password", autocomplete: "new-password", placeholder: "at least 6 characters" })
     const keyIn = el("textarea", { placeholder: "ssh-ed25519 AAAA… you@laptop", autocapitalize: "none", spellcheck: "false" })
     const form = el("div", { style: "display:flex; flex-direction:column; gap:12px; padding: 6px 16px 14px" },
@@ -1939,6 +1958,81 @@ function renderInstall() {
 }
 
 $("installEntry").addEventListener("click", openInstall)
+
+// ---------------------------------------------------------------- updates
+let upd = null, updTimer = 0
+
+function updateSummary(st) {
+  if (st.state === "working") return "Updating · " + (st.percent || 0) + "%"
+  if (st.state === "checking") return "Looking for updates…"
+  if (st.state === "failed") return "Updating didn't work"
+  if (st.available) return "reely " + st.available + " is available" + (st.others ? " (+ " + st.others + " Debian)" : "")
+  if (st.others) return st.others + " Debian update" + (st.others === 1 ? "" : "s") + " available"
+  if (st.reboot) return "Restart the box to finish updating"
+  return "Up to date"
+}
+
+async function loadUpdateLine() {
+  try {
+    upd = await api("/api/update")
+    $("updateGroup").hidden = !upd.supported
+    if (!upd.supported) return
+    $("updateVersion").textContent = upd.current
+    $("updateLine").textContent = updateSummary(upd)
+  } catch (e) { $("updateGroup").hidden = true }
+}
+
+function openUpdate() {
+  $("drawer").hidden = true
+  $("updateSheet").hidden = false
+  refreshUpdate()
+}
+
+async function refreshUpdate() {
+  clearTimeout(updTimer)
+  if ($("updateSheet").hidden) return
+  try { upd = await api("/api/update") }
+  catch (e) { $("updateBody").replaceChildren(el("p", { class: "small", text: "Couldn't reach reely: " + e.message })) }
+  if (upd) renderUpdate()
+  const busy = upd && (upd.state === "working" || upd.state === "checking")
+  updTimer = setTimeout(refreshUpdate, busy ? 1000 : 5000)
+}
+
+function renderUpdate() {
+  const st = upd, body = $("updateBody")
+  if (!st.supported) { body.replaceChildren(el("p", { class: "small", text: "Updates aren't set up on this box: run sudo reely-setup on it." })); return }
+  const act = (what, okText) => async () => {
+    try { await api("/api/update/" + what, { method: "POST" }); if (okText) toast(okText) } catch (e) { toast(e.message) }
+    refreshUpdate()
+  }
+  if (st.state === "working") {
+    const fill = el("div"); fill.style.width = (st.percent || 0) + "%"
+    const step = st.step === "downloading" ? "Downloading…" : st.step === "installing" ? "Installing…" : "Looking for updates…"
+    body.replaceChildren(el("div", { class: "card" }, el("div", { class: "progress" },
+      el("b", { text: "Updating" }), el("div", { class: "bar" }, fill),
+      el("div", { class: "row" }, el("span", { text: step }), el("span", { text: (st.percent || 0) + "%" })))),
+      el("p", { class: "small", text: "reely restarts by itself at the end; this page reconnects." }))
+    return
+  }
+  const kids = []
+  if (st.state === "failed") kids.push(el("div", { class: "failed", text: (st.message || "Updating failed") + ". reely keeps running as it was." }))
+  const head = el("div", { class: "card" },
+    el("h3", { text: st.available ? "reely " + st.available + " is available" : st.others ? "Updates are available" : "Up to date" }),
+    el("p", { class: "note", text: "This box has reely " + st.current + "." +
+      (st.others ? " " + st.others + " Debian update" + (st.others === 1 ? " comes" : "s come") + " along." : "") +
+      (st.checked ? " Last looked " + new Date(st.checked * 1000).toLocaleString() + "." : "") }))
+  if (st.notes) head.append(el("pre", { class: "note", style: "white-space: pre-wrap; font: inherit; margin: 8px 16px 14px", text: st.notes }))
+  if (st.others && st.packages && st.packages.length)
+    head.append(el("p", { class: "small", style: "text-align:left; padding: 0 16px 12px", text: "Debian: " + st.packages.join(", ") + (st.others > st.packages.length ? "…" : "") }))
+  kids.push(head)
+  if (st.available || st.others) kids.push(el("button", { class: "wide", text: "Update now", onclick: act("install", "Updating") }))
+  if (st.reboot) kids.push(el("button", { class: "wide ghost", text: "Restart the box (new Linux kernel)", onclick: act("restart", "Restarting…") }))
+  kids.push(el("button", { class: "wide ghost", text: st.state === "checking" ? "Looking…" : "Look again", onclick: act("check") }))
+  kids.push(el("p", { class: "small", text: "The box looks once a day by itself. reely restarts by itself after updating." }))
+  body.replaceChildren(...kids)
+}
+
+$("updateEntry").addEventListener("click", openUpdate)
 
 // ---------------------------------------------------------------- start
 // Scanned the TV's code ("Connect a phone"): #pair=CODE pairs this browser

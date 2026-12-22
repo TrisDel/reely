@@ -7,6 +7,7 @@
 #include "core/DiskCacheNamFactory.h"
 #include "core/DisplayMode.h"
 #include "core/Installer.h"
+#include "core/Updater.h"
 #include "input/RemoteControl.h"
 #include "library/LibraryClient.h"
 #include "input/RemoteInput.h"
@@ -70,6 +71,7 @@ int main(int argc, char *argv[])
     WebServer::setJellyfin(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
     // On the live stick, the page installs reely on the box (registers itself).
     engine.singletonInstance<Installer *>("Reely", "Installer");
+    engine.singletonInstance<Updater *>("Reely", "Updater");
     // The management UI: a phone/browser on the LAN configures the box.
     // Does nothing when [web] enabled=false in reely.conf.
     WebServer webServer;

@@ -2,7 +2,7 @@
 // of what's playing.
 
 import { ReactNode, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
 import { artworkSource, Box } from '@/lib/api.ts';
@@ -69,10 +69,13 @@ export function Artwork({ box, artKey, size, radius = 10 }: { box: Box; artKey: 
   );
 }
 
-export function Banner({ children, action }: { children: ReactNode; action?: { title: string; onPress: () => void } }) {
+export function Banner({ children, action, tone = 'warn', busy }: {
+  children: ReactNode; action?: { title: string; onPress: () => void }; tone?: 'warn' | 'info'; busy?: boolean;
+}) {
   return (
-    <View style={styles.banner}>
-      <Text style={styles.bannerText}>{children}</Text>
+    <View style={[styles.banner, tone === 'info' && styles.bannerInfo]}>
+      {busy && <ActivityIndicator size="small" color={C.accent} />}
+      <Text style={[styles.bannerText, tone === 'info' && styles.bannerInfoText]}>{children}</Text>
       {action && (
         <Pressable onPress={action.onPress} hitSlop={8}>
           <Text style={styles.bannerAction}>{action.title}</Text>
@@ -91,5 +94,7 @@ const styles = StyleSheet.create({
   wideText: { fontSize: 16, fontWeight: '600' },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#3a2a16', borderRadius: 12, padding: 12, marginBottom: 10 },
   bannerText: { flex: 1, color: C.warn, fontSize: 14 },
+  bannerInfo: { backgroundColor: C.surface },
+  bannerInfoText: { color: C.text },
   bannerAction: { color: C.accent, fontWeight: '600', fontSize: 14 },
 });

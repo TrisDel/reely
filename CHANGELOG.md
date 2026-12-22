@@ -5,6 +5,28 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.19.0
+Updates from the TV, the phone or the web page: reely looks for a new
+version once a day and installs it when you press Update.
+- reely's own package repository, signed: https://trisdel.github.io/reely/apt/
+  (the package adds it, with its key). A release is a tag (`v0.19.0`): the
+  workflow builds the package in Debian 13, runs every test, signs the
+  repository and publishes it with GitHub Pages, plus a GitHub release.
+- Debian's updates come along with reely's, in the same press (security
+  fixes included). A new kernel asks for a restart, from the same screen.
+- On the TV: an Update tile on the home screen when there is something
+  to install, with what's new, progress, and a Restart button when needed;
+  "Updated to reely X" afterwards. The web page has an Updates group, the
+  phone app a line on the remote (`GET /api/update`,
+  `POST /api/update/check|install|restart`).
+- The work is done by a small root helper (reely-update-helper, started by
+  reely-update.path like the Games and Install helpers; a daily
+  reely-update-check.timer). apt's own full-upgrade, keeping changed
+  settings files; an interrupted install is finished first and tried again.
+- Boxes built from source switch to the package once:
+  `sudo /opt/reely/deploy/switch-to-package.sh` (removes the build in
+  /usr/local and the build tools; `--keep-build-tools` keeps them).
+
 ## 0.18.0
 The phone app (in `app/`, Expo/React Native; see app/README.md) and what
 reely gives it:

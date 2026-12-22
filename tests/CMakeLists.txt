@@ -72,6 +72,8 @@ add_test(NAME deploy_choose_disk COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy
 add_test(NAME deploy_gamepad_helper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_gamepad_helper.sh)
 add_test(NAME deploy_games_helper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_games_helper.sh)
 add_test(NAME deploy_install_helper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_install_helper.sh)
+add_test(NAME deploy_update_helper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_update_helper.sh)
+add_test(NAME deploy_switch_to_package COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_switch_to_package.sh)
 add_test(NAME deploy_usb_image COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_build_usb.sh)
 set_tests_properties(deploy_usb_image PROPERTIES LABELS slow TIMEOUT 600)
 
@@ -121,7 +123,7 @@ if(REEL_HAVE_WEB)
         ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp
         ../src/input/RemoteControl.h ../src/input/RemoteControl.cpp
         ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
-        ../src/core/Installer.h ../src/core/Installer.cpp ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
+        ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
     target_include_directories(test_web PRIVATE ../src ../src/web ../src/games)
     target_compile_definitions(test_web PRIVATE REEL_VERSION="${PROJECT_VERSION}" REEL_WEB
         REEL_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

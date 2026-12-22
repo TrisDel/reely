@@ -6,7 +6,7 @@ import { AppState } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { VolumeManager } from 'react-native-volume-manager';
 
-import { api, Box, ReelyError, RemoteState } from './api.ts';
+import { api, Box, ReelyError, RemoteState, UpdateStatus } from './api.ts';
 import { VOLUME_HOME, volumeStep } from './logic.ts';
 
 export type Reach = 'ok' | 'unreachable' | 'unpaired' | 'connecting';
@@ -60,6 +60,56 @@ export function useRemoteState(box: Box | undefined, active: boolean) {
   }, [poll]);
 
   return { state, setState, reach, refresh };
+}
+
+/** The box's updates: every minute while the remote shows, every 2 s while it updates. */
+export function useUpdates(box: Box | undefined, active: boolean) {
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const generation = useRef(0);
+  const busy = useRef(false);
+
+  const poll = useCallback(async (gen: number) => {
+    if (!box) return;
+    let wait = 60000;
+    try {
+      const s = await api.update(box);
+      if (gen !== generation.current) return;
+      setStatus(s);
+      busy.current = s.state === 'working' || s.state === 'checking';
+      if (busy.current) wait = 2000;
+    } catch {
+      // While reely restarts with its new version the box doesn't answer for a bit.
+      if (gen !== generation.current) return;
+      wait = busy.current ? 3000 : 60000;
+    }
+    if (gen === generation.current) timer.current = setTimeout(() => poll(gen), wait);
+  }, [box]);
+
+  useEffect(() => {
+    const gen = ++generation.current;
+    if (timer.current) clearTimeout(timer.current);
+    if (box && active) poll(gen);
+    return () => {
+      generation.current++;
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [box, active, poll]);
+
+  const act = useCallback(async (action: 'install' | 'restart' | 'check') => {
+    if (!box) return;
+    await api.updateAction(box, action);
+    busy.current = true;
+    setStatus((s) => (s ? {
+      ...s, state: action === 'check' ? 'checking' : 'working', percent: 0,
+      step: action === 'restart' ? 'restarting' : 'downloading', reboot: false,
+    } : s));
+    const gen = ++generation.current;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => poll(gen), 1500);
+  }, [box, poll]);
+
+  return { status, act };
 }
 
 /**

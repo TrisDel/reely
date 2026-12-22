@@ -96,27 +96,27 @@ private slots:
         QCOMPARE(plex->linkUrl(), QStringLiteral("https://plex.tv/link"));
         // The "user" enters it: no Plex Home, so straight to the servers.
         QTRY_COMPARE(plex->state(), QStringLiteral("servers"));
-        QCOMPARE(plex->userName(), QStringLiteral("tristan"));
+        QCOMPARE(plex->userName(), QStringLiteral("sam"));
         QCOMPARE(plex->servers().size(), 2);   // the TV in the account is no server
         // Its first address doesn't answer; the second does.
-        QTRY_COMPARE(server(plex, "Plex Tristan").value("state").toString(), QStringLiteral("online"));
-        QCOMPARE(server(plex, "Plex Tristan").value("owned").toBool(), true);
+        QTRY_COMPARE(server(plex, "Plex Sam").value("state").toString(), QStringLiteral("online"));
+        QCOMPARE(server(plex, "Plex Sam").value("owned").toBool(), true);
         QTRY_COMPARE(server(plex, "Jan's Plex").value("state").toString(), QStringLiteral("offline"));
         QCOMPARE(server(plex, "Jan's Plex").value("owner").toString(), QStringLiteral("Jan"));
         QVERIFY(m_log.contains("client=" + m_client->deviceId()));
 
-        plex->addServers({"machine-tristan"});
+        plex->addServers({"machine-sam"});
         QCOMPARE(finished.size(), 1);
         QCOMPARE(plex->state(), QString());
         QVERIFY(m_client->loggedIn());
         QCOMPARE(m_client->serverKind(), QStringLiteral("plex"));
-        QCOMPARE(m_client->serverName(), QStringLiteral("Plex Tristan"));
+        QCOMPARE(m_client->serverName(), QStringLiteral("Plex Sam"));
         QCOMPARE(m_client->serverUrl(), m_url);   // the address that answered
         QVERIFY(!m_client->canFavorite());
         QVERIFY(m_client->authHeader().contains("X-Plex-Token: srvtok9"));
         const QVariantMap row = m_client->servers().first().toMap();
         QCOMPARE(row.value("kind").toString(), QStringLiteral("plex"));
-        QCOMPARE(row.value("userName").toString(), QStringLiteral("tristan"));
+        QCOMPARE(row.value("userName").toString(), QStringLiteral("sam"));
     }
 
     void languageSettingsFromTheAccount()
@@ -132,7 +132,7 @@ private slots:
         QVERIFY(again.loggedIn());
         QCOMPARE(again.serverKind(), QStringLiteral("plex"));
         QCOMPARE(again.serverUrl(), m_url);
-        QCOMPARE(again.serverName(), QStringLiteral("Plex Tristan"));
+        QCOMPARE(again.serverName(), QStringLiteral("Plex Sam"));
         QVERIFY(again.authHeader().contains("X-Plex-Token: srvtok9"));
     }
 
@@ -305,8 +305,8 @@ private slots:
         plex->chooseUser("2", "1234");
         QTRY_COMPARE(plex->state(), QStringLiteral("servers"));
         QCOMPARE(plex->userName(), QStringLiteral("Kids"));
-        QTRY_COMPARE(server(plex, "Plex Tristan").value("state").toString(), QStringLiteral("online"));
-        plex->addServers({"machine-tristan"});
+        QTRY_COMPARE(server(plex, "Plex Sam").value("state").toString(), QStringLiteral("online"));
+        plex->addServers({"machine-sam"});
         QVERIFY(client.loggedIn());
         QCOMPARE(client.userName(), QStringLiteral("Kids"));
         other.kill();
@@ -335,8 +335,8 @@ private slots:
                 const QNetworkDatagram d = gdm.receiveDatagram();
                 if (d.data().startsWith("M-SEARCH"))
                     gdm.writeDatagram(d.makeReply(QByteArrayLiteral(
-                        "HTTP/1.0 200 OK\r\nContent-Type: plex/media-server\r\nName: Plex Tristan\r\n"
-                        "Port: 32400\r\nResource-Identifier: machine-tristan\r\nVersion: 1.40\r\n")));
+                        "HTTP/1.0 200 OK\r\nContent-Type: plex/media-server\r\nName: Plex Sam\r\n"
+                        "Port: 32400\r\nResource-Identifier: machine-sam\r\nVersion: 1.40\r\n")));
             }
         });
         LibraryClient client;
@@ -352,7 +352,7 @@ private slots:
         QTRY_VERIFY(!plexFound().isEmpty());
         const QVariantMap s = plexFound();
         QCOMPARE(s.value("kind").toString(), QStringLiteral("plex"));
-        QCOMPARE(s.value("name").toString(), QStringLiteral("Plex Tristan"));
+        QCOMPARE(s.value("name").toString(), QStringLiteral("Plex Sam"));
         QCOMPARE(s.value("address").toString(), QStringLiteral("http://127.0.0.1:32400"));
     }
 };

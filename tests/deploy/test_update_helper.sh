@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Runs deploy/reely-update-helper (the updater) against a stand-in apt-get,
+# dpkg-query and systemctl, and a local notes.json: what it reports after a
+# check (a newer reely, its notes, Debian updates, a new kernel), that
+# installing runs apt's full-upgrade with its progress, what it refuses, and
+# that a failed install says why. Nothing on this machine changes.
+set -euo pipefail
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+HELPER=$REPO/deploy/reely-update-helper
+T=$(mktemp -d)
+NOTES_PID=
+cleanup() { [ -n "$NOTES_PID" ] && kill "$NOTES_PID" 2>/dev/null; [ -n "${KEEP:-}" ] && echo "kept $T" || rm -rf "$T"; }
+trap cleanup EXIT
+FAILS=0
+pass() { echo "PASS: $*"; }
+failt() { echo "FAIL: $*"; FAILS=$((FAILS + 1)); }
+field() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2], ""); print(json.dumps(v) if isinstance(v,(list,bool)) else v)' "$T/state/status.json" "$1"; }
+is() { local got; got=$(field "$1"); if [ "$got" = "$2" ]; then pass "$3"; else failt "$3 ($1 is '$got', not '$2')"; fi; }
+
+command -v dpkg >/dev/null || { echo "SKIP: needs dpkg (for comparing versions)"; exit 0; }
+mkdir -p "$T/bin" "$T/state/inbox" "$T/boot" "$T/www"
+chmod 0755 "$T/state"
+touch "$T/boot/vmlinuz-6.12.9-amd64"
+
+# apt-get: "update", "-s full-upgrade" (what it would do), "full-upgrade"
+# (with progress on APT::Status-Fd); FAKE_PENDING lists "pkg version" lines.
+cat > "$T/bin/apt-get" <<'X'
+#!/bin/bash
+echo "apt-get $*" >> "$CALLS"
+fd=
+for a in "$@"; do case "$a" in APT::Status-Fd=*) fd=${a#APT::Status-Fd=} ;; esac; done
+case " $* " in
+  *" update "*) [ -n "${FAKE_OFFLINE:-}" ] && { echo "E: Failed to fetch https://example/apt/InRelease"; exit 100; }; exit 0 ;;
+  *" -s "*" full-upgrade "*)
+     while read -r p v; do [ -n "$p" ] && echo "Inst $p [0.0] ($v Debian:13/stable [amd64])"; done <<<"${FAKE_PENDING:-}"
+     exit 0 ;;
+  *" full-upgrade "*)
+     [ -n "${FAKE_BREAK:-}" ] && { echo "E: Sub-process /usr/bin/dpkg returned an error code (1)"; exit 100; }
+     if [ -n "$fd" ]; then
+       echo "dlstatus:1:50:Downloading" >&$fd; echo "dlstatus:2:100:Downloaded" >&$fd
+       echo "pmstatus:reely:50:Installing reely" >&$fd; echo "pmstatus:reely:100:Installed reely" >&$fd
+     fi
+     [ -n "${FAKE_NEW_KERNEL:-}" ] && touch "$BOOT/vmlinuz-6.12.10-amd64"
+     echo "$FAKE_AFTER" > "$T/reely-version"
+     exit 0 ;;
+  *) exit 0 ;;
+esac
+X
+cat > "$T/bin/dpkg-query" <<'X'
+#!/bin/sh
+echo "ii  $(cat "$T/reely-version")"
+X
+REAL_DPKG=$(command -v dpkg)
+cat > "$T/bin/dpkg" <<X
+#!/bin/sh
+[ "\$1" = --compare-versions ] && exec "$REAL_DPKG" "\$@"
+echo "dpkg \$*" >> "\$CALLS"
+X
+cat > "$T/bin/systemctl" <<'X'
+#!/bin/sh
+echo "systemctl $*" >> "$CALLS"
+X
+chmod +x "$T/bin/"*
+echo "0.18.0" > "$T/reely-version"
+
+# notes.json, served like the repository's.
+cat > "$T/www/notes.json" <<'X'
+{"0.20.0": "Too new: not in this update.", "0.19.0": "Updates from the TV.", "0.18.1": "A fix.", "0.18.0": "Already installed."}
+X
+PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+(cd "$T/www" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & NOTES_PID=$!
+printf 'Types: deb\nURIs: http://127.0.0.1:%s/\nSuites: ./\n' "$PORT" > "$T/reely.sources"
+for _ in 1 2 3 4 5 6 7 8 9 10; do python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/notes.json')" 2>/dev/null && break; sleep 0.3; done
+
+run() { # [--check | request-json] ; env FAKE_* passes through
+    if [ "$1" = --check ]; then args=(--check); else printf '%s' "$1" > "$T/state/inbox/request"; args=(); fi
+    env PATH="$T/bin:$PATH" T="$T" CALLS="$T/calls" BOOT="$T/boot" REEL_UPDATE_STATE="$T/state" \
+        REEL_UPDATE_SOURCES="$T/reely.sources" REEL_BOOT="$T/boot" REEL_KERNEL=6.12.9-amd64 \
+        python3 -I "$HELPER" "${args[@]}" > "$T/out" 2>&1 || true
+}
+
+# ---- The daily check
+FAKE_PENDING=$'reely 0.19.0\nlibc6 2.41-12\nlinux-image-6.12.10-amd64 6.12.10-1' run --check
+is state done "the daily check finishes"
+is available "0.19.0" "a newer reely found"
+is current "0.18.0" "the installed one"
+is others "2" "two Debian updates"
+is kernel "true" "a new kernel among them"
+is reboot "false" "no restart needed yet"
+notes=$(field notes)
+case "$notes" in
+  *"reely 0.19.0"*"Updates from the TV."*"reely 0.18.1"*"A fix."*) pass "notes: what's new since 0.18.0, newest first" ;;
+  *) failt "notes: $notes" ;;
+esac
+case "$notes" in *"Too new"*|*"Already installed"*) failt "notes include other versions" ;; *) pass "notes only between the two" ;; esac
+grep -q "apt-get -q -o DPkg::Lock::Timeout=120 update" "$T/calls" && pass "apt's lists refreshed" || failt "no apt-get update"
+! grep -q " full-upgrade" <(grep -v " -s " "$T/calls") && pass "the check installs nothing" || failt "the check installed"
+
+# ---- Nothing new
+: > "$T/calls"
+FAKE_PENDING= run '{"id":"c2","action":"check"}'
+is available "" "up to date: no newer reely"
+is others "0" "up to date: no other updates"
+is id "c2" "the request's id"
+
+# ---- Installing
+: > "$T/calls"
+FAKE_PENDING=$'reely 0.19.0\nlibc6 2.41-12\nlinux-image-6.12.10-amd64 6.12.10-1' FAKE_AFTER=0.19.0 FAKE_NEW_KERNEL=1 \
+    run '{"id":"i1","action":"install"}'
+is state done "install finishes"
+is step installed "and says so"
+is current "0.19.0" "the new reely is installed"
+is available "" "nothing left to install"
+is reboot "true" "a new kernel: restart the box"
+grep -q "full-upgrade" <(grep -v " -s " "$T/calls" | grep "Status-Fd") && pass "apt's full-upgrade, with progress" || failt "no full-upgrade: $(cat "$T/calls")"
+grep -q "force-confold" "$T/calls" && pass "keeps changed settings files" || failt "no --force-confold"
+[ -n "$(field installedAt)" ] && pass "when, for reely's 'Updated' note" || failt "no installedAt"
+
+# ---- A failing install says why
+: > "$T/calls"
+rm -f "$T/boot/vmlinuz-6.12.10-amd64"
+echo "0.19.0" > "$T/reely-version"
+FAKE_PENDING=$'libc6 2.41-13' FAKE_BREAK=1 run '{"id":"i2","action":"install"}'
+is state failed "a broken install fails"
+case "$(field message)" in *"dpkg returned an error"*) pass "with apt's reason" ;; *) failt "message: $(field message)" ;; esac
+grep -q "dpkg --configure -a" "$T/calls" && pass "finishes dpkg's half-done work before trying again" || failt "no dpkg --configure -a"
+
+# ---- Offline
+FAKE_OFFLINE=1 run '{"id":"o1","action":"check"}'
+is state failed "offline: the check fails"
+case "$(field message)" in *"Failed to fetch"*) pass "saying it couldn't fetch" ;; *) failt "message: $(field message)" ;; esac
+
+# ---- Restart
+: > "$T/calls"
+run '{"id":"r1","action":"reboot"}'
+grep -q "systemctl --no-block reboot" "$T/calls" && pass "restart asks systemd" || failt "no reboot"
+
+# ---- Requests it refuses
+cp "$T/state/status.json" "$T/before.json"
+for bad in '{"id":"../x","action":"check"}' '{"id":"b","action":"install-everything"}' 'nope' \
+           '{"id":"b","action":"install","packages":["evil"]}x'; do
+    : > "$T/calls"
+    run "$bad"
+    if cmp -s "$T/before.json" "$T/state/status.json" && [ ! -s "$T/calls" ]; then pass "refused: ${bad:0:50}"; else failt "accepted: $bad"; fi
+done
+ln -s /etc/passwd "$T/state/inbox/request"
+env PATH="$T/bin:$PATH" T="$T" CALLS="$T/calls" REEL_UPDATE_STATE="$T/state" python3 -I "$HELPER" >/dev/null 2>&1 || true
+[ ! -L "$T/state/inbox/request" ] && pass "a link as the request: removed, not followed" || failt "link request"
+
+chmod 0777 "$T/state"
+run '{"id":"x","action":"check"}'
+grep -q "only root can write" "$T/out" && pass "insecure state folder refused" || failt "ran with an insecure folder"
+
+echo
+[ "$FAILS" = 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

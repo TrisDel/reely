@@ -17,6 +17,7 @@ FocusScope {
     signal openGamesSetup()
     signal gamesMenuRequested()
     signal openInstall()
+    signal openUpdate()
     signal connectRequested()      // hold OK on the TV tile: phone sign-in
 
     readonly property string nbaStatus: statusFor("nba")
@@ -41,15 +42,26 @@ FocusScope {
         : Installer.state === "failed" ? qsTr("Installing didn't work · Press OK")
         : qsTr("Running from the USB stick · Press OK to install")
 
+    // The Update tile: while there's something new, or updating, or a
+    // restart to finish it (never on the stick: installing comes first).
+    readonly property bool showUpdate: Updater.supported && !Installer.live
+        && (Updater.any || Updater.reboot || Updater.state === "working" || Updater.state === "failed")
+    readonly property string updateStatus: Updater.state === "working" ? qsTr("Updating · %1%").arg(Updater.percent)
+        : Updater.state === "failed" ? qsTr("Updating didn't work · Press OK")
+        : Updater.available ? qsTr("reely %1 is available · Press OK").arg(Updater.available)
+        : Updater.others > 0 ? qsTr("%1 updates available · Press OK").arg(Updater.others)
+        : qsTr("Restart the box to finish updating")
+
     // The tiles themselves never change: a model rebuilt whenever a status
     // line changes would put the focus back on the first tile (it did, each
     // time the highlights refreshed on returning here).
     function subFor(key) {
         return key === "tv" ? qsTr("Movies & Shows · hold OK to connect a phone") : key === "nba" ? nbaStatus
-             : key === "mlb" ? mlbStatus : key === "install" ? installStatus : gamesStatus
+             : key === "mlb" ? mlbStatus : key === "install" ? installStatus
+             : key === "update" ? updateStatus : gamesStatus
     }
     function enabledFor(key) {
-        return key === "tv" || key === "install" ? true : key === "nba" ? Highlights.nbaEnabled
+        return key === "tv" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
              : key === "mlb" ? Highlights.mlbEnabled
              : Games.available || Games.canSetUp || gamesWorking
     }
@@ -109,6 +121,7 @@ FocusScope {
             { key: "mlb", name: "MLB" },
             { key: "games", name: "Games" },
         ].concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
+         .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
 
         delegate: Item {
             required property var modelData
@@ -211,6 +224,7 @@ FocusScope {
             if (Theme.isSelect(event.key) && root.enabledFor(app.key)) {
                 if (app.key === "tv") root.openTv()
                 else if (app.key === "install") root.openInstall()
+                else if (app.key === "update") root.openUpdate()
                 else if (app.key === "games") {
                     if (Games.available && !root.gamesWorking && Games.setupState !== "failed") root.openGames()
                     else root.openGamesSetup()
@@ -222,6 +236,33 @@ FocusScope {
                 root.gamesMenuRequested()
             } else return
             event.accepted = true
+        }
+    }
+
+    // Just updated (reely restarted after installing): said once, briefly.
+    Rectangle {
+        id: updatedNote
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 70 * Theme.s
+        width: noteText.implicitWidth + 64 * Theme.s
+        height: 72 * Theme.s
+        radius: height / 2
+        color: Theme.surface
+        opacity: Updater.justUpdated ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 400 } }
+        Text {
+            id: noteText
+            anchors.centerIn: parent
+            text: qsTr("Updated to reely %1").arg(Updater.justUpdated)
+            color: Theme.text
+            font.pixelSize: 28 * Theme.s
+            font.weight: Font.DemiBold
+        }
+        Timer {
+            running: Updater.justUpdated.length > 0
+            interval: 8000
+            onTriggered: Updater.dismissJustUpdated()
         }
     }
 }

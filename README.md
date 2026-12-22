@@ -132,6 +132,33 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `POST /api/remote/key`, `/text`, `/volume`, `/open` | as the web remote |
 | `POST /api/remote/player` | `{"action": "pause"/"play"/"toggle"/"stop"}`, `{"action": "seek", "position" or "delta"}`, `{"action": "audio"/"subtitles", "id"}` |
 | `GET /api/remote/artwork` | the playing item's picture |
+| `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
+
+## Updates
+
+A box with the reely package looks for updates once a day: a newer reely
+from reely's own signed repository (https://trisdel.github.io/reely/apt/,
+which the package adds with its key) and Debian's updates. When there is
+something, an **Update** tile shows on the TV's home screen with what's
+new; press OK, then "Update now". The web page (Updates) and the phone app
+(a line on the remote) do the same. reely restarts by itself when it's
+done; a new kernel asks for a restart of the box, from the same screen.
+
+Boxes that build reely from source (deploy/install.sh, in /opt/reely)
+switch to the package once, after which they update the same way and need
+no build tools:
+
+```
+sudo /opt/reely/deploy/switch-to-package.sh      # --keep-build-tools keeps them
+```
+
+Releasing (for the maintainer): set the version in CMakeLists.txt, add its
+`## X.Y.Z` section to CHANGELOG.md (the boxes show it as "what's new"),
+commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The
+release workflow builds the package in Debian 13, runs every test, signs
+the repository (repository secret `REELY_SIGNING_KEY`, the private half of
+deploy/apt/reely-archive-keyring.gpg), publishes it with GitHub Pages
+(branch gh-pages) and makes a GitHub release with the .deb.
 
 ## Architecture
 
@@ -188,6 +215,8 @@ tests/
   deploy/test_install.sh    install.sh and update.sh on a fake system
   deploy/test_build_usb.sh  the USB image, booted in QEMU (label slow)
   deploy/test_install_helper.sh  the live stick's installer: disks, refusals
+  deploy/test_update_helper.sh   the updater against a stand-in apt
+  deploy/test_switch_to_package.sh  a source install switching to the package
 tools/
   split-scenes.sh           scene detection: chapters or clips for the screensaver
 deploy/
@@ -196,6 +225,10 @@ deploy/
   reely-setup               user, service, web password, yt-dlp, Deno, start (both ways)
   install.sh                build on the box itself, in /opt/reely, then reely-setup
   update.sh                 a newer release (.tar.gz or .bundle) → install.sh
+  reely-update-helper       updates (root, asked by reely through an inbox; daily check)
+  switch-to-package.sh      a source install → the package and its updates, once
+  apt/                      the repository's public key and apt source (in the package)
+  release/make-repo.sh      the signed apt repository (used by .github/workflows/release.yml)
   reely.service              systemd unit: cage kiosk on tty1
   reely-firstboot.service    one-time setup on the first boot after the USB installer
   usb/build-usb.sh          USB installer: Debian 13 netinst + answers + reely

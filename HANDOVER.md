@@ -128,7 +128,7 @@ ctest --test-dir build --output-on-failure
 
 ## Deploy
 
-- **Package (the way for the user's GK41 with the panel)**:
+- **Package (the way for a box that also runs other software)**:
   `deploy/build-deb.sh` on any machine with Docker/Podman builds in a
   `debian:trixie` container (`deploy/deb/build-inside.sh`: build deps,
   cmake to /usr, ctest, dpkg-shlibdeps + a fixed runtime Depends list,
@@ -159,7 +159,7 @@ ctest --test-dir build --output-on-failure
   persistence.conf "/ union"), so live-boot keeps everything. On each new
   box (DMI hash) reely-live.service runs `reely-setup --no-start --keep-boot
   --offline` before reely (the stick's web login is fixed: reely/reely,
-  set at build time, the operator's choice; old
+  set at build time; old
   asound.conf/vaapi drop-in of another box dropped first).
   Installing: reely (Installer, QML singleton + /api/install) drops requests
   in /var/lib/reely-install/inbox; reely-install.path starts
@@ -185,9 +185,39 @@ ctest --test-dir build --output-on-failure
   admin can't be `reely`, the app's own unprivileged account), boot
   the box from the stick, one Enter, fully automatic; first boot installs
   (drivers, build, retroarch + five libretro cores, yt-dlp seed).
-- **Updates**: `sudo /opt/reely/deploy/update.sh reely-X.Y.Z.tar.gz` (or a
-  `.bundle`): unpacks to a temp dir and runs that release's install.sh.
-- **With the panel on the same machine** (the user's router/NAS manager,
+- **Updates (0.19.0)**: releases are tags on GitHub (TrisDel/reely).
+  .github/workflows/release.yml, on a `v*` tag: checks the tag against
+  CMakeLists.txt and CHANGELOG.md, builds and tests in debian:trixie
+  (deb/build-inside.sh), then deploy/release/make-repo.sh makes a flat apt
+  repository (Suites ./; Packages, Release, InRelease, Release.gpg; the
+  newest 3 debs; notes.json = CHANGELOG sections, markdown code marks
+  dropped) signed with the secret REELY_SIGNING_KEY (ed25519, fingerprint
+  4F0F618686D44008A891304C7BBBFD83BC6CB6D1; the workflow refuses a key
+  that isn't deploy/apt/reely-archive-keyring.gpg), pushed to the
+  gh-pages branch under apt/ (GitHub Pages) plus a GitHub release. The
+  package ships the keyring (/usr/share/keyrings) and
+  /etc/apt/sources.list.d/reely.sources (a conffile). On the box:
+  Updater (QML singleton + /api/update) drops requests in
+  /var/lib/reely-update/inbox; reely-update.path starts
+  reely-update-helper (root): check = apt-get update + `apt-get -s
+  full-upgrade` parsed (reely's new version, the others, a kernel), notes
+  fetched from the repository's notes.json (only versions between the two);
+  install = apt full-upgrade with Status-Fd progress (download 0-40,
+  install 40-99), --force-confold, `dpkg --configure -a` and one retry on
+  failure, autoremove, clean. The reely package's postinst restarts reely,
+  whose new Updater reads installedAt and shows "Updated to reely X".
+  reely-update-check.timer checks daily (15 min after boot, then 1 day,
+  3 h random delay). Tested end to end in QEMU at 0.19.0: an installed
+  0.17.0 box upgraded by apt from a local copy of the signed repository,
+  then 0.19.1 (a test build) found by the daily-check path, shown on the
+  TV's Update tile with its notes and 7 real Debian security updates,
+  installed from the TV with progress, reely restarted into 0.19.1.
+  Source installs: deploy/switch-to-package.sh (adds the repository,
+  installs the package, deletes the build's files under /usr/local via
+  install_manifest.txt, marks install.sh's build packages auto and
+  autoremoves them). The old way still works there:
+  `sudo /opt/reely/deploy/update.sh reely-X.Y.Z.tar.gz`.
+- **With the panel on the same machine** (another management app on the box,
   Go, its own project): checked at 0.7.0. reely touches nothing the panel
   owns (network, nftables, dnsmasq, apt sources, boot). Interactions:
   reely takes tty1 (`Conflicts=getty@tty1`; the panel's on-screen console

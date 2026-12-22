@@ -24,6 +24,8 @@ UNIT_TEMPLATE=${REEL_UNIT_TEMPLATE:-$(dirname "$0")/reely.service}
 GAMES_HELPER=${REEL_GAMES_HELPER:-$(dirname "$0")/reely-games-helper}
 GAMEPAD_HELPER=${REEL_GAMEPAD_HELPER:-$(dirname "$0")/reely-gamepad-helper}
 GAMES_STATE=${REEL_GAMES_STATE:-/var/lib/reely-games}
+UPDATE_HELPER=${REEL_UPDATE_HELPER:-$(dirname "$0")/reely-update-helper}
+UPDATE_STATE=${REEL_UPDATE_STATE:-/var/lib/reely-update}
 UPDATE_HINT=${REEL_UPDATE_HINT:-}
 SPLASH_THEME=${REEL_SPLASH_THEME:-$(dirname "$0")/plymouth/reely}  # the boot picture
 PLYMOUTH_THEMES=${REEL_PLYMOUTH_THEMES:-/usr/share/plymouth/themes}
@@ -139,6 +141,77 @@ GAMESUNIT
     ok "Games can be set up from the TV or the phone"
 else
     warn "no Games installer ($GAMES_HELPER): Games can't be set up from the TV"
+fi
+
+# Updates: reely (a plain user) asks the updater to look for updates or
+# install them through an inbox of its own, as for Games; a timer looks once
+# a day. It installs what apt offers: reely from its signed repository (the
+# package's /etc/apt/sources.list.d/reely.sources) and Debian's updates.
+if [ -x "$UPDATE_HELPER" ]; then
+    install -d -m 0755 -o root -g root "$UPDATE_STATE"
+    install -d -m 0700 -o "$USER_NAME" -g "$USER_NAME" "$UPDATE_STATE/inbox"
+    cat > "$UNIT_DIR/reely-update.service" <<UPDATEUNIT
+# Written by reely-setup. Looks for or installs updates when reely asks
+# (from the TV, the phone or the web page).
+[Unit]
+Description=reely: updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$UPDATE_HELPER
+TimeoutStartSec=2h
+Nice=5
+# Not stopped when reely restarts during its own update.
+KillMode=process
+UPDATEUNIT
+    cat > "$UNIT_DIR/reely-update.path" <<UPDATEUNIT
+# Written by reely-setup: starts reely-update.service when reely asks.
+[Unit]
+Description=reely: wait for update requests
+
+[Path]
+PathExists=$UPDATE_STATE/inbox/request
+Unit=reely-update.service
+
+[Install]
+WantedBy=paths.target
+UPDATEUNIT
+    cat > "$UNIT_DIR/reely-update-check.service" <<UPDATEUNIT
+# Written by reely-setup: the daily look for updates (installs nothing).
+[Unit]
+Description=reely: look for updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$UPDATE_HELPER --check
+Nice=10
+UPDATEUNIT
+    cat > "$UNIT_DIR/reely-update-check.timer" <<UPDATEUNIT
+# Written by reely-setup: once a day, at a different time on every box.
+[Unit]
+Description=reely: look for updates daily
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d
+RandomizedDelaySec=3h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UPDATEUNIT
+    chmod 0644 "$UNIT_DIR"/reely-update.service "$UNIT_DIR"/reely-update.path \
+               "$UNIT_DIR"/reely-update-check.service "$UNIT_DIR"/reely-update-check.timer
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable reely-update.path reely-update-check.timer
+    in_chroot || systemctl start reely-update.path reely-update-check.timer || true
+    ok "updates: looked for daily, installed from the TV, the phone or the web page"
+else
+    warn "no updater ($UPDATE_HELPER): update with the package by hand"
 fi
 
 # Phones as game controllers: the gamepad helper makes virtual gamepads

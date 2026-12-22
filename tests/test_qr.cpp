@@ -11,7 +11,7 @@ private slots:
     void encodesTheGamesAddress()
     {
         int size = 0;
-        const std::vector<bool> m = QrCode::encode(QStringLiteral("http://192.168.178.24:8080/#games"), &size);
+        const std::vector<bool> m = QrCode::encode(QStringLiteral("http://192.168.1.24:8080/#games"), &size);
         QCOMPARE(size, 29);                       // version 3 at medium error correction
         QCOMPARE(int(m.size()), size * size);
         // The three finder patterns: a dark ring with a dark 3x3 core.

@@ -1,0 +1,102 @@
+# A release: pushing a tag like v0.19.0 builds reely's package in Debian 13,
+# runs all its tests, and publishes it, signed, in the apt repository the
+# boxes look in (GitHub Pages: https://trisdel.github.io/reely/apt/), plus a
+# GitHub release with the .deb attached.
+#
+# Needs the repository secret REELY_SIGNING_KEY: the private half of
+# deploy/apt/reely-archive-keyring.gpg (ASCII armored).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Tools for checking out
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - name: The tag and the source agree
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^project(reely VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, but CMakeLists.txt says $version"; exit 1; }
+          grep -q "^## $version\$" CHANGELOG.md || { echo "CHANGELOG.md has no '## $version'"; exit 1; }
+      - name: Build and test the package
+        env:
+          REEL_SRC: ${{ github.workspace }}
+          REEL_OUT: ${{ github.workspace }}/out
+          REEL_TESTS: '1'
+        run: bash deploy/deb/build-inside.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: out/reely_*.deb
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: out
+      - name: The repository as published so far
+        run: |
+          if git fetch --depth 1 origin gh-pages; then
+            git worktree add site origin/gh-pages
+          else
+            git worktree add --orphan -b gh-pages site
+          fi
+          mkdir -p site/apt
+      - name: Sign and index
+        env:
+          REELY_SIGNING_KEY: ${{ secrets.REELY_SIGNING_KEY }}
+        run: |
+          [ -n "$REELY_SIGNING_KEY" ] || { echo "the secret REELY_SIGNING_KEY isn't set"; exit 1; }
+          sudo apt-get install -y -q apt-utils > /dev/null
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s\n' "$REELY_SIGNING_KEY" | gpg --batch --import
+          export REELY_KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          # The key that signs must be the one the boxes trust.
+          gpg --batch --no-default-keyring --keyring ./deploy/apt/reely-archive-keyring.gpg --list-keys --with-colons \
+            | grep -q "$REELY_KEY_ID" || { echo "the secret's key isn't deploy/apt/reely-archive-keyring.gpg"; exit 1; }
+          deploy/release/make-repo.sh site/apt out/reely_*.deb 3
+          cp deploy/apt/reely-archive-keyring.gpg site/apt/
+          cat > site/index.html <<'HTML'
+          <!doctype html><meta charset="utf-8"><title>reely</title>
+          <p>reely's package repository is in <a href="apt/">apt/</a>. Boxes find it by themselves.</p>
+          HTML
+          touch site/.nojekyll
+          rm -rf "$GNUPGHOME"
+      - name: Publish (gh-pages)
+        run: |
+          cd site
+          git config user.name "reely release"
+          git config user.email "reely@users.noreply.github.com"
+          git add -A
+          git commit -q -m "reely $GITHUB_REF_NAME"
+          git push origin HEAD:gh-pages
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          python3 - "$version" > notes.md <<'PY'
+          import json, sys
+          print(json.load(open("site/apt/notes.json")).get(sys.argv[1], ""))
+          PY
+          gh release create "$GITHUB_REF_NAME" out/reely_*.deb --title "reely $version" --notes-file notes.md

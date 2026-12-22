@@ -10,6 +10,7 @@ class QHttpServerRequest;
 class QTcpServer;
 class GameLibrary;
 class Installer;
+class Updater;
 class PadHub;
 class RemoteControl;
 
@@ -52,6 +53,8 @@ public:
     // The live stick's installer (/api/install); registers itself likewise.
     static void setInstaller(Installer *installer) { s_installer = installer; }
     static Installer *installer() { return s_installer; }
+    static void setUpdater(Updater *updater) { s_updater = updater; }
+    static Updater *updater() { return s_updater; }
     // Phones playing along (the WebSocket /api/pad).
     PadHub *pads() const { return m_pads; }
     // The phone remote's buttons go to the TV through this (main.cpp).
@@ -83,6 +86,7 @@ private:
     QHttpServerResponse gamesList() const;
     QHttpServerResponse setUpGames(const QHttpServerRequest &request) const;
     // Installing from the live stick (/api/install...).
+    QHttpServerResponse updateAction(const QString &action) const;
     QHttpServerResponse installStatus() const;
     QHttpServerResponse installAction(const QString &action, const QHttpServerRequest &request) const;
     QHttpServerResponse importRom(const QString &systemId, const QString &fileName,
@@ -125,6 +129,7 @@ private:
     QTcpServer *m_tcp = nullptr;
     static GameLibrary *s_games;
     static Installer *s_installer;
+    static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;
     static qint64 s_pairUntil;

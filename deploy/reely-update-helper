@@ -1,0 +1,335 @@
+#!/usr/bin/python3 -I
+"""reely's updater. Runs as root: reely-update.service (started by
+reely-update.path when reely drops a request into /var/lib/reely-update/inbox)
+and reely-update-check.service (daily, by its timer: `--check`).
+
+reely itself is a plain user. Through this helper it can do three things and
+nothing else: look for updates (apt's package lists, then which installed
+packages have newer versions: reely from reely's own signed repository,
+Debian's from Debian), install all of them (apt-get full-upgrade, as Debian
+would), and restart the box (after a new kernel). Which packages and from
+where is decided by apt's sources, never by the request.
+
+Requests, written by reely (anything else is refused):
+    {"id": "...", "action": "check" | "install" | "reboot"}
+
+Status, /var/lib/reely-update/status.json (readable by reely):
+{"id", "action", "state": working|done|failed, "step", "percent", "message",
+ "checked": when last looked (epoch), "current": reely's version ("" when
+ reely isn't from the package), "available": a newer reely ("" for none),
+ "notes": what's new in it, "others": how many other updates, "packages":
+ their names (the first 40), "kernel": a new kernel among them, "reboot": the
+ box needs a restart to finish, "updated"}. apt's output: last.log there.
+"""
+import fcntl
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+import urllib.request
+
+STATE = os.environ.get("REEL_UPDATE_STATE", "/var/lib/reely-update")
+INBOX = os.path.join(STATE, "inbox")
+REQUEST = os.path.join(INBOX, "request")
+STATUS = os.path.join(STATE, "status.json")
+LOG = os.path.join(STATE, "last.log")
+LOCK = os.path.join(STATE, "lock")
+SOURCES = os.environ.get("REEL_UPDATE_SOURCES", "/etc/apt/sources.list.d/reely.sources")
+APT_GET = os.environ.get("REEL_APT_GET", "apt-get")
+DPKG = os.environ.get("REEL_DPKG", "dpkg")
+DPKG_QUERY = os.environ.get("REEL_DPKG_QUERY", "dpkg-query")
+SYSTEMCTL = os.environ.get("REEL_SYSTEMCTL", "systemctl")
+BOOT = os.environ.get("REEL_BOOT", "/boot")
+RUNNING_KERNEL = os.environ.get("REEL_KERNEL") or os.uname().release
+
+ENV = dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C", DEBIAN_FRONTEND="noninteractive",
+           APT_LISTCHANGES_FRONTEND="none", NEEDRESTART_MODE="a", HOME="/root")
+if "REEL_UPDATE_STATE" in os.environ:          # tests: their stand-ins (on PATH) and settings
+    ENV = dict(os.environ, **{k: v for k, v in ENV.items() if k != "PATH"})
+
+
+class Failure(Exception):
+    pass
+
+
+class Status:
+    def __init__(self, request_id, action):
+        self.data = read_status()
+        self.data.update({"id": request_id, "action": action, "state": "working", "step": "starting",
+                          "percent": 0, "message": ""})
+        self.last = 0.0
+
+    def set(self, force=False, **fields):
+        self.data.update(fields)
+        now = time.monotonic()
+        if not force and now - self.last < 0.3:
+            return
+        self.last = now
+        self.data["updated"] = int(time.time())
+        tmp = STATUS + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.data, f)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, STATUS)
+
+
+def read_status():
+    try:
+        with open(STATUS) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def check_state_dir():
+    st = os.lstat(STATE)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+        sys.exit("reely-update: %s must be a folder of root's that only root can write to" % STATE)
+
+
+def take_request():
+    data = None
+    try:
+        fd = os.open(REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_size <= 4096:
+                data = os.read(fd, 4097)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+    try:
+        if os.path.isdir(REQUEST) and not os.path.islink(REQUEST):
+            os.rmdir(REQUEST)
+        else:
+            os.unlink(REQUEST)
+    except OSError:
+        pass
+    if data is None or len(data) > 4096:
+        return None
+    try:
+        req = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(req, dict):
+        return None
+    rid, action = req.get("id"), req.get("action")
+    if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid):
+        return None
+    if action not in ("check", "install", "reboot"):
+        return None
+    return {"id": rid, "action": action}
+
+
+# ---------------------------------------------------------------- apt
+def run(args, log, check=True):
+    log.write("\n$ %s\n" % " ".join(args))
+    log.flush()
+    p = subprocess.run(args, env=ENV, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+    if check and p.returncode != 0:
+        raise Failure(last_error() or "%s failed" % os.path.basename(args[0]))
+    return p.returncode
+
+
+def capture(args):
+    p = subprocess.run(args, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    return p.returncode, p.stdout
+
+
+def apt(log, args, on_progress):
+    """apt-get with its progress (APT::Status-Fd) handed to on_progress(kind,
+    percent): kind is "download" or "install"."""
+    r, w = os.pipe()
+    cmd = [APT_GET, "-y", "-q", "-o", "APT::Status-Fd=%d" % w, "-o", "DPkg::Lock::Timeout=300",
+           "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"] + args
+    log.write("\n$ %s\n" % " ".join(cmd))
+    log.flush()
+    proc = subprocess.Popen(cmd, env=ENV, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                            pass_fds=(w,))
+    os.close(w)
+    with os.fdopen(r, errors="replace") as status:
+        for line in status:
+            kind, _, rest = line.partition(":")
+            parts = rest.split(":", 2)
+            if kind in ("dlstatus", "pmstatus") and len(parts) >= 2:
+                try:
+                    pct = float(parts[1])
+                except ValueError:
+                    continue
+                on_progress("download" if kind == "dlstatus" else "install", max(0.0, min(100.0, pct)))
+    return proc.wait()
+
+
+def last_error():
+    try:
+        with open(LOG, errors="replace") as f:
+            errors = [l.strip()[3:] for l in f if l.startswith("E: ")]
+        return errors[-1] if errors else ""
+    except OSError:
+        return ""
+
+
+def reely_version():
+    code, out = capture([DPKG_QUERY, "-W", "-f", "${db:Status-Abbrev} ${Version}", "reely"])
+    if code != 0:
+        return ""
+    fields = out.split()
+    return fields[1] if len(fields) == 2 and fields[0].startswith("ii") else ""
+
+
+def newer(a, b):
+    """dpkg's own comparison: is version a newer than b?"""
+    return subprocess.run([DPKG, "--compare-versions", a, "gt", b], env=ENV).returncode == 0
+
+
+def pending(log):
+    """What full-upgrade would install: [(package, new version)]."""
+    code, out = capture([APT_GET, "-s", "-q", "-o", "Debug::NoLocking=1", "full-upgrade"])
+    log.write("\n$ apt-get -s full-upgrade\n" + out[-8000:])
+    if code != 0:
+        raise Failure(last_error() or "apt couldn't work out the updates")
+    found = []
+    for line in out.splitlines():
+        m = re.match(r"Inst (\S+) (?:\[[^\]]*\] )?\(([^ )]+)", line)
+        if m:
+            found.append((m.group(1), m.group(2)))
+    return found
+
+
+def repository():
+    """reely's repository, from its apt source (URIs: ...), or ""."""
+    try:
+        with open(SOURCES) as f:
+            for line in f:
+                m = re.match(r"\s*URIs:\s*(https?://\S+)", line)
+                if m:
+                    return m.group(1).rstrip("/") + "/"
+    except OSError:
+        pass
+    return ""
+
+
+def notes_for(current, available):
+    """What's new between the installed reely and the new one, from the
+    repository's notes.json ({"0.19.0": "text", ...}); "" when it can't."""
+    base = repository()
+    if not base or not available:
+        return ""
+    try:
+        with urllib.request.urlopen(base + "notes.json", timeout=15) as r:
+            notes = json.loads(r.read(512 * 1024).decode("utf-8"))
+    except Exception:
+        return ""
+    if not isinstance(notes, dict):
+        return ""
+    picked = []
+    for version, text in notes.items():
+        if not isinstance(version, str) or not isinstance(text, str):
+            continue
+        if not re.fullmatch(r"[0-9][0-9A-Za-z.+~-]{0,40}", version):
+            continue
+        if newer(version, available):
+            continue
+        if current and not newer(version, current):
+            continue
+        picked.append((version, text.strip()))
+    picked.sort(key=lambda vt: [int(x) if x.isdigit() else x for x in re.split(r"[.+~-]", vt[0])], reverse=True)
+    return "\n\n".join("reely %s\n%s" % vt for vt in picked)[:6000]
+
+
+def newest_kernel():
+    try:
+        versions = [f[len("vmlinuz-"):] for f in os.listdir(BOOT) if f.startswith("vmlinuz-")]
+    except OSError:
+        return ""
+    best = ""
+    for v in versions:
+        if not best or newer(v, best):
+            best = v
+    return best
+
+
+# ---------------------------------------------------------------- actions
+def check(status, log):
+    status.set(step="checking", percent=5, force=True)
+    if run([APT_GET, "-q", "-o", "DPkg::Lock::Timeout=120", "update"], log, check=False) != 0:
+        raise Failure(last_error() or "Couldn't reach the update servers")
+    status.set(percent=60, force=True)
+    found = pending(log)
+    current = reely_version()
+    available = next((v for p, v in found if p == "reely"), "")
+    others = [p for p, _ in found if p != "reely"]
+    status.set(state="done", step="checked", percent=100, checked=int(time.time()), current=current,
+               available=available, notes=notes_for(current, available), others=len(others),
+               packages=others[:40], kernel=any(p.startswith("linux-image") for p in others),
+               reboot=bool(newest_kernel()) and newest_kernel() != RUNNING_KERNEL, force=True)
+
+
+def install(status, log):
+    check(status, log)
+    if not status.data.get("available") and not status.data.get("others"):
+        status.set(state="done", step="up to date", percent=100, force=True)
+        return
+    status.set(state="working", step="downloading", percent=0, force=True)
+
+    def progress(kind, pct):
+        if kind == "download":
+            status.set(step="downloading", percent=round(pct * 0.4))
+        else:
+            status.set(step="installing", percent=40 + round(pct * 0.59))
+
+    code = apt(log, ["full-upgrade"], progress)
+    if code != 0:
+        # An interrupted install is finished first, then tried once more.
+        run([DPKG, "--configure", "-a"], log, check=False)
+        if apt(log, ["full-upgrade"], progress) != 0:
+            raise Failure(last_error() or "Installing the updates failed")
+    run([APT_GET, "-q", "-y", "autoremove"], log, check=False)
+    run([APT_GET, "-q", "clean"], log, check=False)
+    current = reely_version()
+    kernel = newest_kernel()
+    status.set(state="done", step="installed", percent=100, checked=int(time.time()), current=current,
+               available="", notes="", others=0, packages=[], kernel=False,
+               reboot=bool(kernel) and kernel != RUNNING_KERNEL, installedAt=int(time.time()), force=True)
+
+
+def main():
+    check_state_dir()
+    if sys.argv[1:] == ["--check"]:
+        req = {"id": "daily", "action": "check"}
+    else:
+        req = take_request()
+        if req is None:
+            return 0
+    # One at a time: the daily check waits for an install, and the other way round.
+    with open(LOCK, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            if req["id"] == "daily":
+                return 0
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        status = Status(req["id"], req["action"])
+        status.set(force=True)
+        if req["action"] == "reboot":
+            status.set(state="done", step="restarting", percent=100, force=True)
+            subprocess.run([SYSTEMCTL, "--no-block", "reboot"], env=ENV)
+            return 0
+        with open(LOG, "w") as log:
+            os.chmod(LOG, 0o644)
+            try:
+                (check if req["action"] == "check" else install)(status, log)
+            except Failure as e:
+                status.set(state="failed", message=str(e), force=True)
+                log.write("\nfailed: %s\n" % e)
+                return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

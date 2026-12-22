@@ -3,7 +3,7 @@
 
 import { ComponentRef, useEffect, useRef, useState } from 'react';
 import {
-  FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,8 +14,8 @@ import { Pad } from '@/components/Pad.tsx';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
 import { api, Key } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
-import { tick, useRemoteState, useVolumeButtons } from '@/lib/hooks.ts';
-import { clock, textChange } from '@/lib/logic.ts';
+import { tick, useRemoteState, useUpdates, useVolumeButtons } from '@/lib/hooks.ts';
+import { clock, textChange, updateLine } from '@/lib/logic.ts';
 import { C } from '@/lib/theme.ts';
 
 export default function Remote() {
@@ -24,6 +24,7 @@ export default function Remote() {
   const box = get(id);
   const [focused, setFocused] = useState(true);
   const { state, setState, reach, refresh } = useRemoteState(box, focused);
+  const { status: updates, act: updateAct } = useUpdates(box, focused && reach === 'ok');
   const { width } = useWindowDimensions();
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
@@ -94,6 +95,25 @@ export default function Remote() {
 
   const padSize = Math.min(width - 72, 300);
 
+  const update = reach === 'ok' && !typing ? updateLine(updates) : null;
+  const onUpdate = () => {
+    if (!update?.action || !updates) return;
+    const go = (action: 'install' | 'restart') =>
+      updateAct(action).catch((e) => Alert.alert("Couldn't start", String(e?.message ?? e)));
+    if (update.action.does === 'restart') {
+      Alert.alert(`Restart ${box.name}?`, 'It takes about a minute.', [
+        { text: 'Later', style: 'cancel' }, { text: 'Restart', onPress: () => go('restart') },
+      ]);
+      return;
+    }
+    const what = updates.available ? `reely ${updates.available}` : 'The updates';
+    const notes = updates.notes?.trim() || (updates.others ? `${updates.others} updates for the system.` : '');
+    Alert.alert(`Update ${box.name}?`,
+      `${notes}${notes ? '\n\n' : ''}${what} will install now; whatever plays stops and reely starts again.`, [
+        { text: 'Later', style: 'cancel' }, { text: 'Update now', onPress: () => go('install') },
+      ]);
+  };
+
   return (
     <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -122,6 +142,13 @@ export default function Remote() {
         {reach === 'unpaired' && (
           <Banner action={{ title: 'Pair again', onPress: () => router.push('/scan') }}>
             {box.name} doesn't know this phone any more (a new password, or it was removed).
+          </Banner>
+        )}
+
+        {update && (
+          <Banner tone="info" busy={update.busy}
+            action={update.action ? { title: update.action.title, onPress: onUpdate } : undefined}>
+            {update.text}
           </Banner>
         )}
 

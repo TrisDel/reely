@@ -208,5 +208,5 @@ SETUP_ARGS=()
 [ "$FIRSTBOOT" = 1 ] && SETUP_ARGS+=(--firstboot)
 [ "$KEEP_BOOT" = 1 ] && SETUP_ARGS+=(--keep-boot)
 REEL_BIN="$PREFIX/bin/reely" REEL_UNIT_TEMPLATE="$OPT/deploy/reely.service" \
-REEL_UPDATE_HINT="sudo $OPT/deploy/update.sh reely-X.Y.Z.tar.gz" \
+REEL_UPDATE_HINT="switch to the package once: sudo $OPT/deploy/switch-to-package.sh" \
     exec bash "$OPT/deploy/reely-setup" "${SETUP_ARGS[@]}"

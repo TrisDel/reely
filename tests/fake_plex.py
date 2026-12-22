@@ -12,7 +12,7 @@ One process answers both, so reely is pointed at it with REEL_PLEX_TV:
             /hubs/search, /:/scrobble, /:/unscrobble, /:/timeline,
             /video/:/transcode/universal/stop, /photo/:/transcode
 
-The account's resources list this server twice: as "Plex Tristan" (owned;
+The account's resources list this server twice: as "Plex Sam" (owned;
 its first address doesn't answer, the second does) and as "Jan's Plex"
 (shared by Jan, at an address nobody answers).
 
@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 USER_TOKEN = "plexuser1"
 KIDS_TOKEN = "plexkids2"
 SERVER_TOKEN = "srvtok9"
-MACHINE = "machine-tristan"
+MACHINE = "machine-sam"
 MEDIA = None   # --media FILE: every film and episode plays this file
 def _png(rgb=(58, 61, 69)):
     """A one-pixel picture: what the photo scaler answers with."""
@@ -148,12 +148,12 @@ class Handler(BaseHTTPRequestHandler):
             if token not in (USER_TOKEN, KIDS_TOKEN):
                 return self.reply(401, {})
             kids = token == KIDS_TOKEN
-            return self.reply(200, {"id": 2 if kids else 1, "username": "kids" if kids else "tristan",
-                                    "title": "Kids" if kids else "tristan",
+            return self.reply(200, {"id": 2 if kids else 1, "username": "kids" if kids else "sam",
+                                    "title": "Kids" if kids else "sam",
                                     "profile": {"defaultAudioLanguage": "nl", "defaultSubtitleLanguage": "en",
                                                 "autoSelectSubtitle": 2, "autoSelectAudio": True}})
         if path == "/api/home/users":
-            users = '<User id="1" title="tristan" protected="0" admin="1"/>'
+            users = '<User id="1" title="sam" protected="0" admin="1"/>'
             if self.home:
                 users += '<User id="2" title="Kids" protected="1" admin="0"/>'
             body = f'<?xml version="1.0" encoding="UTF-8"?><MediaContainer size="2">{users}</MediaContainer>'
@@ -173,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             nowhere = {"protocol": "http", "address": "127.0.0.1", "port": 9, "uri": "http://127.0.0.1:9",
                        "local": True, "relay": False}
             return self.reply(200, [
-                {"name": "Plex Tristan", "provides": "server", "clientIdentifier": MACHINE, "owned": True,
+                {"name": "Plex Sam", "provides": "server", "clientIdentifier": MACHINE, "owned": True,
                  "accessToken": SERVER_TOKEN, "connections": [nowhere, here]},
                 {"name": "Jan's Plex", "provides": "server", "clientIdentifier": "machine-jan", "owned": False,
                  "sourceTitle": "Jan", "accessToken": "jantok", "connections": [nowhere]},
