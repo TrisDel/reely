@@ -307,6 +307,25 @@ ctest --test-dir build --output-on-failure
     unverified until it runs on the iPhone. `expo install` needs
     EXPO_OFFLINE=1 here (api.expo.dev is blocked); .npmrc has
     legacy-peer-deps (react-dom's peer range vs react 19.3.0).
+20. **The phone library (0.20.0)**: src/library/PhoneLibrary implements
+    src/web/LibraryApi (WebServer only knows the interface; test_web uses a
+    stand-in). It calls the Backend directly (fetch/librarySource/
+    fetchItem/seasonsSource/episodesSource/nextUp/searchSource), never the
+    TV's models (home is the TV's HomeModel, read only). Routes answer with
+    a QFuture<QHttpServerResponse> (QPromise, 20 s timeout → 504); works on
+    Qt 6.8 and 6.10. Items go out with picture KEYS (sha1 of the server
+    URL); /api/library/image/KEY fetches only known keys (cached, 48 MB),
+    so the box can't be used to fetch arbitrary URLs. play/played/favorite
+    take ids that were handed out (m_known). Play: LibraryClient::
+    playRequested → Main.qml; if the player shows, pendingPlay + player.
+    stop(), then onClosed plays it. Tested: test_web phoneLibrary, curl
+    against real reely + fake Jellyfin (incl. switching while playing,
+    resume), app/tests/against-box.ts REELY_LIBRARY=1 (13 checks). App:
+    library/[id]/index (home+search), items/[parent] (grid+filter),
+    item/[item] (details, seasons, episodes); BoxTabs (Remote | Library,
+    router.replace). `npx expo lint` is clean (React's compiler rules: no
+    setState in effect bodies, no ref writes during render; the pad uses
+    responder props, not PanResponder). Screens not yet seen on a phone.
 
 ## Testing on Qt 6.8
 

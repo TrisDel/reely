@@ -10,6 +10,9 @@
 #include "core/Updater.h"
 #include "input/RemoteControl.h"
 #include "library/LibraryClient.h"
+#ifdef REEL_WEB
+#include "library/PhoneLibrary.h"
+#endif
 #include "input/RemoteInput.h"
 #ifdef REEL_WEB
 #include "web/WebServer.h"
@@ -69,6 +72,9 @@ int main(int argc, char *argv[])
 #ifdef REEL_WEB
     // The phone remote lists, adds and switches Jellyfin servers through it.
     WebServer::setJellyfin(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
+    // The phone app's library: browse, search, play on the TV.
+    PhoneLibrary phoneLibrary(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
+    WebServer::setLibrary(&phoneLibrary);
     // On the live stick, the page installs reely on the box (registers itself).
     engine.singletonInstance<Installer *>("Reely", "Installer");
     engine.singletonInstance<Updater *>("Reely", "Updater");

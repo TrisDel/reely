@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep,
+  clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep, runtime, factsLine, endsAt, episodeLine, playLabel,
 } from '../src/lib/logic.ts';
 import { baseUrl } from '../src/lib/api.ts';
 
@@ -86,4 +86,19 @@ test('the update line', () => {
   assert.equal(updateLine({ supported: true, state: 'failed', message: 'No space left' })!.action!.does, 'retry');
   assert.equal(updateLine({ supported: true, state: 'done', reboot: true })!.action!.does, 'restart');
   assert.equal(updateLine({ supported: true, state: 'done', step: 'restarting' })!.busy, true);
+});
+
+test('library lines', () => {
+  assert.equal(runtime(7500), '2h 5m');
+  assert.equal(runtime(2700), '45m');
+  assert.equal(runtime(0), '');
+  assert.equal(factsLine({ year: 1995, rating: 'R', runtimeSeconds: 10200 }), '1995 · R · 2h 50m');
+  assert.equal(factsLine({ runtimeSeconds: 0 }), '');
+  assert.equal(endsAt({ runtimeSeconds: 3600, resumeSeconds: 600 }, new Date(2026, 0, 1, 21, 0)), 'Ends at 21:50');
+  assert.equal(endsAt({ runtimeSeconds: 0, resumeSeconds: 0 }), '');
+  assert.equal(episodeLine({ played: true, progress: 1, runtimeSeconds: 3000, resumeSeconds: 0 }), 'Watched');
+  assert.equal(episodeLine({ played: false, progress: 0.5, runtimeSeconds: 3000, resumeSeconds: 1680 }), '22m left');
+  assert.equal(episodeLine({ played: false, progress: 0, runtimeSeconds: 3060, resumeSeconds: 0 }), '51m');
+  assert.equal(playLabel({ type: 'Movie', resumeSeconds: 4325 }), 'Resume · 1:12:05');
+  assert.equal(playLabel({ type: 'Episode', resumeSeconds: 0, season: 2, index: 4 }), 'Play S2 E4');
 });

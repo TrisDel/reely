@@ -16,48 +16,42 @@ export function useRemoteState(box: Box | undefined, active: boolean) {
   const [state, setState] = useState<RemoteState | null>(null);
   const [reach, setReach] = useState<Reach>('connecting');
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const generation = useRef(0);
+  const [nudge, setNudge] = useState(0);   // bumped to ask again now
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setForeground(s === 'active'));
     return () => sub.remove();
   }, []);
 
-  const poll = useCallback(async (gen: number) => {
-    if (!box) return;
-    let wait = 1000;
-    try {
-      const s = await api.state(box);
-      if (gen !== generation.current) return;
-      setState(s);
-      setReach('ok');
-      if (s.playing && !s.playing.paused) wait = 700;
-    } catch (e) {
-      if (gen !== generation.current) return;
-      const err = e as ReelyError;
-      setReach(err.unpaired ? 'unpaired' : 'unreachable');
-      wait = err.unpaired ? 5000 : 2000;
-    }
-    if (gen === generation.current) timer.current = setTimeout(() => poll(gen), wait);
-  }, [box]);
-
   useEffect(() => {
-    const gen = ++generation.current;
-    if (timer.current) clearTimeout(timer.current);
-    if (box && active && foreground) poll(gen);
-    return () => {
-      generation.current++;
-      if (timer.current) clearTimeout(timer.current);
+    if (!box || !active || !foreground) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      let wait = 1000;
+      try {
+        const s = await api.state(box);
+        if (!alive) return;
+        setState(s);
+        setReach('ok');
+        if (s.playing && !s.playing.paused) wait = 700;
+      } catch (e) {
+        if (!alive) return;
+        const err = e as ReelyError;
+        setReach(err.unpaired ? 'unpaired' : 'unreachable');
+        wait = err.unpaired ? 5000 : 2000;
+      }
+      if (alive) timer = setTimeout(ask, wait);
     };
-  }, [box, active, foreground, poll]);
+    ask();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [box, active, foreground, nudge]);
 
   /** Ask again now (after a press that changes what's shown). */
-  const refresh = useCallback(() => {
-    const gen = ++generation.current;
-    if (timer.current) clearTimeout(timer.current);
-    poll(gen);
-  }, [poll]);
+  const refresh = useCallback(() => setNudge((n) => n + 1), []);
 
   return { state, setState, reach, refresh };
 }
@@ -65,49 +59,45 @@ export function useRemoteState(box: Box | undefined, active: boolean) {
 /** The box's updates: every minute while the remote shows, every 2 s while it updates. */
 export function useUpdates(box: Box | undefined, active: boolean) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const generation = useRef(0);
-  const busy = useRef(false);
-
-  const poll = useCallback(async (gen: number) => {
-    if (!box) return;
-    let wait = 60000;
-    try {
-      const s = await api.update(box);
-      if (gen !== generation.current) return;
-      setStatus(s);
-      busy.current = s.state === 'working' || s.state === 'checking';
-      if (busy.current) wait = 2000;
-    } catch {
-      // While reely restarts with its new version the box doesn't answer for a bit.
-      if (gen !== generation.current) return;
-      wait = busy.current ? 3000 : 60000;
-    }
-    if (gen === generation.current) timer.current = setTimeout(() => poll(gen), wait);
-  }, [box]);
+  const [nudge, setNudge] = useState(0);
 
   useEffect(() => {
-    const gen = ++generation.current;
-    if (timer.current) clearTimeout(timer.current);
-    if (box && active) poll(gen);
-    return () => {
-      generation.current++;
-      if (timer.current) clearTimeout(timer.current);
+    if (!box || !active) return;
+    let alive = true;
+    let busy = nudge > 0;   // just asked for something: follow it closely
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      let wait = 60000;
+      try {
+        const s = await api.update(box);
+        if (!alive) return;
+        setStatus(s);
+        busy = s.state === 'working' || s.state === 'checking';
+        if (busy) wait = 2000;
+      } catch {
+        // While reely restarts with its new version the box doesn't answer for a bit.
+        if (!alive) return;
+        wait = busy ? 3000 : 60000;
+      }
+      if (alive) timer = setTimeout(ask, wait);
     };
-  }, [box, active, poll]);
+    // Right after asking for something, give the box a moment first.
+    timer = setTimeout(ask, nudge > 0 ? 1500 : 0);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [box, active, nudge]);
 
   const act = useCallback(async (action: 'install' | 'restart' | 'check') => {
     if (!box) return;
     await api.updateAction(box, action);
-    busy.current = true;
     setStatus((s) => (s ? {
       ...s, state: action === 'check' ? 'checking' : 'working', percent: 0,
       step: action === 'restart' ? 'restarting' : 'downloading', reboot: false,
     } : s));
-    const gen = ++generation.current;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => poll(gen), 1500);
-  }, [box, poll]);
+    setNudge((n) => n + 1);
+  }, [box]);
 
   return { status, act };
 }
@@ -119,7 +109,7 @@ export function useUpdates(box: Box | undefined, active: boolean) {
  */
 export function useVolumeButtons(enabled: boolean, onStep: (delta: number) => void) {
   const onStepRef = useRef(onStep);
-  onStepRef.current = onStep;
+  useEffect(() => { onStepRef.current = onStep; }, [onStep]);
 
   useEffect(() => {
     if (!enabled) return;

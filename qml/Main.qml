@@ -26,6 +26,7 @@ ApplicationWindow {
         return arg ? parseInt(arg.split("=")[1]) : 300
     }
     property double lastActivity: Date.now()
+    property var pendingPlay: null      // the phone's Play while something played
     // Called from C++ (RemoteInput) on every key, before the key is delivered.
     function userActivity() {
         lastActivity = Date.now()
@@ -310,6 +311,18 @@ ApplicationWindow {
             if (player.showing) return
             win.showDetails(itemId, null)
         }
+        // Play pressed in the phone app's library: play it here, now. What
+        // plays already stops first (its place is saved as usual).
+        function onPlayRequested(item, fromStart) {
+            win.lastActivity = Date.now()
+            if (screensaver.active) screensaver.stop()
+            if (player.showing) {
+                win.pendingPlay = { item: item, fromStart: fromStart }
+                player.stop()
+            } else {
+                win.play(item, fromStart)
+            }
+        }
     }
 
     Connections {
@@ -322,6 +335,12 @@ ApplicationWindow {
         objectName: "player"
         anchors.fill: parent
         onClosed: goHome => {
+            if (win.pendingPlay) {
+                const next = win.pendingPlay
+                win.pendingPlay = null
+                win.play(next.item, next.fromStart)
+                return
+            }
             if (goHome) win.goHome()
             if (stack.currentItem) stack.currentItem.forceActiveFocus()
         }

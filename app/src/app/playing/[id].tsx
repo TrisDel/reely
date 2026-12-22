@@ -27,7 +27,7 @@ export default function NowPlaying() {
   const [everPlayed, setEverPlayed] = useState(false);
   const playing = state?.playing ?? null;
 
-  useEffect(() => { if (playing) setEverPlayed(true); }, [playing]);
+  if (playing && !everPlayed) setEverPlayed(true);   // (during render: no extra pass)
   // Stopped (here or on the TV): back to the remote.
   useEffect(() => { if (everPlayed && state && !playing && router.canGoBack()) router.back(); }, [everPlayed, state, playing]);
 

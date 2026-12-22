@@ -1,16 +1,16 @@
 // The remote: the pad, the buttons under it, typing for the TV's search,
 // the phone's volume buttons for the TV's volume, and what's playing.
 
-import { ComponentRef, useEffect, useRef, useState } from 'react';
+import { ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useCallback } from 'react';
 
 import { Pad } from '@/components/Pad.tsx';
+import { BoxTabs } from '@/components/library.tsx';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
 import { api, Key } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
@@ -27,7 +27,7 @@ export default function Remote() {
   const { status: updates, act: updateAct } = useUpdates(box, focused && reach === 'ok');
   const { width } = useWindowDimensions();
   // The phone's own bars at the bottom (Android's buttons, the iPhone's home line).
-  const { bottom: bottomInset } = useSafeAreaInsets();
+  const bottomInset = 0;   // the Remote | Library tabs below take the phone's bottom bar
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
   const sent = useRef('');
@@ -43,17 +43,18 @@ export default function Remote() {
   useEffect(() => { if (box) setLast(box.id); }, [box?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // The TV's search opened: offer the keyboard straight away.
+  const tvSearch = state?.search;
   useEffect(() => {
-    const open = !!state?.search;
+    const open = !!tvSearch;
     if (open && !searchWasOpen.current) {
-      sent.current = state!.search!.text;
-      setTyped(state!.search!.text);
+      sent.current = tvSearch!.text;
+      setTyped(tvSearch!.text);
       setTyping(true);
       setTimeout(() => input.current?.focus(), 50);
     }
     if (!open && searchWasOpen.current) setTyping(false);
     searchWasOpen.current = open;
-  }, [state?.search]);
+  }, [tvSearch]);
 
   useVolumeButtons(focused && !!box && reach === 'ok', (delta) => {
     if (!box) return;
@@ -68,7 +69,7 @@ export default function Remote() {
   if (!box) {
     return (
       <SafeAreaView style={styles.page}>
-        <Text style={styles.gone}>This box isn't paired any more.</Text>
+        <Text style={styles.gone}>This box isn’t paired any more.</Text>
         <Pressable onPress={() => router.replace('/')}><Text style={styles.link}>Your boxes</Text></Pressable>
       </SafeAreaView>
     );
@@ -140,10 +141,10 @@ export default function Remote() {
           </Pressable>
         </View>
 
-        {reach === 'unreachable' && <Banner>Can't reach {box.name}. Is it on, and the phone on the same network?</Banner>}
+        {reach === 'unreachable' && <Banner>Can’t reach {box.name}. Is it on, and the phone on the same network?</Banner>}
         {reach === 'unpaired' && (
           <Banner action={{ title: 'Pair again', onPress: () => router.push('/scan') }}>
-            {box.name} doesn't know this phone any more (a new password, or it was removed).
+            {box.name} doesn’t know this phone any more (a new password, or it was removed).
           </Banner>
         )}
 
@@ -227,6 +228,7 @@ export default function Remote() {
           </Pressable>
         )}
       </KeyboardAvoidingView>
+      {!typing && <BoxTabs boxId={box.id} current="remote" style={{ marginHorizontal: -16 }} />}
     </SafeAreaView>
   );
 }

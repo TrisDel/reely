@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.19.1 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.20.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,7 +64,8 @@ set(REEL_SOURCES
 )
 
 if(REEL_HAVE_WEB)
-    list(APPEND REEL_SOURCES src/web/WebServer.h src/web/WebServer.cpp src/web/PadHub.h src/web/PadHub.cpp)
+    list(APPEND REEL_SOURCES src/web/WebServer.h src/web/WebServer.cpp src/web/PadHub.h src/web/PadHub.cpp
+         src/web/LibraryApi.h src/library/PhoneLibrary.h src/library/PhoneLibrary.cpp)
 endif()
 
 qt_add_executable(reely

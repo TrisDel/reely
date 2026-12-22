@@ -6,11 +6,14 @@
 // Pairs with the password, presses keys, and with REELY_PLAY set opens that
 // item on the TV and plays it, then checks what the now playing screen uses:
 // the title, the picture, the tracks, seeking, pausing, picking tracks and
-// stopping. Finally it unpairs and checks the token stops working.
+// stopping. With REELY_LIBRARY set (a box signed in to the fake Jellyfin of
+// tests/fake_jellyfin.py, with --media), the library: home, a library, a
+// series with its seasons, search, a picture, and Play on the TV.
+// Finally it unpairs and checks the token stops working.
 
 import assert from 'node:assert/strict';
 
-import { api, artworkSource, ReelyError, type Box } from '../src/lib/api.ts';
+import { api, artworkSource, pictureSource, ReelyError, type Box } from '../src/lib/api.ts';
 
 const host = process.env.REELY_HOST ?? '127.0.0.1:8080';
 const password = process.env.REELY_PASSWORD ?? 'reely';
@@ -109,6 +112,46 @@ if (play) {
   await api.player(box, { action: 'stop' });
   await until('stopped', () => api.state(box), (x) => !x.playing);
   ok('stop');
+}
+
+if (process.env.REELY_LIBRARY) {
+  const home = await api.libraryHome(box);
+  const libraries = home.rows.find((r) => r.kind === 'libraries');
+  assert.ok(libraries && libraries.items.some((l) => l.name === 'Shows'));
+  assert.ok(home.rows.some((r) => r.kind === 'landscape' && r.items.length > 0));
+  ok(`library home: ${home.rows.map((r) => r.title).join(', ')}`);
+
+  const shows = await api.libraryItems(box, libraries!.items.find((l) => l.name === 'Shows')!.id);
+  const severance = shows.items.find((i) => i.name === 'Severance');
+  assert.ok(severance && severance.type === 'Series');
+  ok(`a library: ${shows.items.length} series`);
+
+  const series = await api.libraryItem(box, severance!.id);
+  assert.ok((series.seasons ?? []).length >= 2 && (series.episodes ?? []).length > 0);
+  const other = (series.seasonIndex ?? 0) === 0 ? 1 : 0;
+  const season = await api.libraryItem(box, severance!.id, other);
+  assert.equal(season.seasonIndex, other);
+  assert.notEqual(season.episodes?.[0]?.id, series.episodes?.[0]?.id);
+  ok(`a series: ${series.seasons!.length} seasons, next ${series.nextUp?.subtitle ?? '-'}`);
+
+  const found = await api.librarySearch(box, 'hea');
+  const heat = found.movies.find((m) => m.name === 'Heat');
+  assert.ok(heat);
+  ok('search');
+
+  const picture = pictureSource(box, heat!.poster ?? heat!.thumb ?? heat!.backdrop)!;
+  const res = await fetch(picture.uri, { headers: picture.headers });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') ?? '', /^image\//);
+  ok('a picture through the box');
+
+  await assert.rejects(api.playOnTv(box, 'never-shown'), (e: ReelyError) => e.status === 404);
+  await api.playOnTv(box, heat!.id, true);
+  const playing = await until('Heat playing', () => api.state(box), (x) => !!x.playing && x.playing.position > 0.5);
+  assert.match(playing.playing!.title, /Heat/);
+  ok('Play on the TV');
+  await api.player(box, { action: 'stop' });
+  await until('stopped', () => api.state(box), (x) => !x.playing);
 }
 
 await api.unpair(box);

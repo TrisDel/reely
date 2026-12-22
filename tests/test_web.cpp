@@ -15,6 +15,8 @@
 #include <QTimer>
 #include <QProcess>
 #include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QUrlQuery>
 #include <QWebSocket>
 
@@ -25,6 +27,45 @@
 #include "games/GameLibrary.h"
 #include "input/RemoteControl.h"
 #include "web/WebServer.h"
+#include "web/LibraryApi.h"
+
+// The library as the phone app sees it, without a media server: answers
+// later (like a server), knows one picture and two items.
+class FakeLibrary : public LibraryApi
+{
+public:
+    bool signedIn = true;
+    QString played, lastPlayed;
+    bool fromStart = false;
+    bool available() const override { return signedIn; }
+    void home(Reply reply) override {
+        QTimer::singleShot(30, [reply] {
+            reply(200, QJsonObject{{"rows", QJsonArray{QJsonObject{{"title", "Next Up"}, {"kind", "landscape"},
+                {"items", QJsonArray{QJsonObject{{"id", "e1"}, {"name", "Andor"}, {"thumb", "k1"}}}}}}}});
+        });
+    }
+    void items(const QString &parentId, Reply reply) override {
+        reply(200, QJsonObject{{"parent", parentId}, {"items", QJsonArray()}});
+    }
+    void item(const QString &id, int season, Reply reply) override {
+        if (id == QLatin1String("slow"))
+            return;   // never answers
+        reply(200, QJsonObject{{"item", QJsonObject{{"id", id}}}, {"season", season}});
+    }
+    void search(const QString &text, Reply reply) override {
+        reply(200, QJsonObject{{"asked", text}});
+    }
+    QString imageUrl(const QString &key) const override {
+        return key == QLatin1String("k1") ? pictureUrl : QString();
+    }
+    bool play(const QString &id, bool start) override {
+        if (id != QLatin1String("e1")) return false;
+        lastPlayed = id; fromStart = start; return true;
+    }
+    bool setPlayed(const QString &id, bool) override { played = id; return id == QLatin1String("e1"); }
+    bool setFavorite(const QString &id, bool) override { return id == QLatin1String("e1"); }
+    QString pictureUrl;
+};
 
 // Stands in for reely's LibraryClient: the web server only uses its
 // property `servers`, its methods by name and addServerFinished.
@@ -408,6 +449,92 @@ private slots:
         m_auth = saved;
         QSettings().remove("web/password");
         WebServer::reloadLogin();
+    }
+
+    // The phone app's library: signed in only; answers that come later; a
+    // picture only by a key the library handed out; play by a known id.
+    void phoneLibrary()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        {
+            QScopedPointer<QNetworkReply> none(request("/api/library/home"));
+            QCOMPARE(code(none.data()), 503);
+        }
+        FakeLibrary lib;
+        WebServer::setLibrary(&lib);
+        {
+            QScopedPointer<QNetworkReply> anon(request("/api/library/home", "GET", {}, false));
+            QCOMPARE(code(anon.data()), 401);
+            QScopedPointer<QNetworkReply> anonImage(request("/api/library/image/k1", "GET", {}, false));
+            QCOMPARE(code(anonImage.data()), 401);
+            QScopedPointer<QNetworkReply> anonPlay(request("/api/library/play", "POST", R"({"id":"e1"})", false));
+            QCOMPARE(code(anonPlay.data()), 401);
+            QVERIFY(lib.lastPlayed.isEmpty());
+        }
+        lib.signedIn = false;
+        {
+            QScopedPointer<QNetworkReply> out(request("/api/library/home"));
+            QCOMPARE(code(out.data()), 409);
+        }
+        lib.signedIn = true;
+        QScopedPointer<QNetworkReply> home(request("/api/library/home"));
+        QCOMPARE(code(home.data()), 200);
+        QCOMPARE(json(home.data()).value("rows").toArray().first().toObject().value("title").toString(), QStringLiteral("Next Up"));
+        QScopedPointer<QNetworkReply> items(request("/api/library/items/lib-movies"));
+        QCOMPARE(json(items.data()).value("parent").toString(), QStringLiteral("lib-movies"));
+        QScopedPointer<QNetworkReply> item(request("/api/library/item/s1?season=2"));
+        QCOMPARE(json(item.data()).value("season").toInt(), 2);
+        QScopedPointer<QNetworkReply> itemDefault(request("/api/library/item/s1"));
+        QCOMPARE(json(itemDefault.data()).value("season").toInt(), -1);
+        QScopedPointer<QNetworkReply> search(request("/api/library/search?q=dune%20part"));
+        QCOMPARE(json(search.data()).value("asked").toString(), QStringLiteral("dune part"));
+        QScopedPointer<QNetworkReply> empty(request("/api/library/search?q=%20"));
+        QVERIFY(json(empty.data()).value("movies").isArray());
+
+        // Pictures: a key handed out, fetched from the server (here a
+        // stand-in that serves a PNG); unknown keys are never fetched.
+        QTcpServer pictures;
+        QVERIFY(pictures.listen(QHostAddress::LocalHost));
+        int fetched = 0;
+        connect(&pictures, &QTcpServer::newConnection, &pictures, [&] {
+            QTcpSocket *s = pictures.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, s, [s, &fetched] {
+                s->readAll();
+                ++fetched;
+                const QByteArray png("\x89PNG\r\n\x1a\nfake");
+                s->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + QByteArray::number(png.size())
+                         + "\r\nConnection: close\r\n\r\n" + png);
+                s->disconnectFromHost();
+            });
+        });
+        lib.pictureUrl = QStringLiteral("http://127.0.0.1:%1/p.png").arg(pictures.serverPort());
+        QScopedPointer<QNetworkReply> picture(request("/api/library/image/k1"));
+        QCOMPARE(code(picture.data()), 200);
+        QVERIFY(picture->readAll().startsWith("\x89PNG"));
+        QScopedPointer<QNetworkReply> again(request("/api/library/image/k1"));
+        QCOMPARE(code(again.data()), 200);
+        QCOMPARE(fetched, 1);                                  // the second came from the cache
+        QScopedPointer<QNetworkReply> unknown(request("/api/library/image/http%3A%2F%2Fevil"));
+        QCOMPARE(code(unknown.data()), 404);
+        QCOMPARE(fetched, 1);
+
+        // Play on the TV, watched, favourite: known ids only.
+        QScopedPointer<QNetworkReply> play(request("/api/library/play", "POST", R"({"id":"e1","fromStart":true})"));
+        QCOMPARE(code(play.data()), 200);
+        QCOMPARE(lib.lastPlayed, QStringLiteral("e1"));
+        QVERIFY(lib.fromStart);
+        QScopedPointer<QNetworkReply> other(request("/api/library/play", "POST", R"({"id":"x9"})"));
+        QCOMPARE(code(other.data()), 404);
+        QScopedPointer<QNetworkReply> noId(request("/api/library/play", "POST", R"({})"));
+        QCOMPARE(code(noId.data()), 400);
+        QScopedPointer<QNetworkReply> watched(request("/api/library/played", "POST", R"({"id":"e1","played":true})"));
+        QCOMPARE(code(watched.data()), 200);
+        QScopedPointer<QNetworkReply> fav(request("/api/library/favorite", "POST", R"({"id":"e1","favorite":true})"));
+        QCOMPARE(code(fav.data()), 200);
+        QScopedPointer<QNetworkReply> bogus(request("/api/library/delete", "POST", R"({"id":"e1"})"));
+        QCOMPARE(code(bogus.data()), 404);
+        WebServer::setLibrary(nullptr);
     }
 
     // Updates: GET /api/update is the updater's status; check, install and

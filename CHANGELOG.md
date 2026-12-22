@@ -5,6 +5,23 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.20.0
+Your library in the phone app: browse and search on the phone, play on the TV.
+- The app has a Library next to the Remote (a switch at the bottom):
+  Continue watching, Next up and your libraries, search as you type, a
+  grid per library (with a filter), and a page per film or series: Play or
+  Resume on the TV, From the beginning, Watched, Favourite, and for a
+  series its seasons and episodes (tap one to play it). After Play the
+  app goes to the remote, with what's playing at the bottom.
+- Playing from the phone while something plays on the TV stops that (its
+  place is saved as usual) and starts the new one; the screensaver goes.
+- For the app: /api/library/home, /items/ID, /item/ID?season=N,
+  /search?q=, /image/KEY, and POST /play, /played, /favorite. Pictures go
+  through the box, and only pictures the library handed out are fetched;
+  Play, Watched and Favourite take only items the phone was shown.
+- App: the remote's pad uses plain touch handling (no change in use), and
+  the app is clean under Expo's lint (React's newer rules).
+
 ## 0.19.1
 - Installing from the live stick on the TV can now set the admin login
   (for SSH and sudo): the Admin login row under the disks. A name and a

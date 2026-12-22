@@ -184,6 +184,8 @@ signals:
     void searchActiveChanged();
     void recentSearchesChanged();
     void openRequested(const QString &itemId);
+    // The phone app's Play (PhoneLibrary): play this item on the TV now.
+    void playRequested(const QVariantMap &item, bool fromStart);
     // info: {url, method ("DirectPlay"/"Transcode"), externalSubtitles: [{url, title, lang}]}
     void playbackReady(const QString &itemId, const QVariantMap &info);
     void screensaverClipReady(const QString &itemId, const QVariantMap &info);

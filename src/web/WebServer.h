@@ -2,6 +2,8 @@
 
 #include <QObject>
 #include <QHttpServerResponse>
+#include <QCache>
+#include <QFuture>
 #include <QSet>
 #include <functional>
 
@@ -11,6 +13,7 @@ class QTcpServer;
 class GameLibrary;
 class Installer;
 class Updater;
+class LibraryApi;
 class PadHub;
 class RemoteControl;
 
@@ -53,6 +56,8 @@ public:
     // The live stick's installer (/api/install); registers itself likewise.
     static void setInstaller(Installer *installer) { s_installer = installer; }
     static Installer *installer() { return s_installer; }
+    static void setLibrary(LibraryApi *library) { s_library = library; }
+    static LibraryApi *library() { return s_library; }
     static void setUpdater(Updater *updater) { s_updater = updater; }
     static Updater *updater() { return s_updater; }
     // Phones playing along (the WebSocket /api/pad).
@@ -87,6 +92,11 @@ private:
     QHttpServerResponse setUpGames(const QHttpServerRequest &request) const;
     // Installing from the live stick (/api/install...).
     QHttpServerResponse updateAction(const QString &action) const;
+    // /api/library/...: answered once the media server has (a future).
+    using LibraryCall = std::function<void(std::function<void(int, QJsonObject)>)>;
+    QFuture<QHttpServerResponse> libraryCall(const QHttpServerRequest &request, LibraryCall call);
+    QFuture<QHttpServerResponse> libraryImage(const QHttpServerRequest &request, const QString &key);
+    QFuture<QHttpServerResponse> libraryAction(const QHttpServerRequest &request, const QString &action);
     QHttpServerResponse installStatus() const;
     QHttpServerResponse installAction(const QString &action, const QHttpServerRequest &request) const;
     QHttpServerResponse importRom(const QString &systemId, const QString &fileName,
@@ -129,6 +139,7 @@ private:
     QTcpServer *m_tcp = nullptr;
     static GameLibrary *s_games;
     static Installer *s_installer;
+    static LibraryApi *s_library;
     static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;
@@ -139,6 +150,9 @@ private:
     mutable class QNetworkAccessManager *m_net = nullptr;
     mutable QString m_artUrl;          // the picture asked for
     mutable QByteArray m_art, m_artType;
+    // Library pictures for the phone: type + bytes, by key (cost: KB).
+    struct Picture { QByteArray type, data; };
+    QCache<QString, Picture> m_pictures{48 * 1024};
     static RemoteControl *s_remote;
     static QObject *s_jellyfin;
     // The last "add a server" from the phone: state pending/ok/failed.

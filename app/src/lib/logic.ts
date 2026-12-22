@@ -3,7 +3,7 @@
 // TV gets, swipes into arrow presses, and times into text.
 
 import { HOST_RE } from './api.ts';
-import type { UpdateStatus } from './api.ts';
+import type { LibItem, UpdateStatus } from './api.ts';
 
 /** What the TV's QR code says: the box's address and the pairing code. */
 export type Pairing = { host: string; code: string };
@@ -123,4 +123,42 @@ export function updateLine(u: UpdateStatus | null): UpdateLine | null {
     return { text: `${u.others} system update${u.others === 1 ? '' : 's'} ready to install.`, action: { title: 'Update', does: 'install' } };
   }
   return null;
+}
+
+/** 7500 → "2h 5m", 2700 → "45m". */
+export function runtime(seconds: number): string {
+  const m = Math.round((Number.isFinite(seconds) ? seconds : 0) / 60);
+  if (m <= 0) return '';
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+}
+
+/** "1995 · R · 2h 50m" (what's known of it). */
+export function factsLine(item: Pick<LibItem, 'year' | 'rating' | 'runtimeSeconds'>): string {
+  return [item.year ? String(item.year) : '', item.rating ?? '', runtime(item.runtimeSeconds)]
+    .filter(Boolean).join(' · ');
+}
+
+/** "Ends at 22:41" for what's left of it, from now. */
+export function endsAt(item: Pick<LibItem, 'runtimeSeconds' | 'resumeSeconds'>, now = new Date()): string {
+  const left = Math.max(0, item.runtimeSeconds - (item.resumeSeconds || 0));
+  if (left <= 0) return '';
+  const end = new Date(now.getTime() + left * 1000);
+  return `Ends at ${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
+}
+
+/** An episode's line under its title: watched, minutes left, or its length. */
+export function episodeLine(e: Pick<LibItem, 'played' | 'progress' | 'runtimeSeconds' | 'resumeSeconds'>): string {
+  if (e.played) return 'Watched';
+  if (e.progress > 0 && e.runtimeSeconds > 0) {
+    const left = runtime(e.runtimeSeconds - e.resumeSeconds);
+    return left ? `${left} left` : '';
+  }
+  return runtime(e.runtimeSeconds);
+}
+
+/** The big button: "Resume · 1:12:05" or "Play", and for a series its next episode. */
+export function playLabel(item: Pick<LibItem, 'type' | 'resumeSeconds' | 'season' | 'index'>): string {
+  const ep = item.type === 'Episode' && item.season !== undefined && item.index !== undefined
+    ? ` S${item.season} E${item.index}` : '';
+  return item.resumeSeconds > 5 ? `Resume${ep} · ${clock(item.resumeSeconds)}` : `Play${ep}`;
 }

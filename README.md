@@ -96,10 +96,11 @@ With a keyboard: arrows, Enter is OK, Esc is Back, Space is Play/Pause.
 - **In the browser:** open `http://reely.local:8080` (or the address the TV
   shows). You get the remote, a keyboard for searching, and all the
   settings: sound, picture, servers, games, updates.
-- **The reely app** for iPhone (Android later): pair by scanning the TV's QR
+- **The reely app** for iPhone and Android: pair by scanning the TV's QR
   code, and your boxes are found by themselves. It has the remote, what's
   playing with its picture, audio and subtitle choices, and dragging to
-  seek. See [app/README.md](app/README.md) to build it.
+  seek, plus your **library**: browse and search on the phone, and Play
+  starts it on the TV. See [app/README.md](app/README.md) to build it.
 
 > [!NOTE]
 > The phone page is plain HTTP for your home network only. Never open port

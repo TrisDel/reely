@@ -70,6 +70,12 @@ FocusScope {
     }
 
     // Back pressed before the video even opened.
+    // Stop whatever plays (its position is reported as usual); closed() follows.
+    function stop() {
+        if (mpv.active) mpv.stop()
+        else if (loading || highlight) cancel()
+    }
+
     function cancel() {
         if (highlight)
             Highlights.cancelResolve()

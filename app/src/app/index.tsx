@@ -2,12 +2,11 @@
 // aren't paired yet. Scan the TV's code to add one, or type an address.
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useZeroconf } from 'react-native-zeroconf';
-import { useCallback } from 'react';
 
 import { WideButton } from '@/components/ui.tsx';
 import { api, Box } from '@/lib/api.ts';
@@ -44,7 +43,7 @@ export default function Boxes() {
   // Which paired boxes answer; a box found under its name at a new address
   // (the router gave it another one) is followed there.
   const boxesRef = useRef<Box[]>(boxes);
-  boxesRef.current = boxes;
+  useEffect(() => { boxesRef.current = boxes; }, [boxes]);
   useEffect(() => {
     if (!focused) return;
     let alive = true;

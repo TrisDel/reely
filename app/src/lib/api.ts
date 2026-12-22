@@ -38,6 +38,21 @@ export type UpdateStatus = {
   step?: string; percent?: number; message?: string;
 };
 
+/** An item of the library, as the box hands it out (pictures by key). */
+export type LibItem = {
+  id: string; type: string; name: string; title: string; subtitle: string; overview: string;
+  progress: number; resumeSeconds: number; runtimeSeconds: number; played: boolean; favorite: boolean;
+  playable: boolean; collectionType?: string; seriesId?: string; index?: number; season?: number;
+  year?: number; rating?: string; score?: number; genres?: string[]; badges?: string[]; unplayedCount?: number;
+  poster?: string; thumb?: string; backdrop?: string;
+};
+export type LibRow = { title: string; kind: 'landscape' | 'poster' | 'libraries'; items: LibItem[] };
+export type LibDetails = {
+  item: LibItem; people: LibItem[];
+  seasons?: LibItem[]; seasonIndex?: number; episodes?: LibItem[]; nextUp?: LibItem;
+};
+export type LibSearch = { movies: LibItem[]; shows: LibItem[]; episodes: LibItem[] };
+
 export type Box = { id: string; name: string; host: string; token: string };
 
 export type Key =
@@ -156,10 +171,36 @@ export const api = {
   updateAction: (box: Box, action: 'check' | 'install' | 'restart') =>
     call(box.host, `/api/update/${action}`, { method: 'POST', token: box.token }),
 
+  /** The library (browse on the phone, play on the TV). */
+  libraryHome: (box: Box) =>
+    call<{ rows: LibRow[]; server: string }>(box.host, '/api/library/home', { token: box.token, timeoutMs: 22000 }),
+  libraryItems: (box: Box, parentId: string) =>
+    call<{ items: LibItem[] }>(box.host, `/api/library/items/${encodeURIComponent(parentId)}`, { token: box.token, timeoutMs: 22000 }),
+  libraryItem: (box: Box, id: string, season?: number) =>
+    call<LibDetails>(box.host, `/api/library/item/${encodeURIComponent(id)}${season === undefined ? '' : `?season=${season}`}`,
+      { token: box.token, timeoutMs: 22000 }),
+  librarySearch: (box: Box, text: string) =>
+    call<LibSearch>(box.host, `/api/library/search?q=${encodeURIComponent(text)}`, { token: box.token, timeoutMs: 22000 }),
+  playOnTv: (box: Box, id: string, fromStart = false) =>
+    call(box.host, '/api/library/play', { method: 'POST', token: box.token, body: { id, fromStart } }),
+  setPlayed: (box: Box, id: string, played: boolean) =>
+    call(box.host, '/api/library/played', { method: 'POST', token: box.token, body: { id, played } }),
+  setFavorite: (box: Box, id: string, favorite: boolean) =>
+    call(box.host, '/api/library/favorite', { method: 'POST', token: box.token, body: { id, favorite } }),
+
   /** Open a search result on the TV. */
   open: (box: Box, id: string) =>
     call(box.host, '/api/remote/open', { method: 'POST', token: box.token, body: { id } }),
 };
+
+/** An <Image> source for a library picture (a key from an item). */
+export function pictureSource(box: Box, key: string | undefined) {
+  if (!key) return undefined;
+  return {
+    uri: `${baseUrl(box.host)}/api/library/image/${encodeURIComponent(key)}`,
+    headers: { Authorization: `Bearer ${box.token}` },
+  };
+}
 
 /** An <Image> source for the playing item's picture. */
 export function artworkSource(box: Box, key: string) {

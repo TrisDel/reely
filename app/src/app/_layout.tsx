@@ -18,8 +18,11 @@ export default function Layout() {
           <Stack.Screen name="index" options={{ title: 'reely', headerLargeTitle: true }} />
           <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', headerShown: false }} />
           <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Add a box' }} />
-          <Stack.Screen name="remote/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="remote/[id]" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen name="playing/[id]" options={{ presentation: 'modal', headerShown: false }} />
+          <Stack.Screen name="library/[id]/index" options={{ headerShown: false, animation: 'none' }} />
+          <Stack.Screen name="library/[id]/items/[parent]" options={{ headerShown: false }} />
+          <Stack.Screen name="library/[id]/item/[item]" options={{ headerShown: false }} />
         </Stack>
       </ThemeProvider>
     </BoxesProvider>

@@ -133,6 +133,8 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `POST /api/remote/player` | `{"action": "pause"/"play"/"toggle"/"stop"}`, `{"action": "seek", "position" or "delta"}`, `{"action": "audio"/"subtitles", "id"}` |
 | `GET /api/remote/artwork` | the playing item's picture |
 | `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
+| `GET /api/library/home`, `/items/ID`, `/item/ID?season=N`, `/search?q=`, `/image/KEY` | the library, from the media server reely is signed in to (pictures by key, only ones handed out) |
+| `POST /api/library/play`, `/played`, `/favorite` | `{"id", "fromStart"}` plays it on the TV; watched, favourite (items the phone was shown) |
 
 ## Updates
 

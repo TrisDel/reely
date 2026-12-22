@@ -6,6 +6,7 @@
 #include "games/GameLibrary.h"
 #include "core/Installer.h"
 #include "core/Updater.h"
+#include "LibraryApi.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
 
@@ -22,6 +23,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QPromise>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QCoreApplication>
@@ -272,6 +274,42 @@ WebServer::WebServer(QObject *parent)
                     [this](const QHttpServerRequest &request) {
                         return authed(request, [this] { return remoteArtwork(); });
                     });
+    // The library, for the phone app: browse, search, play on the TV.
+    m_server->route(QStringLiteral("/api/library/home"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return libraryCall(request, [](auto reply) { s_library->home(reply); });
+                    });
+    m_server->route(QStringLiteral("/api/library/items/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &id, const QHttpServerRequest &request) {
+                        return libraryCall(request, [id](auto reply) { s_library->items(id, reply); });
+                    });
+    m_server->route(QStringLiteral("/api/library/item/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &id, const QHttpServerRequest &request) {
+                        bool ok = false;
+                        int season = request.query().queryItemValue(QStringLiteral("season")).toInt(&ok);
+                        if (!ok) season = -1;
+                        return libraryCall(request, [id, season](auto reply) { s_library->item(id, season, reply); });
+                    });
+    m_server->route(QStringLiteral("/api/library/search"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        const QString text = request.query().queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded)
+                                                 .trimmed().left(100);
+                        return libraryCall(request, [text](auto reply) {
+                            if (text.isEmpty())
+                                reply(200, QJsonObject{{"movies", QJsonArray()}, {"shows", QJsonArray()},
+                                                       {"episodes", QJsonArray()}});
+                            else
+                                s_library->search(text, reply);
+                        });
+                    });
+    m_server->route(QStringLiteral("/api/library/image/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &key, const QHttpServerRequest &request) {
+                        return libraryImage(request, key);
+                    });
+    m_server->route(QStringLiteral("/api/library/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) {
+                        return libraryAction(request, action);
+                    });
     // Who this is, without signing in: the phone app's list of boxes.
     m_server->route(QStringLiteral("/api/info"), QHttpServerRequest::Method::Get, [this] { return info(); });
     m_server->route(QStringLiteral("/api/remote/pair"), QHttpServerRequest::Method::Post,
@@ -354,6 +392,7 @@ quint16 WebServer::port() const { return m_tcp ? m_tcp->serverPort() : 0; }
 GameLibrary *WebServer::s_games = nullptr;
 Installer *WebServer::s_installer = nullptr;
 Updater *WebServer::s_updater = nullptr;
+LibraryApi *WebServer::s_library = nullptr;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -919,6 +958,120 @@ QHttpServerResponse WebServer::remoteArtwork()
     headers.replaceOrAppend(QHttpHeaders::WellKnownHeader::CacheControl, "private, max-age=86400");
     response.setHeaders(std::move(headers));
     return response;
+}
+
+// ---------------------------------------------------------------- library
+
+namespace {
+QFuture<QHttpServerResponse> ready(QHttpServerResponse response)
+{
+    QPromise<QHttpServerResponse> promise;
+    QFuture<QHttpServerResponse> future = promise.future();
+    promise.start();
+    promise.addResult(std::move(response));
+    promise.finish();
+    return future;
+}
+} // namespace
+
+QFuture<QHttpServerResponse> WebServer::libraryCall(const QHttpServerRequest &request, LibraryCall call)
+{
+    if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
+        return ready(QHttpServerResponse(QStringLiteral("Sign in required"),
+                                         QHttpServerResponse::StatusCode::Unauthorized));
+    if (!s_library)
+        return ready(jsonError("the library isn't available", QHttpServerResponse::StatusCode::ServiceUnavailable));
+    if (!s_library->available())
+        return ready(jsonError("reely isn't signed in to a media server yet: sign in on the TV first",
+                               QHttpServerResponse::StatusCode::Conflict));
+    auto promise = std::make_shared<QPromise<QHttpServerResponse>>();
+    QFuture<QHttpServerResponse> future = promise->future();
+    promise->start();
+    auto done = std::make_shared<bool>(false);
+    auto reply = [promise, done](int status, QJsonObject body) {
+        if (*done)
+            return;   // answered already (or timed out)
+        *done = true;
+        promise->addResult(QHttpServerResponse(body, QHttpServerResponse::StatusCode(status)));
+        promise->finish();
+    };
+    // A server that never answers mustn't keep the phone waiting.
+    QTimer::singleShot(20000, this, [reply] {
+        reply(504, QJsonObject{{"ok", false}, {"error", "the media server didn't answer"}});
+    });
+    call(reply);
+    return future;
+}
+
+QFuture<QHttpServerResponse> WebServer::libraryImage(const QHttpServerRequest &request, const QString &key)
+{
+    if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
+        return ready(QHttpServerResponse(QHttpServerResponse::StatusCode::Unauthorized));
+    auto picture = [](const Picture &p) {
+        QHttpServerResponse response(p.type, p.data);
+        QHttpHeaders headers = response.headers();
+        headers.replaceOrAppend(QHttpHeaders::WellKnownHeader::CacheControl, "private, max-age=604800");
+        response.setHeaders(std::move(headers));
+        return response;
+    };
+    if (const Picture *p = m_pictures.object(key))
+        return ready(picture(*p));
+    // Only pictures the library listed: never an address a phone made up.
+    const QString url = s_library ? s_library->imageUrl(key) : QString();
+    if (url.isEmpty())
+        return ready(QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound));
+    if (!m_net)
+        m_net = new QNetworkAccessManager(this);
+    QNetworkRequest req{QUrl(url)};
+    req.setTransferTimeout(15000);
+    QNetworkReply *reply = m_net->get(req);
+    auto promise = std::make_shared<QPromise<QHttpServerResponse>>();
+    QFuture<QHttpServerResponse> future = promise->future();
+    promise->start();
+    connect(reply, &QNetworkReply::finished, this, [this, reply, key, promise, picture] {
+        reply->deleteLater();
+        const QByteArray type = reply->header(QNetworkRequest::ContentTypeHeader).toByteArray();
+        const QByteArray body = reply->read(4 * 1024 * 1024 + 1);
+        if (reply->error() != QNetworkReply::NoError || !type.startsWith("image/") || body.size() > 4 * 1024 * 1024) {
+            promise->addResult(QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound));
+        } else {
+            auto *p = new Picture{type, body};
+            promise->addResult(picture(*p));
+            m_pictures.insert(key, p, std::max<qsizetype>(1, body.size() / 1024));
+        }
+        promise->finish();
+    });
+    return future;
+}
+
+// POST /api/library/play      {"id", "fromStart": bool}
+// POST /api/library/played    {"id", "played": bool}
+// POST /api/library/favorite  {"id", "favorite": bool}
+QFuture<QHttpServerResponse> WebServer::libraryAction(const QHttpServerRequest &request, const QString &action)
+{
+    const QJsonObject body = bodyObject(request);
+    const QString id = body.value(QStringLiteral("id")).toString();
+    return libraryCall(request, [action, body, id](auto reply) {
+        if (id.isEmpty() || id.size() > 200) {
+            reply(400, QJsonObject{{"ok", false}, {"error", "expected {\"id\": ...}"}});
+            return;
+        }
+        bool ok = false;
+        if (action == QLatin1String("play"))
+            ok = s_library->play(id, body.value(QStringLiteral("fromStart")).toBool());
+        else if (action == QLatin1String("played"))
+            ok = s_library->setPlayed(id, body.value(QStringLiteral("played")).toBool(true));
+        else if (action == QLatin1String("favorite"))
+            ok = s_library->setFavorite(id, body.value(QStringLiteral("favorite")).toBool(true));
+        else {
+            reply(404, QJsonObject{{"ok", false}, {"error", "unknown action"}});
+            return;
+        }
+        if (ok)
+            reply(200, QJsonObject{{"ok", true}});
+        else
+            reply(404, QJsonObject{{"ok", false}, {"error", "unknown item: open it in the app first"}});
+    });
 }
 
 QHttpServerResponse WebServer::info() const

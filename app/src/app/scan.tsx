@@ -73,7 +73,7 @@ export default function Scan() {
         onBarcodeScanned={busy ? undefined : onScanned}
       />
       <View style={[styles.overlay, { paddingTop: 40 + insets.top, paddingBottom: 24 + insets.bottom }]} pointerEvents="box-none">
-        <Text style={styles.title}>Scan the TV's code</Text>
+        <Text style={styles.title}>Scan the TV’s code</Text>
         <View style={styles.frame} />
         <View style={styles.bottom}>
           {busy ? <ActivityIndicator color={C.accent} /> : null}

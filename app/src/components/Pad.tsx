@@ -1,8 +1,8 @@
 // The remote's round pad: tap an arrow or OK, or swipe anywhere on it (a
 // longer swipe moves further); hold the middle for the TV's long press.
 
-import { useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { GestureResponderEvent, StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
 import { Direction, swipe, tapZone } from '@/lib/logic.ts';
@@ -20,20 +20,27 @@ export function Pad({ size, onKey }: Props) {
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
   const onKeyRef = useRef(onKey);
-
-  onKeyRef.current = onKey;
+  useEffect(() => { onKeyRef.current = onKey; }, [onKey]);
 
   const flash = (zone: Direction | 'ok') => {
     setLit(zone);
     setTimeout(() => setLit((z) => (z === zone ? null : z)), 140);
   };
 
-  const responder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (e) => {
+  // Touches, with React Native's plain responder props: a press on the pad
+  // starts here, and where it ends decides a swipe or a tap.
+  const start = useRef({ x: 0, y: 0 });
+  const endHold = () => {
+    if (hold.current) clearTimeout(hold.current);
+    hold.current = null;
+  };
+  const touch = {
+    onStartShouldSetResponder: () => true,
+    onMoveShouldSetResponder: () => true,
+    onResponderGrant: (e: GestureResponderEvent) => {
       held.current = false;
-      const { locationX, locationY } = e.nativeEvent;
+      const { locationX, locationY, pageX, pageY } = e.nativeEvent;
+      start.current = { x: pageX, y: pageY };
       if (tapZone(locationX, locationY, size) === 'ok') {
         hold.current = setTimeout(() => {
           held.current = true;
@@ -42,17 +49,15 @@ export function Pad({ size, onKey }: Props) {
         }, HOLD_MS);
       }
     },
-    onPanResponderMove: (_e, g) => {
-      if (hold.current && Math.max(Math.abs(g.dx), Math.abs(g.dy)) > 12) {
-        clearTimeout(hold.current);
-        hold.current = null;
-      }
+    onResponderMove: (e: GestureResponderEvent) => {
+      const dx = e.nativeEvent.pageX - start.current.x;
+      const dy = e.nativeEvent.pageY - start.current.y;
+      if (hold.current && Math.max(Math.abs(dx), Math.abs(dy)) > 12) endHold();
     },
-    onPanResponderRelease: (e, g) => {
-      if (hold.current) clearTimeout(hold.current);
-      hold.current = null;
+    onResponderRelease: (e: GestureResponderEvent) => {
+      endHold();
       if (held.current) return;
-      const s = swipe(g.dx, g.dy);
+      const s = swipe(e.nativeEvent.pageX - start.current.x, e.nativeEvent.pageY - start.current.y);
       if (s) {
         flash(s.direction);
         onKeyRef.current(s.direction, s.steps);
@@ -62,11 +67,8 @@ export function Pad({ size, onKey }: Props) {
       flash(zone);
       onKeyRef.current(zone);
     },
-    onPanResponderTerminate: () => {
-      if (hold.current) clearTimeout(hold.current);
-      hold.current = null;
-    },
-  }), [size]);
+    onResponderTerminate: endHold,
+  };
 
   // The arrows (like OK) take no touches themselves: a touch must land on
   // the pad, whose position tells the zone. On an arrow, Android gave the
@@ -84,7 +86,7 @@ export function Pad({ size, onKey }: Props) {
 
   return (
     <View
-      {...responder.panHandlers}
+      {...touch}
       accessibilityRole="adjustable"
       accessibilityLabel="Remote pad: tap an arrow or OK, or swipe"
       style={[styles.pad, { width: size, height: size, borderRadius: size / 2 }]}
