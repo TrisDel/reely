@@ -1,0 +1,1040 @@
+#include "WebServer.h"
+
+#include "core/AudioLevel.h"
+#include "core/NowPlaying.h"
+#include "games/BoxArt.h"
+#include "games/GameLibrary.h"
+#include "core/Installer.h"
+#include "input/RemoteControl.h"
+#include "PadHub.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QRandomGenerator>
+#include <QFile>
+#include <QHttpServer>
+#include <QTcpServer>
+#include <QHttpServerRequest>
+#include <QHttpServerWebSocketUpgradeResponse>
+#include <QWebSocket>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QCoreApplication>
+#include <QSysInfo>
+#include <QNetworkReply>
+#include <QNetworkAccessManager>
+#include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
+
+#include <algorithm>
+
+namespace {
+
+// Every configuration key the management UI may read or change, with what
+// a value must look like. Values are stored as strings; the app converts
+// when it reads them. Everything is read at startup, so any change needs a
+// restart (the PUT response says so).
+enum class Kind { Bool, Int, Url, Codecs, User, Password, AudioDevice };
+struct ConfigKey {
+    const char *section;
+    const char *key;
+    Kind kind;
+    int min = 0;    // Int only
+    int max = 0;
+};
+constexpr ConfigKey kConfigKeys[] = {
+    {"audio", "device", Kind::AudioDevice},
+    {"audio", "delayMs", Kind::Int, -2000, 2000},
+    {"audio", "passthrough", Kind::Codecs},
+    {"audio", "maxChannels", Kind::Int, 0, 8},
+    {"home", "recentlyAdded", Kind::Bool},
+    {"display", "matchFrameRate", Kind::Bool},
+    {"display", "switchDelayMs", Kind::Int, 0, 10000},
+    {"display", "intro", Kind::Bool},
+    {"highlights", "nbaUrl", Kind::Url},
+    {"highlights", "mlbUrl", Kind::Url},
+    {"highlights", "days", Kind::Int, 1, 14},
+    {"highlights", "updateMinutes", Kind::Int, 0, 1440},
+    {"highlights", "minDurationSec", Kind::Int, 0, 3600},
+    {"highlights", "nbaRequireMatchup", Kind::Bool},
+    {"highlights", "mlbRequireMatchup", Kind::Bool},
+    {"web", "enabled", Kind::Bool},
+    {"web", "port", Kind::Int, 1024, 65535},   // reely isn't root: no ports below 1024
+    {"web", "user", Kind::User},
+    {"web", "password", Kind::Password},
+};
+
+// The value as it will be stored, or a null string when it doesn't fit.
+// An empty string clears a setting (back to its default), except for the
+// login, which can't be emptied from the page.
+QString normalized(const ConfigKey &k, const QJsonValue &v)
+{
+    QString text = v.isBool() ? QString::fromLatin1(v.toBool() ? "true" : "false")
+                 : v.isDouble() ? QString::number(v.toDouble(), 'g', 10)
+                 : v.isString() ? v.toString().trimmed()
+                 : QString();
+    if (!v.isBool() && !v.isDouble() && !v.isString())
+        return {};
+    if (text.isEmpty())
+        return (k.kind == Kind::User || k.kind == Kind::Password) ? QString() : QStringLiteral("");
+    switch (k.kind) {
+    case Kind::Bool:
+        text = text.toLower();
+        return text == QLatin1String("true") || text == QLatin1String("false") ? text : QString();
+    case Kind::Int: {
+        bool ok = false;
+        const int n = text.toInt(&ok);
+        return ok && n >= k.min && n <= k.max ? QString::number(n) : QString();
+    }
+    case Kind::Url: {
+        const QUrl url(text, QUrl::StrictMode);
+        return url.isValid() && (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http"))
+                && !url.host().isEmpty() && !text.contains(QLatin1Char(' '))
+            ? text : QString();
+    }
+    case Kind::Codecs: {
+        static const QRegularExpression list(QStringLiteral("^[a-z0-9-]+(\\s*,\\s*[a-z0-9-]+)*$"));
+        text = text.toLower();
+        return list.match(text).hasMatch() ? text : QString();
+    }
+    case Kind::AudioDevice: {
+        // An mpv audio-device: "auto", "alsa/plughw:CARD=sofessx8336,DEV=5"...
+        static const QRegularExpression device(QStringLiteral("^[A-Za-z0-9/_:=,.-]{1,120}$"));
+        return device.match(text).hasMatch() ? text : QString();
+    }
+    case Kind::User:
+        // Basic auth splits "user:password" at the first colon.
+        return !text.contains(QLatin1Char(':')) && text.size() <= 64 ? text : QString();
+    case Kind::Password:
+        return v.isString() && text.size() >= 6 && text.size() <= 128 ? v.toString() : QString();
+    }
+    return {};
+}
+
+QString kindName(Kind kind)
+{
+    switch (kind) {
+    case Kind::Bool: return QStringLiteral("bool");
+    case Kind::Int: return QStringLiteral("int");
+    case Kind::Url: return QStringLiteral("url");
+    case Kind::Codecs: return QStringLiteral("codecs");
+    case Kind::User: return QStringLiteral("user");
+    case Kind::Password: return QStringLiteral("password");
+    case Kind::AudioDevice: return QStringLiteral("audioDevice");
+    }
+    return QStringLiteral("text");
+}
+
+QString fullKey(const ConfigKey &k)
+{
+    return QStringLiteral("%1/%2").arg(QString::fromLatin1(k.section), QString::fromLatin1(k.key));
+}
+
+const ConfigKey *findKey(const QString &section, const QString &key)
+{
+    for (const ConfigKey &k : kConfigKeys)
+        if (section == QLatin1String(k.section) && key == QLatin1String(k.key))
+            return &k;
+    return nullptr;
+}
+
+} // namespace
+
+WebServer::WebServer(QObject *parent)
+    : QObject(parent)
+{
+    QSettings s;
+    if (!s.value(QStringLiteral("web/enabled"), true).toBool()) {
+        qInfo("reely: web management is off (web/enabled=false in reely.conf)");
+        return;
+    }
+    s_current = this;
+    readLogin();
+    const quint16 port = quint16(s.value(QStringLiteral("web/port"), 8080).toUInt());
+
+    m_server = new QHttpServer(this);
+
+    // The page itself is open; only the API is behind the login.
+    m_server->route(QStringLiteral("/"), [this] { return indexPage(); });
+
+    m_server->route(QStringLiteral("/api/status"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return status(); });
+                    });
+    m_server->route(QStringLiteral("/api/config"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return getConfig(); });
+                    });
+    m_server->route(QStringLiteral("/api/games"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return gamesList(); });
+                    });
+    m_server->route(QStringLiteral("/api/games/setup"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return setUpGames(request); });
+                    });
+    // Installing from the live stick.
+    m_server->route(QStringLiteral("/api/install"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return installStatus(); });
+                    });
+    m_server->route(QStringLiteral("/api/install/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return installAction(action, request); });
+                    });
+    // Box art: the picture itself, a search, and the phone's choice.
+    m_server->route(QStringLiteral("/api/games-art/<arg>/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &systemId, const QString &fileName, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return boxArt(systemId, fileName); });
+                    });
+    m_server->route(QStringLiteral("/api/games-art/<arg>/<arg>"), QHttpServerRequest::Method::Post | QHttpServerRequest::Method::Put,
+                    [this](const QString &systemId, const QString &fileName, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return setBoxArt(systemId, fileName, request); });
+                    });
+    m_server->route(QStringLiteral("/api/games-art-search/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &systemId, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return searchBoxArt(systemId, request); });
+                    });
+    m_server->route(QStringLiteral("/api/games-zip/<arg>"), QHttpServerRequest::Method::Put,
+                    [this](const QString &fileName, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return importArchive(fileName, request); });
+                    });
+    m_server->route(QStringLiteral("/api/games/<arg>/<arg>"), QHttpServerRequest::Method::Put,
+                    [this](const QString &systemId, const QString &fileName,
+                           const QHttpServerRequest &request) {
+                        return authed(request, [&] { return importRom(systemId, fileName, request); });
+                    });
+    m_server->route(QStringLiteral("/api/games/<arg>/<arg>"), QHttpServerRequest::Method::Delete,
+                    [this](const QString &systemId, const QString &fileName,
+                           const QHttpServerRequest &request) {
+                        return authed(request, [&] { return deleteRom(systemId, fileName); });
+                    });
+    m_server->route(QStringLiteral("/api/actions/restart"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return restartReely(); });
+                    });
+    m_server->route(QStringLiteral("/api/config"), QHttpServerRequest::Method::Put,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return putConfig(request); });
+                    });
+
+    // The phone remote.
+    m_server->route(QStringLiteral("/api/remote/key"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return remoteKey(request); });
+                    });
+    m_server->route(QStringLiteral("/api/remote/text"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return remoteText(request); });
+                    });
+    m_server->route(QStringLiteral("/api/remote/state"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return remoteState(); });
+                    });
+    m_server->route(QStringLiteral("/api/remote/open"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&request] {
+                            // {"id": "<a search result's id>"}: the TV opens its details.
+                            const QString id = QJsonDocument::fromJson(request.body()).object()
+                                                   .value(QStringLiteral("id")).toString();
+                            static const QRegularExpression ok(QStringLiteral("^[A-Za-z0-9-]{1,64}$"));
+                            if (!s_jellyfin || !ok.match(id).hasMatch())
+                                return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "expected {\"id\": ...}"}},
+                                                           QHttpServerResponse::StatusCode::BadRequest);
+                            QMetaObject::invokeMethod(s_jellyfin, "requestOpen", Q_ARG(QString, id));
+                            return QHttpServerResponse(QJsonObject{{"ok", true}});
+                        });
+                    });
+    m_server->route(QStringLiteral("/api/remote/volume"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return remoteVolume(request); });
+                    });
+    m_server->route(QStringLiteral("/api/remote/player"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return remotePlayer(request); });
+                    });
+    m_server->route(QStringLiteral("/api/remote/artwork"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this] { return remoteArtwork(); });
+                    });
+    // Who this is, without signing in: the phone app's list of boxes.
+    m_server->route(QStringLiteral("/api/info"), QHttpServerRequest::Method::Get, [this] { return info(); });
+    m_server->route(QStringLiteral("/api/remote/pair"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) { return pairPhone(request); });
+    m_server->route(QStringLiteral("/api/remote/pair"), QHttpServerRequest::Method::Delete,
+                    [this](const QHttpServerRequest &request) { return forgetPhone(request); });
+
+    // Jellyfin servers.
+    m_server->route(QStringLiteral("/api/servers"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return listServers(request); });
+                    });
+    m_server->route(QStringLiteral("/api/servers"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [this, &request] { return addServer(request); });
+                    });
+    m_server->route(QStringLiteral("/api/servers/<arg>/use"), QHttpServerRequest::Method::Post,
+                    [this](const QString &id, const QHttpServerRequest &request) {
+                        return authed(request, [this, &id] { return useServer(id); });
+                    });
+    m_server->route(QStringLiteral("/api/servers/<arg>"), QHttpServerRequest::Method::Delete,
+                    [this](const QString &id, const QHttpServerRequest &request) {
+                        return authed(request, [this, &id] { return deleteServer(id); });
+                    });
+    if (s_jellyfin)
+        connect(s_jellyfin, SIGNAL(addServerFinished(bool,QString)), this, SLOT(onAddServerFinished(bool,QString)));
+
+    // Phones as game controllers: a WebSocket. Browsers can't add headers
+    // to one, so the sign-in rides in the address (?auth=Bearer%20...).
+    m_pads = new PadHub(this);
+    m_server->addWebSocketUpgradeVerifier(this, [this](const QHttpServerRequest &request) {
+        if (request.url().path() != QLatin1String("/api/pad"))
+            return QHttpServerWebSocketUpgradeResponse::passToNext();
+        const QString auth = QUrlQuery(request.url()).queryItemValue(QStringLiteral("auth"), QUrl::FullyDecoded);
+        return authValueOk(auth.toUtf8()) ? QHttpServerWebSocketUpgradeResponse::accept()
+                                          : QHttpServerWebSocketUpgradeResponse::deny();
+    });
+    connect(m_server, &QAbstractHttpServer::newWebSocketConnection, this, [this] {
+        while (m_server->hasPendingWebSocketConnections())
+            m_pads->add(m_server->nextPendingWebSocketConnection());
+    });
+
+    m_tcp = new QTcpServer(this);
+    if (!m_tcp->listen(QHostAddress::Any, port)) {
+        qWarning("reely: web management couldn't listen on port %u", unsigned(port));
+        return;
+    }
+    m_server->bind(m_tcp);
+    qInfo("reely: web management on port %u (user '%s'; password from reely.conf or its default)",
+          unsigned(m_tcp->serverPort()), qPrintable(m_user));
+}
+
+WebServer::~WebServer()
+{
+    if (s_current == this)
+        s_current = nullptr;
+}
+
+void WebServer::readLogin()
+{
+    QSettings s;
+    m_user = s.value(QStringLiteral("web/user"), QStringLiteral("reely")).toString();
+    m_password = s.value(QStringLiteral("web/password"), QStringLiteral("reely")).toString();
+    m_phones.clear();
+    s.beginGroup(QStringLiteral("phones"));
+    for (const QString &hash : s.childGroups())
+        m_phones.insert(hash.toLatin1());
+    s.endGroup();
+}
+
+void WebServer::reloadLogin()
+{
+    if (s_current)
+        s_current->readLogin();
+}
+
+bool WebServer::isListening() const { return m_tcp && m_tcp->isListening(); }
+quint16 WebServer::port() const { return m_tcp ? m_tcp->serverPort() : 0; }
+
+GameLibrary *WebServer::s_games = nullptr;
+Installer *WebServer::s_installer = nullptr;
+WebServer *WebServer::s_current = nullptr;
+QString WebServer::s_pairCode;
+qint64 WebServer::s_pairUntil = 0;
+int WebServer::s_pairMisses = 0;
+RemoteControl *WebServer::s_remote = nullptr;
+QObject *WebServer::s_jellyfin = nullptr;
+
+bool WebServer::basicAuthOk(const QHttpServerRequest &request) const
+{
+    const QByteArray expected = "Basic "
+        + QStringLiteral("%1:%2").arg(m_user, m_password).toUtf8().toBase64();
+    // Compared as hashes: equally long, and a compare that stops at the
+    // first difference tells nothing about the password.
+    const auto digest = [](const QByteArray &b) {
+        return QCryptographicHash::hash(b, QCryptographicHash::Sha256);
+    };
+    return digest(request.value("Authorization")) == digest(expected);
+}
+
+QByteArray WebServer::bearerHash(const QHttpServerRequest &request)
+{
+    const QByteArray auth = request.value("Authorization");
+    if (!auth.startsWith("Bearer "))
+        return {};
+    const QByteArray token = auth.mid(7).trimmed();
+    if (token.size() < 32 || token.size() > 128)
+        return {};
+    return QCryptographicHash::hash(token, QCryptographicHash::Sha256).toHex();
+}
+
+bool WebServer::authValueOk(const QByteArray &value) const
+{
+    const QByteArray expected = "Basic "
+        + QStringLiteral("%1:%2").arg(m_user, m_password).toUtf8().toBase64();
+    const auto digest = [](const QByteArray &b) {
+        return QCryptographicHash::hash(b, QCryptographicHash::Sha256);
+    };
+    if (digest(value) == digest(expected))
+        return true;
+    if (!value.startsWith("Bearer "))
+        return false;
+    const QByteArray token = value.mid(7).trimmed();
+    return token.size() >= 32 && token.size() <= 128
+        && m_phones.contains(QCryptographicHash::hash(token, QCryptographicHash::Sha256).toHex());
+}
+
+QHttpServerResponse WebServer::authed(const QHttpServerRequest &request,
+                                      const std::function<QHttpServerResponse()> &handler) const
+{
+    // A set lookup of the token's hash: the token itself is never compared.
+    if (basicAuthOk(request) || m_phones.contains(bearerHash(request)))
+        return handler();
+    // No WWW-Authenticate header on purpose: Qt 6.8's QHttpServerResponse has
+    // no header API at all (6.9 had one briefly, 6.10 replaced it), so the
+    // page sends credentials itself; this 401 alone drives its sign-in form.
+    return QHttpServerResponse(QStringLiteral("Sign in required"),
+                               QHttpServerResponse::StatusCode::Unauthorized);
+}
+
+QHttpServerResponse WebServer::indexPage() const
+{
+    // fromFile: infers the content type, streams from the qrc resource.
+    if (!QFile::exists(QStringLiteral(":/web/index.html")))
+        return QHttpServerResponse(QStringLiteral("page missing"),
+                                   QHttpServerResponse::StatusCode::NotFound);
+    return QHttpServerResponse::fromFile(QStringLiteral(":/web/index.html"));
+}
+
+QHttpServerResponse WebServer::status() const
+{
+    return QHttpServerResponse(QJsonObject{
+        {"version", QStringLiteral(REEL_VERSION)},
+        {"qt", QStringLiteral(QT_VERSION_STR)},
+        {"listening", isListening()},
+        {"port", port()},
+    });
+}
+
+QHttpServerResponse WebServer::getConfig() const
+{
+    QSettings s;
+    QJsonObject grouped;
+    QJsonObject kinds;   // how the page shows each value
+    for (const ConfigKey &k : kConfigKeys) {
+        QJsonObject kindSection = kinds[QString::fromLatin1(k.section)].toObject();
+        QJsonObject kind{{"kind", kindName(k.kind)}};
+        if (k.kind == Kind::Int) {
+            kind[QStringLiteral("min")] = k.min;
+            kind[QStringLiteral("max")] = k.max;
+        }
+        kindSection[QString::fromLatin1(k.key)] = kind;
+        kinds[QString::fromLatin1(k.section)] = kindSection;
+        QJsonObject section = grouped[QString::fromLatin1(k.section)].toObject();
+        // The password is never sent back: the page leaves it blank, and a
+        // blank password in a change means "keep it".
+        // A value with commas written by hand without quotes reads as a list.
+        const QVariant v = s.value(fullKey(k));
+        const QString text = v.typeId() == QMetaType::QStringList
+            ? v.toStringList().join(QLatin1Char(',')) : v.toString();
+        section[QString::fromLatin1(k.key)] = k.kind == Kind::Password ? QString() : text;
+        grouped[QString::fromLatin1(k.section)] = section;
+    }
+    return QHttpServerResponse(QJsonObject{{"values", grouped}, {"kinds", kinds}});
+}
+
+QHttpServerResponse WebServer::gamesList() const
+{
+    if (!s_games)
+        return QHttpServerResponse(QJsonObject{{"retroarch", false}, {"systems", QJsonArray{}}},
+                                   QHttpServerResponse::StatusCode::ServiceUnavailable);
+    return QHttpServerResponse(QJsonObject{{"retroarch", s_games->available()},
+                                           {"systems", QJsonArray::fromVariantList(
+                                                           s_games->installedSystems())},
+                                           {"consoles", QJsonArray::fromVariantList(s_games->consoles())},
+                                           {"setup", QJsonObject::fromVariantMap(s_games->setupStatus())}});
+}
+
+QHttpServerResponse WebServer::installStatus() const
+{
+    if (!s_installer)
+        return QHttpServerResponse(QJsonObject{{"live", false}});
+    QJsonObject out = QJsonObject::fromVariantMap(s_installer->status());
+    return QHttpServerResponse(out);
+}
+
+// POST /api/install/disks            list the disks again
+// POST /api/install/admin            {"name", "password", "key"} ({} clears it)
+// POST /api/install/start            {"disk": "/dev/...", "confirm": "erase"}
+// POST /api/install/restart          after installing
+QHttpServerResponse WebServer::installAction(const QString &action, const QHttpServerRequest &request) const
+{
+    auto error = [](const QString &why, QHttpServerResponse::StatusCode code) {
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", why}}, code);
+    };
+    if (!s_installer || !s_installer->live())
+        return error(QStringLiteral("reely isn't running from its USB stick"), QHttpServerResponse::StatusCode::NotFound);
+    const QJsonObject body = QJsonDocument::fromJson(request.body()).object();
+    if (action == QLatin1String("disks")) {
+        s_installer->refreshDisks();
+    } else if (action == QLatin1String("admin")) {
+        const QString name = body.value(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty()) {
+            s_installer->clearAdmin();
+        } else {
+            const QString why = s_installer->setAdmin(name, body.value(QStringLiteral("password")).toString(),
+                                                      body.value(QStringLiteral("key")).toString());
+            if (!why.isEmpty())
+                return error(why, QHttpServerResponse::StatusCode::BadRequest);
+        }
+    } else if (action == QLatin1String("start")) {
+        if (body.value(QStringLiteral("confirm")).toString() != QLatin1String("erase"))
+            return error(QStringLiteral("say {\"confirm\": \"erase\"}: the disk is erased"),
+                         QHttpServerResponse::StatusCode::BadRequest);
+        if (s_installer->state() == QLatin1String("working"))
+            return error(QStringLiteral("installing already"), QHttpServerResponse::StatusCode::Conflict);
+        if (!s_installer->install(body.value(QStringLiteral("disk")).toString()))
+            return error(QStringLiteral("that disk isn't one of the box's disks (list them again)"),
+                         QHttpServerResponse::StatusCode::BadRequest);
+    } else if (action == QLatin1String("restart")) {
+        if (!s_installer->restart())
+            return error(QStringLiteral("can't restart now"), QHttpServerResponse::StatusCode::Conflict);
+    } else {
+        return error(QStringLiteral("unknown action"), QHttpServerResponse::StatusCode::NotFound);
+    }
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+// {"consoles": ["nes", ...]}: install those (and only those); [] removes Games.
+QHttpServerResponse WebServer::setUpGames(const QHttpServerRequest &request) const
+{
+    if (!s_games)
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "games unavailable"}},
+                                   QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonValue list = QJsonDocument::fromJson(request.body()).object().value(QStringLiteral("consoles"));
+    if (!list.isArray())
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "consoles: a list of console ids"}},
+                                   QHttpServerResponse::StatusCode::BadRequest);
+    QStringList ids;
+    for (const QJsonValue &v : list.toArray())
+        ids << v.toString();
+    if (!s_games->canSetUp())
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "this box has no Games installer (sudo reely-setup adds it)"}},
+                                   QHttpServerResponse::StatusCode::ServiceUnavailable);
+    if (s_games->setupState() == QLatin1String("working"))
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "Games is being set up already"}},
+                                   QHttpServerResponse::StatusCode::Conflict);
+    if (!s_games->setUp(ids))
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "not accepted: " + ids.join(QLatin1String(", "))}},
+                                   QHttpServerResponse::StatusCode::BadRequest);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+QHttpServerResponse WebServer::importRom(const QString &systemId, const QString &fileName,
+                                         const QHttpServerRequest &request) const
+{
+    if (!s_games)
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "games unavailable"}},
+                                   QHttpServerResponse::StatusCode::ServiceUnavailable);
+    if (!s_games->importRom(systemId, fileName, request.body()))
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", s_games->lastError()}},
+                                   QHttpServerResponse::StatusCode::BadRequest);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+QHttpServerResponse WebServer::importArchive(const QString &fileName, const QHttpServerRequest &request) const
+{
+    if (!s_games)
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "games unavailable"}},
+                                   QHttpServerResponse::StatusCode::ServiceUnavailable);
+    QJsonObject result = QJsonObject::fromVariantMap(s_games->importArchive(fileName, request.body()));
+    if (result.contains(QStringLiteral("error"))) {
+        result.insert(QStringLiteral("ok"), false);
+        return QHttpServerResponse(result, QHttpServerResponse::StatusCode::BadRequest);
+    }
+    result.insert(QStringLiteral("ok"), true);
+    return QHttpServerResponse(result);
+}
+
+QHttpServerResponse WebServer::boxArt(const QString &systemId, const QString &fileName) const
+{
+    if (!s_games || !s_games->hasRom(systemId, fileName))
+        return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+    QFile f(BoxArt::pathFor(systemId, fileName));
+    if (!f.open(QIODevice::ReadOnly))
+        return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+    return QHttpServerResponse(QByteArrayLiteral("image/png"), f.readAll());
+}
+
+// POST {"name": "<a picture's name from the search>"} or {"keep": true}
+// (the name tile); PUT with an image (a photo from the phone).
+QHttpServerResponse WebServer::setBoxArt(const QString &systemId, const QString &fileName,
+                                         const QHttpServerRequest &request) const
+{
+    if (!s_games || !s_games->hasRom(systemId, fileName))
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "no such game"}},
+                                   QHttpServerResponse::StatusCode::NotFound);
+    BoxArt *art = s_games->boxArt();
+    if (request.method() == QHttpServerRequest::Method::Put) {
+        if (!art->useImage(systemId, fileName, request.body()))
+            return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "not a picture reely can read (PNG or JPEG)"}},
+                                       QHttpServerResponse::StatusCode::BadRequest);
+        return QHttpServerResponse(QJsonObject{{"ok", true}});
+    }
+    const QJsonObject body = QJsonDocument::fromJson(request.body()).object();
+    if (body.value(QStringLiteral("keep")).toBool()) {
+        art->keepNameTile(systemId, fileName);
+        return QHttpServerResponse(QJsonObject{{"ok", true}});
+    }
+    if (!art->useName(systemId, fileName, body.value(QStringLiteral("name")).toString()))
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "expected {\"name\": ...} or {\"keep\": true}"}},
+                                   QHttpServerResponse::StatusCode::BadRequest);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+QHttpServerResponse WebServer::searchBoxArt(const QString &systemId, const QHttpServerRequest &request) const
+{
+    if (!s_games)
+        return QHttpServerResponse(QJsonObject{{"results", QJsonArray()}}, QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QString q = QUrlQuery(request.url()).queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded).left(100);
+    bool loading = false;
+    QJsonArray results;
+    for (const QString &name : s_games->boxArt()->search(systemId, q, 6, &loading))
+        results.append(QJsonObject{{"name", name}, {"url", BoxArt::urlFor(systemId, name)}});
+    return QHttpServerResponse(QJsonObject{{"results", results}, {"loading", loading}});
+}
+
+QHttpServerResponse WebServer::deleteRom(const QString &systemId, const QString &fileName) const
+{
+    if (!s_games)
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "games unavailable"}},
+                                   QHttpServerResponse::StatusCode::ServiceUnavailable);
+    if (!s_games->deleteRom(systemId, fileName))
+        return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", "no such ROM"}},
+                                   QHttpServerResponse::StatusCode::NotFound);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+QHttpServerResponse WebServer::restartReely()
+{
+    // Answer first, restart a beat later: the response has to flush before
+    // this very process goes down. reely runs as a plain user, which may not
+    // restart services; it simply quits (see main.cpp), and systemd starts it
+    // again (Restart=always in reely.service). Quitting normally also puts
+    // the TV's display mode back. On a desktop the window just closes.
+    QTimer::singleShot(800, this, [this] {
+        qInfo("reely: quitting to restart with the new settings");
+        emit restartRequested();
+    });
+    return QHttpServerResponse(QJsonObject{{"ok", true}, {"restarting", true}});
+}
+
+QHttpServerResponse WebServer::putConfig(const QHttpServerRequest &request) const
+{
+    QJsonParseError parseError{};
+    const QJsonDocument doc = QJsonDocument::fromJson(request.body(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+        return QHttpServerResponse(QStringLiteral("expected a JSON object {section: {key: value}}"),
+                                   QHttpServerResponse::StatusCode::BadRequest);
+
+    // Everything is checked first; only a change that is right as a whole is
+    // written (a half-applied change could lock the page out).
+    const QJsonObject incoming = doc.object();
+    QJsonArray rejected;
+    QJsonArray invalid;
+    QList<QPair<QString, QString>> writes;
+    for (const QString &section : incoming.keys()) {
+        if (!incoming.value(section).isObject()) {
+            rejected << section;
+            continue;
+        }
+        const QJsonObject keys = incoming.value(section).toObject();
+        for (const QString &key : keys.keys()) {
+            const ConfigKey *k = findKey(section, key);
+            const QString name = QStringLiteral("%1/%2").arg(section, key);
+            if (!k) {
+                rejected << name;
+                continue;
+            }
+            if (k->kind == Kind::Password && keys.value(key).isString()
+                && keys.value(key).toString().isEmpty())
+                continue; // blank: keep the current password (anything else not text is invalid)
+            const QString value = normalized(*k, keys.value(key));
+            if (value.isNull())
+                invalid << name;
+            else
+                writes << qMakePair(name, value);
+        }
+    }
+    if (!rejected.isEmpty() || !invalid.isEmpty())
+        return QHttpServerResponse(
+            QJsonObject{{"ok", false}, {"unknownKeys", rejected}, {"invalidValues", invalid}},
+            QHttpServerResponse::StatusCode::BadRequest);
+
+    QSettings s;
+    QJsonArray changed;
+    for (const auto &[name, value] : std::as_const(writes)) {
+        if (value.isEmpty())
+            s.remove(name); // back to the default
+        else
+            s.setValue(name, value);
+        changed << name;
+        // A new password signs every remembered phone out (after the
+        // restart, when the new password is in use too).
+        if (name == QLatin1String("web/password"))
+            s.remove(QStringLiteral("phones"));
+    }
+    s.sync();
+    // Everything is read at startup: any change needs a restart to take effect.
+    return QHttpServerResponse(QJsonObject{{"ok", true}, {"restartRequired", changed}});
+}
+
+// ---------------------------------------------------------------------------
+// The phone remote
+
+namespace {
+
+QJsonObject bodyObject(const QHttpServerRequest &request)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(request.body());
+    return doc.isObject() ? doc.object() : QJsonObject();
+}
+
+QHttpServerResponse jsonError(const char *message, QHttpServerResponse::StatusCode code)
+{
+    return QHttpServerResponse(QJsonObject{{"ok", false}, {"error", QString::fromLatin1(message)}}, code);
+}
+
+} // namespace
+
+QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) const
+{
+    if (!s_remote)
+        return jsonError("the remote isn't available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonObject body = bodyObject(request);
+    const int count = body.value(QStringLiteral("count")).toInt(1);
+    if (!s_remote->press(body.value(QStringLiteral("key")).toString(), count))
+        return jsonError("unknown key", QHttpServerResponse::StatusCode::BadRequest);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+QHttpServerResponse WebServer::remoteText(const QHttpServerRequest &request) const
+{
+    if (!s_remote)
+        return jsonError("the remote isn't available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QString text = bodyObject(request).value(QStringLiteral("text")).toString();
+    if (text.isEmpty() || text.size() > 200)
+        return jsonError("expected {\"text\": \"...\"} of 1 to 200 characters",
+                         QHttpServerResponse::StatusCode::BadRequest);
+    s_remote->type(text);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+QHttpServerResponse WebServer::remoteState() const
+{
+    const AudioLevel *level = AudioLevel::instance();
+    QJsonObject state{{"volume", level->volume()}, {"muted", level->muted()}};
+    const QObject *player = NowPlaying::player();
+    if (player && player->property("active").toBool()) {
+        auto tracks = [](const QVariantList &list) {
+            QJsonArray out;
+            for (const QVariant &v : list) {
+                const QVariantMap t = v.toMap();
+                out.append(QJsonObject{{"id", t.value("id").toInt()}, {"label", t.value("label").toString()},
+                                       {"detail", t.value("detail").toString()},
+                                       {"selected", t.value("selected").toBool()}});
+            }
+            return out;
+        };
+        const QString art = player->property("artwork").toString();
+        fetchArtwork(art);
+        state[QStringLiteral("playing")] = QJsonObject{
+            {"title", player->property("title").toString()},
+            {"position", player->property("position").toDouble()},
+            {"duration", player->property("duration").toDouble()},
+            {"paused", player->property("paused").toBool()},
+            // A key for the picture (/api/remote/artwork): changes with it.
+            {"artwork", art.isEmpty() ? QString()
+                                      : QString::fromLatin1(QCryptographicHash::hash(art.toUtf8(), QCryptographicHash::Sha1).toHex().left(12))},
+            {"audio", tracks(player->property("audioTracks").toList())},
+            {"subtitles", tracks(player->property("subtitleTracks").toList())},
+        };
+    } else {
+        state[QStringLiteral("playing")] = QJsonValue::Null;
+    }
+    // The TV's search page is open: the phone offers its keyboard, and what
+    // the TV found so far (tap one to open it there).
+    if (s_jellyfin && s_jellyfin->property("searchActive").toBool()) {
+        QVariantList results;
+        QMetaObject::invokeMethod(s_jellyfin, "searchSummary", Q_RETURN_ARG(QVariantList, results));
+        state[QStringLiteral("search")] = QJsonObject{
+            {"text", s_jellyfin->property("searchText").toString()},
+            {"searching", s_jellyfin->property("searching").toBool()},
+            {"results", QJsonArray::fromVariantList(results)}};
+    } else {
+        state[QStringLiteral("search")] = QJsonValue::Null;
+    }
+    // A game on the TV: what, and who plays (the phone's "Play along").
+    const QJsonObject game = m_pads ? m_pads->gameState() : QJsonObject();
+    state[QStringLiteral("game")] = game.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(game);
+    return QHttpServerResponse(state);
+}
+
+QHttpServerResponse WebServer::remoteVolume(const QHttpServerRequest &request) const
+{
+    const QJsonObject body = bodyObject(request);
+    AudioLevel *level = AudioLevel::instance();
+    const QJsonValue volume = body.value(QStringLiteral("volume"));
+    const QJsonValue delta = body.value(QStringLiteral("delta"));
+    const QJsonValue muted = body.value(QStringLiteral("muted"));
+    if (!volume.isDouble() && !delta.isDouble() && !muted.isBool())
+        return jsonError("expected {\"volume\": 0-100} or {\"delta\": n} or {\"muted\": true/false}",
+                         QHttpServerResponse::StatusCode::BadRequest);
+    if (volume.isDouble())
+        level->setVolume(qRound(volume.toDouble()));
+    else if (delta.isDouble())
+        level->step(qBound(-100, qRound(delta.toDouble()), 100));
+    if (muted.isBool())
+        level->setMuted(muted.toBool());
+    return remoteState();
+}
+
+// {"action": "pause" | "play" | "toggle" | "stop"}
+// {"action": "seek", "delta": seconds} or {"action": "seek", "position": seconds}
+// {"action": "audio" | "subtitles", "id": n}   (subtitles 0 = off)
+QHttpServerResponse WebServer::remotePlayer(const QHttpServerRequest &request) const
+{
+    QObject *player = NowPlaying::player();
+    if (!player || !player->property("active").toBool())
+        return jsonError("nothing is playing", QHttpServerResponse::StatusCode::Conflict);
+    const QJsonObject body = bodyObject(request);
+    const QString action = body.value(QStringLiteral("action")).toString();
+    if (action == QLatin1String("pause") || action == QLatin1String("play")) {
+        QMetaObject::invokeMethod(player, "setPaused", Q_ARG(bool, action == QLatin1String("pause")));
+    } else if (action == QLatin1String("toggle")) {
+        QMetaObject::invokeMethod(player, "togglePause");
+    } else if (action == QLatin1String("stop")) {
+        // As the remote's Stop: the player closes and reports where it was.
+        if (!s_remote || !s_remote->press(QStringLiteral("stop")))
+            return jsonError("can't stop now", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    } else if (action == QLatin1String("seek")) {
+        const QJsonValue delta = body.value(QStringLiteral("delta"));
+        const QJsonValue position = body.value(QStringLiteral("position"));
+        if (delta.isDouble())
+            QMetaObject::invokeMethod(player, "seek", Q_ARG(double, qBound(-86400.0, delta.toDouble(), 86400.0)));
+        else if (position.isDouble())
+            QMetaObject::invokeMethod(player, "seekTo",
+                                      Q_ARG(double, qBound(0.0, position.toDouble(), player->property("duration").toDouble())));
+        else
+            return jsonError("expected {\"action\": \"seek\", \"delta\" or \"position\": seconds}",
+                             QHttpServerResponse::StatusCode::BadRequest);
+    } else if (action == QLatin1String("audio") || action == QLatin1String("subtitles")) {
+        const int id = body.value(QStringLiteral("id")).toInt(-1);
+        const QVariantList list = player->property(action == QLatin1String("audio") ? "audioTracks" : "subtitleTracks").toList();
+        const bool known = std::any_of(list.cbegin(), list.cend(),
+                                       [id](const QVariant &v) { return v.toMap().value("id").toInt() == id; });
+        if (!known && !(action == QLatin1String("subtitles") && id == 0))
+            return jsonError("no such track", QHttpServerResponse::StatusCode::BadRequest);
+        QMetaObject::invokeMethod(player, action == QLatin1String("audio") ? "pickAudioTrack" : "pickSubtitleTrack",
+                                  Q_ARG(int, id));
+    } else {
+        return jsonError("unknown action", QHttpServerResponse::StatusCode::BadRequest);
+    }
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+void WebServer::fetchArtwork(const QString &url) const
+{
+    if (url == m_artUrl)
+        return;
+    m_artUrl = url;
+    m_art.clear();
+    m_artType.clear();
+    if (url.isEmpty() || !(url.startsWith(QLatin1String("http://")) || url.startsWith(QLatin1String("https://"))))
+        return;
+    if (!m_net)
+        m_net = new QNetworkAccessManager(const_cast<WebServer *>(this));
+    QNetworkRequest req{QUrl(url)};
+    req.setTransferTimeout(15000);
+    QNetworkReply *reply = m_net->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
+        reply->deleteLater();
+        // Pictures only, and not huge; a later picture wins.
+        const QByteArray type = reply->header(QNetworkRequest::ContentTypeHeader).toByteArray();
+        if (url != m_artUrl || reply->error() != QNetworkReply::NoError || !type.startsWith("image/"))
+            return;
+        const QByteArray body = reply->read(4 * 1024 * 1024 + 1);
+        if (body.size() > 4 * 1024 * 1024)
+            return;
+        m_art = body;
+        m_artType = type;
+    });
+}
+
+QHttpServerResponse WebServer::remoteArtwork()
+{
+    if (m_art.isEmpty())
+        return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+    QHttpServerResponse response(m_artType, m_art);
+    QHttpHeaders headers = response.headers();
+    headers.replaceOrAppend(QHttpHeaders::WellKnownHeader::CacheControl, "private, max-age=86400");
+    response.setHeaders(std::move(headers));
+    return response;
+}
+
+QHttpServerResponse WebServer::info() const
+{
+    // Nothing secret: what a box on the network says about itself.
+    return QHttpServerResponse(QJsonObject{
+        {"app", "reely"}, {"version", QCoreApplication::applicationVersion()}, {"api", 1},
+        {"name", QSysInfo::machineHostName()}});
+}
+
+QString WebServer::newPairingCode()
+{
+    // 8 characters a camera or a person reads without mix-ups.
+    static const char chars[] = "abcdefghjkmnpqrstuvwxyz23456789";
+    QString code;
+    for (int i = 0; i < 8; ++i)
+        code += QLatin1Char(chars[QRandomGenerator::system()->bounded(int(sizeof chars) - 1)]);
+    s_pairCode = code;
+    s_pairUntil = QDateTime::currentSecsSinceEpoch() + 10 * 60;
+    s_pairMisses = 0;
+    return code;
+}
+
+void WebServer::dropPairingCode()
+{
+    s_pairCode.clear();
+    s_pairUntil = 0;
+}
+
+QHttpServerResponse WebServer::pairPhone(const QHttpServerRequest &request)
+{
+    // A new phone: with the password, or with the pairing code the TV shows
+    // ("Connect a phone"). A phone's token can't make another.
+    const QString code = bodyObject(request).value(QStringLiteral("code")).toString();
+    bool allowed = basicAuthOk(request);
+    if (!allowed && !code.isEmpty()) {
+        const bool valid = !s_pairCode.isEmpty() && QDateTime::currentSecsSinceEpoch() < s_pairUntil
+                           && s_pairMisses < 10;
+        if (valid && code == s_pairCode) {
+            allowed = true;
+        } else if (valid && ++s_pairMisses >= 10) {
+            qWarning("reely: 10 wrong pairing codes: the code on the TV is void now");
+            dropPairingCode();
+        }
+    }
+    if (!allowed)
+        return QHttpServerResponse(QStringLiteral("Sign in required"),
+                                   QHttpServerResponse::StatusCode::Unauthorized);
+    if (m_phones.size() >= kMaxPhones)
+        return jsonError("too many phones remembered; forget one first (or remove [phones] from reely.conf)",
+                         QHttpServerResponse::StatusCode::Conflict);
+
+    QByteArray raw(32, Qt::Uninitialized);
+    QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(raw.data()), raw.size() / 4);
+    const QByteArray token = raw.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+    const QByteArray hash = QCryptographicHash::hash(token, QCryptographicHash::Sha256).toHex();
+
+    // A name to recognise it by in reely.conf; nothing that QSettings would
+    // turn into a list or a group.
+    QString name = bodyObject(request).value(QStringLiteral("name")).toString().left(60);
+    name.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9 ._()-]")));
+    QSettings s;
+    s.setValue(QStringLiteral("phones/%1/name").arg(QString::fromLatin1(hash)),
+               name.isEmpty() ? QStringLiteral("phone") : name);
+    s.setValue(QStringLiteral("phones/%1/added").arg(QString::fromLatin1(hash)),
+               QDateTime::currentDateTime().toString(Qt::ISODate));
+    s.sync();
+    m_phones.insert(hash);
+    qInfo("reely: remembered a phone (%s)", qPrintable(name));
+    return QHttpServerResponse(QJsonObject{{"ok", true}, {"token", QString::fromLatin1(token)}});
+}
+
+QHttpServerResponse WebServer::forgetPhone(const QHttpServerRequest &request)
+{
+    const QByteArray hash = bearerHash(request);
+    if (hash.isEmpty() || !m_phones.contains(hash))
+        return QHttpServerResponse(QStringLiteral("Sign in required"),
+                                   QHttpServerResponse::StatusCode::Unauthorized);
+    m_phones.remove(hash);
+    QSettings s;
+    s.remove(QStringLiteral("phones/%1").arg(QString::fromLatin1(hash)));
+    s.sync();
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+// ---------------------------------------------------------------------------
+// Jellyfin servers
+
+void WebServer::onAddServerFinished(bool ok, const QString &message)
+{
+    m_addState = ok ? QStringLiteral("ok") : QStringLiteral("failed");
+    m_addMessage = message;
+}
+
+bool WebServer::knownServer(const QString &id) const
+{
+    if (!s_jellyfin)
+        return false;
+    const QVariantList list = s_jellyfin->property("servers").toList();
+    return std::any_of(list.cbegin(), list.cend(),
+                       [&id](const QVariant &v) { return v.toMap().value("id").toString() == id; });
+}
+
+QHttpServerResponse WebServer::listServers(const QHttpServerRequest &request) const
+{
+    if (!s_jellyfin)
+        return jsonError("the TV app isn't available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    if (request.query().queryItemValue(QStringLiteral("check")) == QLatin1String("1"))
+        QMetaObject::invokeMethod(s_jellyfin, "checkServers");
+    QJsonArray servers;
+    for (const QVariant &v : s_jellyfin->property("servers").toList())
+        servers.append(QJsonObject::fromVariantMap(v.toMap()));   // no tokens in there
+    return QHttpServerResponse(QJsonObject{
+        {"servers", servers},
+        {"adding", QJsonObject{{"state", m_addState}, {"message", m_addMessage}}},
+    });
+}
+
+QHttpServerResponse WebServer::addServer(const QHttpServerRequest &request)
+{
+    if (!s_jellyfin)
+        return jsonError("the TV app isn't available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonObject body = bodyObject(request);
+    const QString url = body.value(QStringLiteral("url")).toString().trimmed();
+    const QString user = body.value(QStringLiteral("user")).toString().trimmed();
+    const QString password = body.value(QStringLiteral("password")).toString();
+    static const QRegularExpression address(QStringLiteral("^(https?://)?[A-Za-z0-9.:\\[\\]_-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$"));
+    if (url.isEmpty() || url.size() > 200 || !address.match(url).hasMatch())
+        return jsonError("that isn't a server address (like 192.168.1.10:8096)", QHttpServerResponse::StatusCode::BadRequest);
+    if (user.isEmpty() || user.size() > 128 || password.size() > 256)
+        return jsonError("fill in the user (and the password, if it has one)", QHttpServerResponse::StatusCode::BadRequest);
+    m_addState = QStringLiteral("pending");
+    m_addMessage.clear();
+    QMetaObject::invokeMethod(s_jellyfin, "addServer", Q_ARG(QString, url), Q_ARG(QString, user),
+                              Q_ARG(QString, password));
+    return QHttpServerResponse(QJsonObject{{"ok", true}, {"adding", true}});
+}
+
+QHttpServerResponse WebServer::useServer(const QString &id) const
+{
+    if (!knownServer(id))
+        return jsonError("no such server", QHttpServerResponse::StatusCode::NotFound);
+    QMetaObject::invokeMethod(s_jellyfin, "switchServer", Q_ARG(QString, id));
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+QHttpServerResponse WebServer::deleteServer(const QString &id) const
+{
+    if (!knownServer(id))
+        return jsonError("no such server", QHttpServerResponse::StatusCode::NotFound);
+    QMetaObject::invokeMethod(s_jellyfin, "removeServer", Q_ARG(QString, id));
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}

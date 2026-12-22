@@ -1,0 +1,511 @@
+// The games library against a fake ROM tree, fake libretro dir and a
+// stand-in retroarch (REEL_GAMES_DIR / REEL_LIBRETRO_DIR / REEL_RETROARCH,
+// like REEL_YTDLP for the highlights).
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QtGlobal>   // qFatal, qPrintable
+#include <QProcess>
+#include <QSaveFile>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "games/BoxArt.h"
+#include "games/GameLibrary.h"
+
+#include <QBuffer>
+#include <QImage>
+
+static void writeFile(const QString &path, const QByteArray &content = QByteArrayLiteral("#!"))
+{
+    QFile f(path);
+    // Never inside Q_ASSERT: a disabled assert skips the open() call.
+    if (!f.open(QIODevice::WriteOnly))
+        qFatal("can't create %s", qPrintable(path));
+    f.write(content);
+    f.close();
+    f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+}
+
+// What the Games installer would write.
+static void writeStatus(const QString &dir, const QJsonObject &fields)
+{
+    QJsonObject o = fields;
+    o.insert("updated", QDateTime::currentSecsSinceEpoch());
+    // Renamed into place, as the installer does: never read half-written.
+    QSaveFile f(dir + "/status.json");
+    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit())
+        qFatal("can't write the status");
+}
+
+class TestGames : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        qputenv("REEL_BOXART_URL", "http://127.0.0.1:9");   // no box art from the internet in tests
+    }
+
+    void systemsAppearOnlyWithRomsAndCores()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores;
+        // ROMs in three folders, one folder empty, one unknown extension.
+        QDir().mkpath(games.filePath("nes"));
+        QDir().mkpath(games.filePath("snes"));
+        QDir().mkpath(games.filePath("gba"));
+        writeFile(games.filePath("nes/mario.nes"));
+        writeFile(games.filePath("nes/zelda.fds"));
+        writeFile(games.filePath("nes/ignore.txt"));
+        writeFile(games.filePath("snes/metroid.sfc"));
+        writeFile(cores.filePath("nestopia_libretro.so"));
+        writeFile(cores.filePath("mgba_libretro.so"));
+        // snes9x core deliberately absent -> the snes folder must not show.
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        // No system RetroArch here (and none needed): a stand-in binary.
+        const QString fake = cores.filePath("fake-retroarch");
+        writeFile(fake, QStringLiteral("#!/bin/sh\nexit 0\n").toUtf8());
+        qputenv("REEL_RETROARCH", fake.toUtf8());
+
+        GameLibrary library;
+        QVERIFY(library.available());
+        QCOMPARE(library.systems().size(), 1);   // only nes: snes lacks its core, gba is empty
+        const QVariantMap nes = library.systems().at(0).toMap();
+        QCOMPARE(nes.value("id").toString(), QStringLiteral("nes"));
+        QCOMPARE(nes.value("romCount").toInt(), 2);   // .txt filtered out
+        QCOMPARE(nes.value("roms").toList().size(), 2);
+
+        // Installing the missing core makes the system appear on refresh.
+        writeFile(cores.filePath("snes9x_libretro.so"));
+        QSignalSpy spy(&library, &GameLibrary::changed);
+        library.refresh();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(library.systems().size(), 2);   // snes9x core landed
+
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+
+    void importAndDeleteRoms()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores;
+        writeFile(cores.filePath("nestopia_libretro.so"));
+        const QString fake = cores.filePath("fake-retroarch");
+        writeFile(fake, QStringLiteral("#!/bin/sh\nexit 0\n").toUtf8());
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        qputenv("REEL_RETROARCH", fake.toUtf8());
+
+        GameLibrary library;
+        // No ROMs yet: nothing on the TV, but the web page lists the system,
+        // with its extensions, so the first ROM can be uploaded.
+        QVERIFY(library.systems().isEmpty());
+        QCOMPARE(library.installedSystems().size(), 1);
+        const QVariantMap nes = library.installedSystems().at(0).toMap();
+        QCOMPARE(nes.value("id").toString(), QStringLiteral("nes"));
+        QCOMPARE(nes.value("extensions").toStringList(), QStringList({"nes", "fds"}));
+        QCOMPARE(nes.value("romCount").toInt(), 0);
+
+        QVERIFY(library.importRom(QStringLiteral("nes"), QStringLiteral("mario.nes"),
+                                  QByteArrayLiteral("ROM-DATA")));
+        QCOMPARE(library.systems().size(), 1);
+        // Upper-case extensions count too.
+        QVERIFY(library.importRom(QStringLiteral("nes"), QStringLiteral("Zelda.NES"), QByteArrayLiteral("Z")));
+        QCOMPARE(library.systems().at(0).toMap().value("romCount").toInt(), 2);
+        QVERIFY(library.deleteRom(QStringLiteral("nes"), QStringLiteral("Zelda.NES")));
+        // Hidden files and links planted in the folder are refused.
+        QVERIFY(!library.importRom(QStringLiteral("nes"), QStringLiteral(".hidden.nes"), QByteArrayLiteral("x")));
+        QVERIFY(QFile::link(games.filePath("elsewhere"), games.filePath("nes/link.nes")));
+        QVERIFY(!library.importRom(QStringLiteral("nes"), QStringLiteral("link.nes"), QByteArrayLiteral("x")));
+        QVERIFY(!QFile::exists(games.filePath("elsewhere")));
+        QVERIFY(library.lastError().contains(QStringLiteral("link")));
+        QFile::remove(games.filePath("nes/link.nes"));
+        // Guard rails: wrong extension, traversal, oversized, unknown system.
+        QVERIFY(!library.importRom(QStringLiteral("nes"), QStringLiteral("evil.txt"), QByteArrayLiteral("x")));
+        QVERIFY(library.lastError().contains(QStringLiteral(".nes")));   // says what it takes
+        QVERIFY(!library.importRom(QStringLiteral("nes"), QStringLiteral("../out.nes"), QByteArrayLiteral("x")));
+        QVERIFY(!library.importRom(QStringLiteral("nes"), QStringLiteral("big.nes"), QByteArray(70 * 1024 * 1024, '\0')));
+        QVERIFY(!library.importRom(QStringLiteral("nope"), QStringLiteral("x.nes"), QByteArrayLiteral("x")));
+
+        QVERIFY(QFile::exists(games.filePath("nes/mario.nes")));
+        QVERIFY(library.deleteRom(QStringLiteral("nes"), QStringLiteral("mario.nes")));
+        QVERIFY(!QFile::exists(games.filePath("nes/mario.nes")));
+        QVERIFY(library.systems().isEmpty());
+        QVERIFY(!library.deleteRom(QStringLiteral("nes"), QStringLiteral("mario.nes")));
+
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+
+    void runningFollowsTheEmulatorProcess()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores;
+        QDir().mkpath(games.filePath("gb"));
+        writeFile(games.filePath("gb/pokemon.gb"));
+        writeFile(cores.filePath("gambatte_libretro.so"));
+        // A stand-in emulator: sleeps briefly, then exits like RetroArch would.
+        const QString fake = cores.filePath("fake-retroarch");
+        writeFile(fake, QStringLiteral("#!/bin/sh\necho \"$@\" > '%1'\nsleep 0.3\n")
+                            .arg(cores.filePath("args")).toUtf8());
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        qputenv("REEL_RETROARCH", fake.toUtf8());
+
+        GameLibrary library;
+        QVERIFY(library.available());
+        QCOMPARE(library.systems().size(), 1);
+        QVERIFY(!library.running());
+
+        QSignalSpy started(&library, &GameLibrary::runningChanged);
+        library.play(QStringLiteral("gb"), QStringLiteral("pokemon.gb"));
+        QCOMPARE(started.count(), 1);
+        QVERIFY(library.running());
+        // reely's own settings (Esc leaves at once) ride on top of the config.
+        QTRY_VERIFY(QFile::exists(cores.filePath("args")));
+        QFile args(cores.filePath("args"));
+        QVERIFY(args.open(QIODevice::ReadOnly));
+        const QString line = QString::fromUtf8(args.readAll());
+        QVERIFY2(line.contains(QStringLiteral("--appendconfig")) && line.contains(QStringLiteral("reely-overrides.cfg")),
+                 qPrintable(line));
+        // Playing again while one runs is a no-op.
+        library.play(QStringLiteral("gb"), QStringLiteral("pokemon.gb"));
+
+        QSignalSpy stopped(&library, &GameLibrary::runningChanged);
+        QTRY_VERIFY(!library.running());
+        QCOMPARE(stopped.count(), 1);
+
+        // Unknown system / missing ROM: no-op, no crash.
+        library.play(QStringLiteral("nope"), QStringLiteral("x.gb"));
+        library.play(QStringLiteral("gb"), QStringLiteral("missing.gb"));
+        QVERIFY(!library.running());
+
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+
+    void aCrashedEmulatorEndsOnce()
+    {
+        // RetroArch dying from a signal (a core crash): reely gets the TV
+        // back exactly once, and can start another game.
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores;
+        QDir().mkpath(games.filePath("gb"));
+        writeFile(games.filePath("gb/pokemon.gb"));
+        writeFile(cores.filePath("gambatte_libretro.so"));
+        const QString fake = cores.filePath("fake-retroarch");
+        writeFile(fake, QStringLiteral("#!/bin/sh\nsleep 0.2\nkill -SEGV $$\n").toUtf8());
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        qputenv("REEL_RETROARCH", fake.toUtf8());
+
+        GameLibrary library;
+        QSignalSpy changes(&library, &GameLibrary::runningChanged);
+        library.play(QStringLiteral("gb"), QStringLiteral("pokemon.gb"));
+        QVERIFY(library.running());
+        QTRY_VERIFY(!library.running());
+        QTest::qWait(200);
+        QCOMPARE(changes.count(), 2);   // started, stopped: not stopped twice
+        library.play(QStringLiteral("gb"), QStringLiteral("pokemon.gb"));
+        QVERIFY(library.running());
+        QTRY_VERIFY(!library.running());
+
+        // A path instead of a file name is refused before anything starts.
+        library.play(QStringLiteral("gb"), QStringLiteral("../gb/pokemon.gb"));
+        QVERIFY(!library.running());
+
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+
+    void boxArtNames()
+    {
+        QCOMPARE(BoxArt::normalized("Legend of Moss, The - Deep Woods (USA) (Rev 1).sfc"),
+                 QStringLiteral("the legend of moss deep woods"));
+        QCOMPARE(BoxArt::normalized("star_courier!!.sfc"), QStringLiteral("star courier"));
+        QCOMPARE(BoxArt::normalized("Tom & Jerry [!].gb"), QStringLiteral("tom and jerry"));
+        const QStringList names{"Star Courier (USA)", "Star Courier (Japan)", "Star Courier (Europe) (Beta)",
+                                "Crystal Keep (USA) (Beta)", "Crystal Keep (Europe)", "Legend of Moss, The (Europe)"};
+        QCOMPARE(BoxArt::bestMatch("Star Courier (Japan).sfc", names), QStringLiteral("Star Courier (Japan)"));   // exact
+        QCOMPARE(BoxArt::bestMatch("star courier.sfc", names), QStringLiteral("Star Courier (USA)"));
+        QCOMPARE(BoxArt::bestMatch("crystal keep.smc", names), QStringLiteral("Crystal Keep (Europe)"));        // not the beta
+        QCOMPARE(BoxArt::bestMatch("the legend of moss.sfc", names), QStringLiteral("Legend of Moss, The (Europe)"));
+        QCOMPARE(BoxArt::bestMatch("mario-final.sfc", names), QString());
+    }
+
+    void boxArtFromTheServer()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores, art, site;
+        // A stand-in thumbnails server: Python's http.server lists a folder
+        // the way the real one does (an HTML index of .png links).
+        const QString boxes = site.filePath("Nintendo - Super Nintendo Entertainment System/Named_Boxarts");
+        QDir().mkpath(boxes);
+        QImage img(30, 40, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        for (const char *n : {"Star Courier (USA)", "Star Courier (Japan)", "Legend of Moss, The (Europe)",
+                              "Crystal Keep (Europe)", "Crystal Keep (USA) (Beta)", "Tom _ Jerry (USA)"})
+            QVERIFY(img.save(boxes + "/" + QString::fromLatin1(n) + ".png"));
+        QProcess server;
+        server.start("python3", {"-u", "-m", "http.server", "0", "--bind", "127.0.0.1", "--directory", site.path()});
+        QVERIFY(server.waitForStarted());
+        QByteArray out;
+        int port = 0;
+        for (int i = 0; i < 100 && !port; ++i) {
+            out += server.readAllStandardOutput();
+            const int at = out.indexOf("port ");
+            if (at >= 0)
+                port = out.mid(at + 5).split(' ').first().toInt();
+            else
+                QTest::qWait(100);
+        }
+        QVERIFY2(port > 0, out.constData());
+        qputenv("REEL_BOXART_URL", QStringLiteral("http://127.0.0.1:%1").arg(port).toUtf8());
+        qputenv("REEL_BOXART_DIR", art.path().toUtf8());
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        writeFile(cores.filePath("snes9x_libretro.so"));
+        QDir().mkpath(games.filePath("snes"));
+        for (const char *n : {"star courier.sfc", "the legend of moss.sfc", "Crystal Keep (USA).smc", "mario-final.sfc"})
+            writeFile(games.filePath("snes/" + QString::fromLatin1(n)));
+        // the cached list from an earlier test run would hide the fetch
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/reely/boxart-index").removeRecursively();
+
+        GameLibrary library;
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(BoxArt::pathFor("snes", "star courier.sfc")), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(BoxArt::pathFor("snes", "the legend of moss.sfc")), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(BoxArt::pathFor("snes", "Crystal Keep (USA).smc")), 10000);
+        // (Europe's box, not the USA beta's)
+        QCOMPARE(QImage(BoxArt::pathFor("snes", "Crystal Keep (USA).smc")).size(), QSize(30, 40));
+        QTRY_COMPARE_WITH_TIMEOUT(BoxArt::state("snes", "mario-final.sfc"), QStringLiteral("none"), 10000);
+        // The shelves carry it.
+        QTRY_VERIFY(library.systems().size() == 1
+                    && library.systems().at(0).toMap().value("roms").toList().at(2).toMap().value("art").toString().startsWith("file:"));
+        const QVariantMap rom = library.systems().at(0).toMap().value("roms").toList().at(0).toMap();
+        QCOMPARE(rom.value("title").toString(), QStringLiteral("Crystal Keep"));   // no "(USA)"
+        QCOMPARE(rom.value("console").toString(), QStringLiteral("SNES"));
+
+        // The phone's search, and its choice.
+        BoxArt *boxArt = library.boxArt();
+        const QStringList found = boxArt->search("snes", "crystal");
+        QCOMPARE(found.size(), 2);
+        QVERIFY(BoxArt::urlFor("snes", "Tom & Jerry (USA)").endsWith("/Named_Boxarts/Tom%20_%20Jerry%20%28USA%29.png"));
+        QVERIFY(boxArt->useName("snes", "mario-final.sfc", "Star Courier (Japan)"));
+        QTRY_COMPARE_WITH_TIMEOUT(BoxArt::state("snes", "mario-final.sfc"), QStringLiteral("found"), 10000);
+        boxArt->keepNameTile("snes", "mario-final.sfc");
+        QCOMPARE(BoxArt::state("snes", "mario-final.sfc"), QStringLiteral("none"));
+        // A photo from the phone: any PNG/JPEG, made card-sized.
+        QImage photo(2000, 1500, QImage::Format_RGB32);
+        photo.fill(Qt::blue);
+        QByteArray jpeg;
+        QBuffer buf(&jpeg);
+        buf.open(QIODevice::WriteOnly);
+        photo.save(&buf, "JPG");
+        QVERIFY(boxArt->useImage("snes", "mario-final.sfc", jpeg));
+        QCOMPARE(QImage(BoxArt::pathFor("snes", "mario-final.sfc")).width(), 600);
+        QVERIFY(!boxArt->useImage("snes", "mario-final.sfc", "not an image"));
+        // A deleted ROM takes its picture along.
+        QVERIFY(library.deleteRom("snes", "mario-final.sfc"));
+        QVERIFY(!QFile::exists(BoxArt::pathFor("snes", "mario-final.sfc")));
+
+        server.kill();
+        server.waitForFinished();
+        for (const char *v : {"REEL_BOXART_DIR", "REEL_GAMES_DIR", "REEL_LIBRETRO_DIR"})
+            qunsetenv(v);
+        qputenv("REEL_BOXART_URL", "http://127.0.0.1:9");
+    }
+
+    void zippedGames()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores, work;
+        writeFile(cores.filePath("snes9x_libretro.so"));
+        writeFile(cores.filePath("mgba_libretro.so"));
+        const QString fake = cores.filePath("fake-retroarch");
+        writeFile(fake, QStringLiteral("#!/bin/sh\nexit 0\n").toUtf8());
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        qputenv("REEL_RETROARCH", fake.toUtf8());
+        // Zips made with Python's zipfile: games, a readme, a folder, a game
+        // for a console that isn't set up, a path that tries to get out, and
+        // a "bomb" (a stored file larger than the cap would be too slow
+        // here; the cap is checked by the unpacker's own streaming).
+        const QString make = QStringLiteral(
+            "import sys, zipfile\n"
+            "z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED)\n"
+            "z.writestr('Super Puzzle (USA)/Super Puzzle (USA).sfc', b'S' * 5000)\n"
+            "z.writestr('readme.txt', b'hi')\n"
+            "z.writestr('__MACOSX/._x.sfc', b'junk')\n"
+            "z.writestr('../../evil.gba', b'G' * 100)\n"
+            "z.writestr('Sonic.md', b'M')\n"
+            "z.close()\n"
+            "z = zipfile.ZipFile(sys.argv[2], 'w')\n"
+            "z.writestr('readme.txt', b'nothing to play')\n"
+            "z.close()\n");
+        QProcess py;
+        py.start("python3", {"-c", make, work.filePath("pack.zip"), work.filePath("empty.zip")});
+        QVERIFY(py.waitForFinished(10000));
+        QCOMPARE(py.exitCode(), 0);
+        auto read = [&work](const char *n) { QFile f(work.filePath(QString::fromLatin1(n))); f.open(QIODevice::ReadOnly); return f.readAll(); };
+
+        GameLibrary library;
+        const QVariantMap r = library.importArchive("pack.zip", read("pack.zip"));
+        QVERIFY2(!r.contains("error"), qPrintable(r.value("error").toString()));
+        const QVariantList added = r.value("added").toList();
+        QCOMPARE(added.size(), 2);
+        QVERIFY(QFile::exists(games.filePath("snes/Super Puzzle (USA).sfc")));
+        QCOMPARE(QFileInfo(games.filePath("snes/Super Puzzle (USA).sfc")).size(), 5000);
+        QVERIFY(QFile::exists(games.filePath("gba/evil.gba")));       // the name only: nothing outside
+        QVERIFY(!QFile::exists(games.filePath("../evil.gba")));
+        const QVariantList skipped = r.value("skipped").toList();
+        QCOMPARE(skipped.size(), 1);                                   // the readme isn't mentioned
+        QCOMPARE(skipped.at(0).toMap().value("name").toString(), QStringLiteral("Sonic.md"));
+        QVERIFY(skipped.at(0).toMap().value("why").toString().contains("isn't set up"));
+        QVERIFY(!QDir(games.path()).exists("genesis"));
+
+        QVERIFY(library.importArchive("empty.zip", read("empty.zip")).value("error").toString().contains("No game"));
+        QVERIFY(library.importArchive("x.zip", "not a zip at all").contains("error"));
+        QVERIFY(library.importArchive("x.sfc", read("pack.zip")).contains("error"));   // only .zip here
+
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+
+    void settingUpThroughTheInstaller()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores, setup;
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        const QString retroarch = cores.filePath("retroarch");   // not there yet
+        qputenv("REEL_RETROARCH", retroarch.toUtf8());
+        qputenv("REEL_GAMES_SETUP_DIR", setup.path().toUtf8());
+
+        GameLibrary library;
+        QVERIFY(!library.available());
+        QVERIFY(!library.canSetUp());          // no inbox: no installer on this box
+        QVERIFY(!library.setUp({"nes"}));
+        QDir().mkpath(setup.filePath("inbox"));
+        QVERIFY(library.canSetUp());
+
+        // The list: every console, none installed; Mega Drive not suggested.
+        const QVariantList consoles = library.consoles();
+        QCOMPARE(consoles.size(), 5);
+        QCOMPARE(consoles.at(0).toMap().value("name").toString(), QStringLiteral("NES"));
+        QCOMPARE(consoles.at(1).toMap().value("nonfree").toBool(), true);
+        QCOMPARE(consoles.at(4).toMap().value("id").toString(), QStringLiteral("genesis"));
+        QCOMPARE(consoles.at(4).toMap().value("suggested").toBool(), false);
+        QCOMPARE(consoles.at(0).toMap().value("installed").toBool(), false);
+
+        QVERIFY(!library.setUp({"nes", "doom"}));   // unknown console
+        QSignalSpy spy(&library, &GameLibrary::setupChanged);
+        QVERIFY(library.setUp({"nes", "snes", "nes"}));
+        QCOMPARE(library.setupState(), QStringLiteral("working"));
+        QCOMPARE(library.setupStep(), QStringLiteral("waiting"));
+        QVERIFY(!library.setUp({"gb"}));             // one at a time
+
+        QFile req(setup.filePath("inbox/request"));
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        const QJsonObject r = QJsonDocument::fromJson(req.readAll()).object();
+        req.close();
+        const QString id = r.value("id").toString();
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(r.value("consoles").toArray(), QJsonArray({"nes", "snes"}));
+
+        // The installer takes it and reports progress...
+        QFile::remove(setup.filePath("inbox/request"));
+        writeStatus(setup.path(), {{"id", id}, {"state", "working"}, {"step", "downloading"}, {"percent", 40}});
+        QTRY_COMPARE(library.setupPercent(), 40);
+        QCOMPARE(library.setupStep(), QStringLiteral("downloading"));
+        // ...a status of another request isn't ours.
+        writeStatus(setup.path(), {{"id", "other"}, {"state", "done"}, {"percent", 100}});
+        QTest::qWait(600);
+        QCOMPARE(library.setupState(), QStringLiteral("working"));
+
+        // Done: RetroArch and the NES core landed, SNES wasn't available.
+        writeFile(retroarch, "#!/bin/sh\nexit 0\n");
+        writeFile(cores.filePath("nestopia_libretro.so"));
+        QSignalSpy available(&library, &GameLibrary::availabilityChanged);
+        writeStatus(setup.path(), {{"id", id}, {"state", "done"}, {"step", "ready"}, {"percent", 100},
+                                   {"consoles", QJsonArray({"nes"})}, {"missing", QJsonArray({"snes"})}});
+        QTRY_COMPARE(library.setupState(), QStringLiteral("done"));
+        QVERIFY(library.available());
+        QCOMPARE(available.count(), 1);
+        QVERIFY(library.setupMessage().contains("SNES"));
+        QCOMPARE(library.consoles().at(0).toMap().value("installed").toBool(), true);
+        QCOMPARE(library.consoles().at(1).toMap().value("installed").toBool(), false);
+        library.clearSetup();
+        QCOMPARE(library.setupState(), QString());
+
+        // Removing Games: RetroArch goes, so does the app.
+        QVERIFY(library.setUp({}));
+        QFile f(setup.filePath("inbox/request"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject r2 = QJsonDocument::fromJson(f.readAll()).object();
+        QCOMPARE(r2.value("consoles").toArray(), QJsonArray());
+        QFile::remove(retroarch);
+        QFile::remove(cores.filePath("nestopia_libretro.so"));
+        writeStatus(setup.path(), {{"id", r2.value("id").toString()}, {"state", "done"}, {"step", "removed"}, {"percent", 100}});
+        QTRY_COMPARE(library.setupState(), QStringLiteral("done"));
+        QVERIFY(!library.available());
+        QCOMPARE(library.setupStep(), QStringLiteral("removed"));
+
+        // A failure says what the installer said.
+        QVERIFY(library.setUp({"gb"}));
+        f.close();
+        f.open(QIODevice::ReadOnly);
+        const QString id3 = QJsonDocument::fromJson(f.readAll()).object().value("id").toString();
+        writeStatus(setup.path(), {{"id", id3}, {"state", "failed"}, {"message", "Is the box online?"}});
+        QTRY_COMPARE(library.setupState(), QStringLiteral("failed"));
+        QCOMPARE(library.setupMessage(), QStringLiteral("Is the box online?"));
+
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+        qunsetenv("REEL_GAMES_SETUP_DIR");
+    }
+
+    void anInstallerThatNeverComes()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir setup, cores;
+        QDir().mkpath(setup.filePath("inbox"));
+        qputenv("REEL_GAMES_SETUP_DIR", setup.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        qputenv("REEL_RETROARCH", cores.filePath("none").toUtf8());
+        qputenv("REEL_GAMES_PICKUP_MS", "500");
+        GameLibrary library;
+        QVERIFY(library.setUp({"nes"}));
+        QTRY_COMPARE(library.setupState(), QStringLiteral("failed"));
+        QVERIFY(library.setupMessage().contains("sudo reely-setup"));
+        QVERIFY(!QFile::exists(setup.filePath("inbox/request")));   // not left to start later
+        QVERIFY(library.setUp({"nes"}));                           // and may be asked again
+
+        // reely restarted while the installer works: it follows it again.
+        writeStatus(setup.path(), {{"id", "abc"}, {"state", "working"}, {"step", "installing"}, {"percent", 70}});
+        GameLibrary again;
+        QCOMPARE(again.setupState(), QStringLiteral("working"));
+        QCOMPARE(again.setupPercent(), 70);
+        qunsetenv("REEL_GAMES_PICKUP_MS");
+        qunsetenv("REEL_GAMES_SETUP_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+};
+
+QTEST_GUILESS_MAIN(TestGames)
+#include "test_games.moc"

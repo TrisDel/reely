@@ -1,0 +1,557 @@
+#!/usr/bin/env bash
+# Sets this machine up to run reely: its user, the service that starts it
+# full-screen on the TV at boot, the web page's password, yt-dlp and Deno
+# for the highlights, and a check of hardware video decoding. Then starts it.
+#
+#   sudo reely-setup [--no-start] [--keep-boot] [--offline]
+#
+# The reely package runs it when it's installed or updated, and
+# deploy/install.sh after a build from source. Running it again is safe:
+# it repairs what's missing and keeps what's there (the web password too).
+#
+# Outside reely itself it changes only how the box starts (a box that's just
+# for reely): a quiet boot with reely's picture instead of scrolling text,
+# the boot menu hidden (Esc while starting still shows it). --keep-boot, or
+# the panel on the same machine, leaves the boot as it is. No apt sources, no
+# network or firewall settings. (Setting up Games later, from the TV or the
+# phone, adds Debian's contrib and non-free sections: reely-games-helper.)
+# Logs of the running app: sudo journalctl -t reely -f
+set -euo pipefail
+SELF=$0; [ "$SELF" = /usr/sbin/reely-setup ] && SELF=reely-setup
+
+BIN=${REEL_BIN:-/usr/local/bin/reely}                      # reely itself
+UNIT_TEMPLATE=${REEL_UNIT_TEMPLATE:-$(dirname "$0")/reely.service}
+GAMES_HELPER=${REEL_GAMES_HELPER:-$(dirname "$0")/reely-games-helper}
+GAMEPAD_HELPER=${REEL_GAMEPAD_HELPER:-$(dirname "$0")/reely-gamepad-helper}
+GAMES_STATE=${REEL_GAMES_STATE:-/var/lib/reely-games}
+UPDATE_HINT=${REEL_UPDATE_HINT:-}
+SPLASH_THEME=${REEL_SPLASH_THEME:-$(dirname "$0")/plymouth/reely}  # the boot picture
+PLYMOUTH_THEMES=${REEL_PLYMOUTH_THEMES:-/usr/share/plymouth/themes}
+PLYMOUTH_CONF=${REEL_PLYMOUTH_CONF:-/etc/plymouth/plymouthd.conf}
+GRUB_DROPIN=${REEL_GRUB_DROPIN:-/etc/default/grub.d/reely.cfg}
+BOOT_STAMP=${REEL_BOOT_STAMP:-/var/lib/reely/boot-screen.sum}
+UNIT_DIR=${REEL_UNIT_DIR:-/etc/systemd/system}             # tests point these elsewhere
+BIN_DIR=${REEL_BIN_DIR:-/usr/local/bin}
+SYS=${REEL_SYSFS:-/sys}
+USER_NAME=reely
+USER_HOME=${REEL_HOME:-/home/$USER_NAME}
+
+START=1 FIRSTBOOT=0 KEEP_BOOT=0 OFFLINE=0
+for arg in "$@"; do
+    case "$arg" in
+        --no-start) START=0 ;;
+        --firstboot) FIRSTBOOT=1 ;;      # the USB installer's first boot
+        --keep-boot) KEEP_BOOT=1 ;;      # don't touch the boot screen and menu
+        --offline) OFFLINE=1 ;;          # no downloads (yt-dlp, Deno): the live stick
+        -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option: $arg" >&2; exit 1 ;;
+    esac
+done
+
+if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' N=$'\e[0m'; else B='' G='' Y='' R='' N=''; fi
+step() { echo; echo "${B}>> $*${N}"; }
+ok()   { echo "   ${G}✓${N} $*"; }
+warn() { echo "   ${Y}!${N} $*"; }
+die()  { echo "${R}reely-setup: $*${N}" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run as root: sudo $0 $*"
+[ -x "$BIN" ] || die "$BIN isn't there: install reely first"
+[ -f "$UNIT_TEMPLATE" ] || die "no service template at $UNIT_TEMPLATE"
+
+# In a chroot (the Debian installer, a container build) nothing can start;
+# nor anywhere systemd isn't running.
+in_chroot() {
+    [ -n "${REEL_ASSUME_CHROOT:-}" ] && return 0
+    [ -d "${REEL_SYSTEMD_RUN:-/run/systemd/system}" ] || return 0
+    [ -r /proc/1/root ] || return 1
+    [ "$(stat -c %d:%i /)" != "$(stat -c %d:%i /proc/1/root/. 2>/dev/null)" ]
+}
+
+# The panel (a router/NAS manager) on the same machine: see the notes at the end.
+PANEL=0
+[ -e "${REEL_PANEL_CONF:-/etc/panel/panel.conf}" ] && PANEL=1
+
+# The graphics, straight from the PCI device list (for the decoding check).
+GPU=none
+for dev in "$SYS"/bus/pci/devices/*; do
+    [ -e "$dev/class" ] || continue
+    case "$(cat "$dev/class")" in 0x03*) ;; *) continue ;; esac
+    case "$(cat "$dev/vendor")" in
+        0x8086) GPU=intel ;;
+        0x1002) [ "$GPU" = intel ] || GPU=amd ;;
+        *)      [ "$GPU" = none ] && GPU=other ;;
+    esac
+done
+
+# ---------------------------------------------------------------------------
+step "User and service"
+if ! id "$USER_NAME" >/dev/null 2>&1; then
+    useradd --create-home --home-dir "$USER_HOME" --shell /usr/sbin/nologin "$USER_NAME"
+    ok "created the user $USER_NAME"
+fi
+for g in video render input audio; do
+    getent group "$g" >/dev/null && usermod -aG "$g" "$USER_NAME"
+done
+# The unit, pointing at wherever reely is (/usr/bin from the package,
+# /usr/local/bin from a source build).
+sed "s#/usr/local/bin/reely#$BIN#" "$UNIT_TEMPLATE" > "$UNIT_DIR/reely.service"
+chmod 0644 "$UNIT_DIR/reely.service"
+systemctl daemon-reload 2>/dev/null || true
+systemctl enable reely.service
+ok "reely starts on boot, full-screen on the first screen"
+
+# The Games installer: reely (a plain user) asks it to install RetroArch and
+# its consoles by dropping a request in an inbox of its own; the path unit
+# starts the helper, as root, which installs only those packages.
+if [ -x "$GAMES_HELPER" ]; then
+    install -d -m 0755 -o root -g root "$GAMES_STATE"
+    install -d -m 0700 -o "$USER_NAME" -g "$USER_NAME" "$GAMES_STATE/inbox"
+    cat > "$UNIT_DIR/reely-games.service" <<GAMESUNIT
+# Written by reely-setup. Installs or removes the Games app's emulators when
+# reely asks (from the TV or the phone): only RetroArch and its cores.
+[Unit]
+Description=reely: set up the Games app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$GAMES_HELPER
+TimeoutStartSec=1h
+Nice=5
+GAMESUNIT
+    cat > "$UNIT_DIR/reely-games.path" <<GAMESUNIT
+# Written by reely-setup: starts reely-games.service when reely asks.
+[Unit]
+Description=reely: wait for Games set-up requests
+
+[Path]
+PathExists=$GAMES_STATE/inbox/request
+Unit=reely-games.service
+
+[Install]
+WantedBy=paths.target
+GAMESUNIT
+    chmod 0644 "$UNIT_DIR/reely-games.service" "$UNIT_DIR/reely-games.path"
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable reely-games.path
+    in_chroot || systemctl start reely-games.path || true
+    ok "Games can be set up from the TV or the phone"
+else
+    warn "no Games installer ($GAMES_HELPER): Games can't be set up from the TV"
+fi
+
+# Phones as game controllers: the gamepad helper makes virtual gamepads
+# (uinput) for reely, and only gamepads. Started by its socket, which only
+# the reely group may open.
+if [ -x "$GAMEPAD_HELPER" ]; then
+    cat > "$UNIT_DIR/reely-gamepad.socket" <<GAMEPADUNIT
+# Written by reely-setup: reely asks for phone gamepads here.
+[Unit]
+Description=reely: phones as game controllers (socket)
+
+[Socket]
+ListenStream=/run/reely-gamepad.sock
+SocketUser=root
+SocketGroup=$USER_NAME
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target
+GAMEPADUNIT
+    cat > "$UNIT_DIR/reely-gamepad.service" <<GAMEPADUNIT
+# Written by reely-setup. Makes virtual gamepads for phones playing along;
+# a fixed set of gamepad buttons, nothing else.
+[Unit]
+Description=reely: phones as game controllers
+Requires=reely-gamepad.socket
+
+[Service]
+ExecStartPre=-/sbin/modprobe uinput
+ExecStart=$GAMEPAD_HELPER
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+GAMEPADUNIT
+    chmod 0644 "$UNIT_DIR/reely-gamepad.socket" "$UNIT_DIR/reely-gamepad.service"
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable reely-gamepad.socket
+    in_chroot || systemctl start reely-gamepad.socket || true
+    ok "phones can be game controllers"
+else
+    warn "no gamepad helper ($GAMEPAD_HELPER): phones can't be game controllers"
+fi
+
+# Everything in reely's home is written AS reely, never by root: root
+# following a link planted there (~/.config -> /etc) would hand reely the
+# system. reely.conf and yt-dlp go through this helper.
+as_reely() { runuser -u "$USER_NAME" -- "$@"; }
+
+# The web page's password: a random one instead of the published default,
+# unless reely.conf already has one (spaces around "=" and CRLF allowed, as
+# QSettings reads them; an empty one doesn't count).
+CONF_DIR="$USER_HOME/.config/reely"
+CONF="$CONF_DIR/reely.conf"
+helper=$(mktemp)
+cat > "$helper" <<'HELPER'
+umask 077
+dir=$1 pw=$2 conf=$1/reely.conf
+mkdir -p "$dir" || exit 1
+if [ -f "$conf" ] && tr -d '\r' < "$conf" | awk '
+        /^\[/ { s = ($0 == "[web]") }
+        s && /^[ \t]*password[ \t]*=[ \t]*[^ \t]/ { f = 1 }
+        END { exit !f }'; then
+    echo kept
+    exit 0
+fi
+if [ -f "$conf" ] && tr -d '\r' < "$conf" | grep -x '\[web\]' >/dev/null; then
+    tr -d '\r' < "$conf" | awk -v pw="$pw" '
+        /^[ \t]*password[ \t]*=/ && s { next }       # an empty one goes
+        { print }
+        /^\[/ { s = ($0 == "[web]") }
+        $0 == "[web]" { print "password=" pw }' > "$conf.new" && mv "$conf.new" "$conf"
+else
+    printf '\n[web]\npassword=%s\n' "$pw" >> "$conf"
+fi
+chmod 600 "$conf"
+echo set
+HELPER
+chmod 0644 "$helper"
+WEB_PASSWORD=$(tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom 2>/dev/null | head -c 12 || true)
+case "$(as_reely sh "$helper" "$CONF_DIR" "$WEB_PASSWORD" || echo failed)" in
+    set) ok "web page password set (shown at the end)" ;;
+    kept) WEB_PASSWORD= ;;
+    *) WEB_PASSWORD=; warn "couldn't write $CONF; the web page keeps its default password reely" ;;
+esac
+rm -f "$helper"
+
+# The phone app finds boxes by themselves: Avahi announces this one as
+# _reely._tcp on the web page's port (read as reely: it's reely's file).
+AVAHI_SERVICES=${REEL_AVAHI_SERVICES:-/etc/avahi/services}
+if [ -d "$AVAHI_SERVICES" ]; then
+    port=$(as_reely cat "$CONF" 2>/dev/null | tr -d '\r' | awk -F= '
+        /^\[/ { s = ($0 == "[web]") }
+        s && $1 ~ /^[ \t]*port[ \t]*$/ { gsub(/[ \t]/, "", $2); p = $2 }
+        END { print p }')
+    case "$port" in ''|*[!0-9]*) port=8080 ;; esac
+    cat > "$AVAHI_SERVICES/reely.service.new" <<AVAHI
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Written by reely-setup: the phone app finds this box. -->
+<service-group>
+  <name replace-wildcards="yes">%h</name>
+  <service>
+    <type>_reely._tcp</type>
+    <port>$port</port>
+    <txt-record>api=1</txt-record>
+  </service>
+</service-group>
+AVAHI
+    mv "$AVAHI_SERVICES/reely.service.new" "$AVAHI_SERVICES/reely.service"
+    ok "the phone app can find this box on the network (port $port)"
+else
+    warn "no Avahi ($AVAHI_SERVICES): the phone app finds this box by its QR code or address only"
+fi
+
+# ---------------------------------------------------------------------------
+# yt-dlp for the highlights apps: reely keeps its own copy up to date. Seed
+# it now so the first visit doesn't wait; if this fails reely fetches it.
+
+step "yt-dlp"
+YTDLP_DIR="$USER_HOME/.local/share/reely/reely"
+tmp=$(mktemp)
+if [ "$OFFLINE" = 1 ]; then
+    ok "not fetched now (--offline): reely keeps its own copy up to date"
+elif wget -q -T 20 -O "$tmp" https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
+        && [ "$(head -c 2 "$tmp")" = '#!' ] && chmod 0644 "$tmp" \
+        && as_reely sh -c 'mkdir -p "$1" && install -m 0755 "$2" "$1/yt-dlp"' sh "$YTDLP_DIR" "$tmp"; then
+    ok "yt-dlp ready"
+else
+    warn "couldn't download yt-dlp now; reely fetches it on first use"
+fi
+rm -f "$tmp"
+
+# Since late 2025 yt-dlp needs a JavaScript runtime to play YouTube. Deno
+# is the one it looks for first; Debian doesn't package it (and Debian's
+# Node.js is older than yt-dlp accepts), so the official build is used.
+step "Deno (for YouTube)"
+# yt-dlp needs Deno 2.3 or newer; an older one on PATH is replaced (ours
+# goes to /usr/local/bin, which comes first).
+deno_ok() {
+    local version
+    version=$("$1" --version 2>/dev/null) || return 1
+    version=${version%%$'\n'*}
+    awk '{ split($2, v, "."); exit !(v[1] > 2 || (v[1] == 2 && v[2] >= 3)) }' <<<"$version"
+}
+if command -v deno >/dev/null 2>&1 && deno_ok deno; then
+    ok "deno is installed: $(command -v deno)"
+elif [ "$OFFLINE" = 1 ]; then
+    warn "no deno, and not fetched now (--offline): run sudo $SELF when online"
+else
+    case "$(uname -m)" in
+        x86_64) deno_arch=x86_64 ;;
+        aarch64|arm64) deno_arch=aarch64 ;;
+        *) deno_arch= ;;
+    esac
+    dtmp=$(mktemp -d)
+    if [ -n "$deno_arch" ] \
+        && wget -q -T 60 -O "$dtmp/deno.zip" \
+            "https://github.com/denoland/deno/releases/latest/download/deno-$deno_arch-unknown-linux-gnu.zip" \
+        && unzip -q -o "$dtmp/deno.zip" deno -d "$dtmp" \
+        && deno_ok "$dtmp/deno"; then
+        install -m 0755 "$dtmp/deno" "$BIN_DIR/deno"
+        ok "deno installed in $BIN_DIR"
+    else
+        warn "couldn't install deno: the highlights may not play; run sudo $SELF again later"
+    fi
+    rm -rf "$dtmp"
+fi
+
+# ---------------------------------------------------------------------------
+# Does hardware decoding work? Asked as the reely user, the way reely asks.
+
+step "Video decoding"
+DROPIN="$UNIT_DIR/reely.service.d/vaapi.conf"
+vainfo_as_reely() {
+    local node
+    for node in "${REEL_DRI:-/dev/dri}"/renderD*; do
+        [ -e "$node" ] || return 1
+        runuser -u "$USER_NAME" -- env "$@" vainfo --display drm --device "$node" 2>/dev/null
+        return
+    done
+}
+if [ "$GPU" != intel ] && [ "$GPU" != amd ]; then
+    warn "no VA-API graphics: skipped"
+elif in_chroot; then
+    warn "checked on the first start instead (inside an installer)"
+elif out=$(vainfo_as_reely) && grep -q VAEntrypointVLD <<<"$out"; then
+    rm -f "$DROPIN"
+    ok "VA-API works: $(sed -n 's/.*Driver version: //p' <<<"$out" | head -n1)"
+elif [ "$GPU" = intel ] && out=$(vainfo_as_reely LIBVA_DRIVER_NAME=i965) \
+        && grep -q VAEntrypointVLD <<<"$out"; then
+    # Intel graphics from before ~2015 need the older driver.
+    mkdir -p "$(dirname "$DROPIN")"
+    printf '[Service]\nEnvironment=LIBVA_DRIVER_NAME=i965\n' > "$DROPIN"
+    systemctl daemon-reload 2>/dev/null || true
+    ok "VA-API works with the older Intel driver (i965)"
+else
+    warn "VA-API doesn't work: the CPU decodes (slow for 4K/HEVC)"
+    warn "details: sudo -u $USER_NAME vainfo --display drm"
+fi
+
+
+# ---------------------------------------------------------------------------
+# Sound: no card at all means silent films and highlights. On recent Intel
+# boxes (the GK41's Gemini Lake) that's the missing audio firmware.
+
+step "Sound"
+ASOUND=${REEL_ASOUND:-/proc/asound}
+ASOUND_CONF=${REEL_ASOUND_CONF:-/etc/asound.conf}
+
+# The HDMI output with the TV on it, as "card-id|device|name|tv": the first
+# HDMI output of the card that has a TV connected (Intel hands HDMI outputs
+# to connected TVs in order), else of the first card with HDMI. Fails when
+# there's no HDMI at all, or when ALSA's default is HDMI already.
+sound_target() {
+    [ -r "$ASOUND/cards" ] && [ -r "$ASOUND/pcm" ] || return 1
+    local idx id first_idx= best= fallback= first hdmi dev name mon
+    local cards
+    cards=$(sed -n 's/^ *\([0-9][0-9]*\) \[\([^] ]*\) *\].*/\1 \2/p' "$ASOUND/cards")
+    while read -r idx id; do
+        [ -n "$idx" ] || continue
+        [ -n "$first_idx" ] || first_idx=$idx
+        first= hdmi=
+        while IFS='|' read -r dev name; do
+            [ -n "$dev" ] || continue
+            [ -n "$first" ] || first=$name
+            if [ -z "$hdmi" ] && grep -qiE '(^|[^a-z])(hdmi|dp|displayport)([^a-z]|$)' <<<"$name"; then
+                hdmi="$dev|$name"
+            fi
+        done <<< "$(awk -F: -v c="$idx" '{ split($1, a, "-") }
+            a[1] + 0 == c && /playback/ { n = $2; gsub(/\(\*\)/, "", n); gsub(/^ +| +$/, "", n); print a[2] + 0 "|" n }' "$ASOUND/pcm")"
+        [ -n "$hdmi" ] || continue
+        mon=$(grep -hsE -A99 'monitor_present[[:space:]]+1' "$ASOUND/card$idx"/eld* \
+              | sed -n 's/^monitor_name[[:space:]]*//p' | sed 's/[[:space:]]*\*[0-9]*$//' | head -n1)
+        if grep -qsE 'monitor_present[[:space:]]+1' "$ASOUND/card$idx"/eld*; then
+            best="$idx|$id|$hdmi|${mon:-a TV}|$first"
+            break
+        fi
+        [ -n "$fallback" ] || fallback="$idx|$id|$hdmi||$first"
+    done <<< "$cards"
+    local pick=${best:-$fallback}
+    [ -n "$pick" ] || return 1
+    IFS='|' read -r idx id dev name mon first <<< "$pick"
+    # ALSA's default (the first card's first output) is HDMI already.
+    if [ "$idx" = "$first_idx" ] && [ "$first" = "$name" ]; then return 1; fi
+    echo "$id|$dev|$name|$mon"
+}
+
+if [ -r "$ASOUND/cards" ] && ! grep -q "no soundcards" "$ASOUND/cards" && grep -q '^ *[0-9]' "$ASOUND/cards"; then
+    ok "sound card: $(sed -n 's/^ *0 \[[^]]*\]: *//p' "$ASOUND/cards" | head -n1)"
+    # (An empty one counts as none: an install once left one behind, and
+    # the sound went to the analog jack.)
+    if [ -s "$ASOUND_CONF" ]; then
+        ok "sound output: $ASOUND_CONF is there already, left as it is"
+    elif target=$(sound_target); then
+        # ALSA's default would be the card's first output, which on boxes like
+        # the GK41 is an analog jack: films play in silence. The mixer (dmix)
+        # with a fixed rate and a large buffer: straight to the hardware, the
+        # sound stuttered and dropped out on a GK41.
+        IFS='|' read -r t_card t_dev t_name t_tv <<< "$target"
+        cat > "$ASOUND_CONF" <<ASOUNDCONF
+# Written by reely-setup: the system's sound goes to $t_name of $t_card,
+# the HDMI output${t_tv:+ with $t_tv}, through ALSA's mixer with a large buffer.
+# Edit freely; reely-setup only writes this file when there is none.
+pcm.reely_hdmi {
+    type dmix
+    ipc_key 5005
+    ipc_perm 0666
+    slave {
+        pcm "hw:CARD=$t_card,DEV=$t_dev"
+        rate 48000
+        period_size 2048
+        buffer_size 16384
+    }
+}
+pcm.!default {
+    type plug
+    slave.pcm "reely_hdmi"
+}
+ctl.!default {
+    type hw
+    card $t_card
+}
+ASOUNDCONF
+        ok "sound to $t_name of $t_card${t_tv:+ ($t_tv)}: set up in $ASOUND_CONF"
+    else
+        ok "sound to the card's default output"
+    fi
+elif [ "$GPU" = intel ] && ! dpkg -s firmware-sof-signed >/dev/null 2>&1; then
+    warn "no sound card: Intel audio needs its firmware. Install it and reboot:"
+    warn "sudo apt install firmware-sof-signed && sudo reboot"
+    warn "(it's in Debian's non-free-firmware: that word on the Components: line"
+    warn " of /etc/apt/sources.list.d/debian.sources)"
+elif [ "$GPU" = intel ]; then
+    warn "no sound card yet: the audio firmware is installed, it loads at the next boot (sudo reboot)"
+else
+    warn "no sound card found: reely will play without sound (dmesg | grep -i snd says why)"
+fi
+
+# ---------------------------------------------------------------------------
+# How the box starts: the firmware's logo, then reely's picture (the first
+# frame of the intro reely plays when it starts) instead of scrolling text,
+# no boot menu, no cursor. Only on a box that's just for reely.
+step "Boot picture"
+boot_screen() {
+    if [ "$KEEP_BOOT" = 1 ]; then ok "left as it is (--keep-boot)"; return; fi
+    if [ "$PANEL" = 1 ]; then ok "left as it is (the panel shares this machine)"; return; fi
+    if [ ! -f "$SPLASH_THEME/reely.plymouth" ]; then warn "no boot picture at $SPLASH_THEME: skipped"; return; fi
+    if ! command -v "${REEL_PLYMOUTH:-plymouth}" >/dev/null; then
+        warn "plymouth isn't installed: the box starts with text (sudo apt install plymouth, then run this again)"
+        return
+    fi
+
+    # The picture: reely's theme, the default one.
+    local theme="$PLYMOUTH_THEMES/reely"
+    mkdir -p "$theme"
+    cp "$SPLASH_THEME"/reely.plymouth "$SPLASH_THEME"/reely.script "$SPLASH_THEME"/splash.png "$theme/"
+    mkdir -p "$(dirname "$PLYMOUTH_CONF")"
+    {
+        echo "# Written by reely-setup: reely's picture while the box starts."
+        echo "[Daemon]"
+        echo "Theme=reely"
+        echo "ShowDelay=0"
+        echo "DeviceTimeout=8"
+    } > "$PLYMOUTH_CONF"
+    # Ubuntu picks the theme through an alternative (its start-up files take
+    # none at all without one); Debian reads the file above.
+    local alt=${REEL_UPDATE_ALTERNATIVES:-update-alternatives}
+    if $alt --query default.plymouth >/dev/null 2>&1 \
+            || grep -qs 'alternatives --query default.plymouth' "${REEL_PLYMOUTH_HOOK:-/usr/share/initramfs-tools/hooks/plymouth}"; then
+        $alt --quiet --install "$PLYMOUTH_THEMES/default.plymouth" default.plymouth \
+            "$theme/reely.plymouth" 200 >/dev/null
+        $alt --quiet --set default.plymouth "$theme/reely.plymouth" >/dev/null
+    fi
+
+    # The boot menu hidden (Esc in that second shows it), the kernel quiet.
+    # Kept apart from /etc/default/grub: delete this file and run update-grub
+    # to undo it.
+    local args="quiet splash loglevel=3 udev.log_level=3 rd.udev.log_level=3 vt.global_cursor_default=0"
+    # Intel: keep the screen mode the firmware set, so the TV doesn't blank
+    # and re-sync on the way in (older chips don't do it by themselves).
+    [ "$GPU" = intel ] && args="$args i915.fastboot=1"
+    mkdir -p "$(dirname "$GRUB_DROPIN")"
+    {
+        echo "# Written by reely-setup: start quietly into reely's picture."
+        echo "# To undo: delete this file, then sudo update-grub"
+        echo "GRUB_TIMEOUT=1"
+        echo "GRUB_TIMEOUT_STYLE=hidden"
+        echo "GRUB_GFXPAYLOAD_LINUX=keep"
+        echo "GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT $args\""
+    } > "$GRUB_DROPIN"
+
+    # Rebuilding the boot files takes a while: only when something changed.
+    local sum
+    sum=$(cat "$theme"/reely.plymouth "$theme"/reely.script "$theme"/splash.png "$PLYMOUTH_CONF" "$GRUB_DROPIN" \
+          | sha256sum | cut -d' ' -f1)
+    if [ -f "$BOOT_STAMP" ] && [ "$(cat "$BOOT_STAMP")" = "$sum" ]; then
+        ok "reely's picture while starting (unchanged)"
+        return
+    fi
+    local failed=0
+    ${REEL_UPDATE_INITRAMFS:-update-initramfs} -u >/dev/null 2>&1 || failed=1
+    ${REEL_UPDATE_GRUB:-update-grub} >/dev/null 2>&1 || failed=1
+    if [ "$failed" = 1 ]; then
+        warn "couldn't rebuild the boot files (update-initramfs -u, update-grub): the old start-up screen stays for now"
+        return
+    fi
+    mkdir -p "$(dirname "$BOOT_STAMP")"
+    echo "$sum" > "$BOOT_STAMP"
+    ok "reely's picture while starting, boot menu hidden (Esc while starting shows it)"
+    ok "from the next boot; to undo: sudo rm $GRUB_DROPIN && sudo update-grub"
+}
+boot_screen
+
+# ---------------------------------------------------------------------------
+# What to know, shown before reely starts: started from the TV's own
+# console, starting it ends this session (it takes over that screen).
+
+ADDR=$(hostname -I 2>/dev/null | awk '{print $1}')
+PORT=$(as_reely cat "$CONF" 2>/dev/null | tr -d '\r' \
+       | awk -F= '/^\[/{s=($0=="[web]")} s && $1~/^[ \t]*port[ \t]*$/{gsub(/[ \t]/,"",$2); print $2}' || true)
+PORT=${PORT:-8080}
+echo
+echo "   Phone remote and settings:  http://${ADDR:-this-box}:$PORT   user reely"
+[ -n "$WEB_PASSWORD" ] && echo "                                password ${B}$WEB_PASSWORD${N} (write it down; change it there)"
+if [ "$PANEL" = 1 ]; then
+    echo
+    echo "   With the panel on this machine:"
+    echo "   - reely now has the screen (tty1), instead of the panel's console there."
+    echo "     Ctrl+Alt+F2 gives a text console; the panel is in the browser as before."
+    echo "   - The panel's firewall decides who reaches reely's web page: allow TCP $PORT"
+    echo "     from the LAN on its Firewall page to use it from your phone."
+    echo "   - Jellyfin on this machine is found by itself; if not, its address is"
+    echo "     http://127.0.0.1:8096"
+fi
+if command -v ss >/dev/null && [ "$PORT" != 0 ] \
+        && ss -ltnpH "( sport = :$PORT )" 2>/dev/null | grep -v '"reely"' | grep . >/dev/null; then
+    warn "something else already listens on port $PORT: set [web] port in $CONF"
+fi
+echo "   Logs: sudo journalctl -t reely -f${UPDATE_HINT:+      Update: $UPDATE_HINT}"
+
+step "Start"
+ON_TTY1=0
+[ "${REEL_TTY:-$(tty 2>/dev/null || true)}" = /dev/tty1 ] && ON_TTY1=1
+if [ "$START" = 0 ] || in_chroot; then
+    ok "reely starts at the next boot"
+elif [ "$FIRSTBOOT" = 1 ]; then
+    systemctl --no-block start reely.service      # takes over this screen
+    ok "starting reely"
+elif [ "$ON_TTY1" = 1 ]; then
+    ok "installed; not started from here: it would take over this console"
+    ok "reboot, or run: sudo systemctl restart reely (from ssh, or here to end this session)"
+else
+    systemctl restart reely.service
+    ok "reely (re)started"
+fi

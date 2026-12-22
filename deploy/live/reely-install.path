@@ -1,0 +1,12 @@
+# reely's live stick: starts the installer when reely asks (from the TV or
+# the phone) by dropping a request in its inbox.
+[Unit]
+Description=reely: wait for install requests
+ConditionKernelCommandLine=boot=live
+
+[Path]
+PathExists=/var/lib/reely-install/inbox/request
+Unit=reely-install.service
+
+[Install]
+WantedBy=paths.target

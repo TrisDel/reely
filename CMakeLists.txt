@@ -1,0 +1,159 @@
+cmake_minimum_required(VERSION 3.21)
+project(reely VERSION 0.18.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+option(REEL_SANITIZE "Build with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
+option(REEL_WERROR "Treat warnings in reely's own sources as errors" ON)
+option(REEL_BUILD_TESTS "Build the test programs in tests/" OFF)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Quick Network OpenGL DBus)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+pkg_check_modules(VA REQUIRED IMPORTED_TARGET libva libva-drm)
+
+qt_standard_project_setup(REQUIRES 6.5)
+
+# The web management UI needs Qt's HTTP server module (Debian:
+# qt6-httpserver-dev). Optional: reely builds and runs fine without it.
+option(REEL_WEB "Build the web management interface" ON)
+# Find the module directly: a second umbrella find_package(Qt6) with extra
+# components doesn't reliably pick them up on every distro's packaging.
+find_package(Qt6HttpServer QUIET)
+find_package(Qt6WebSockets QUIET)
+if(REEL_WEB AND TARGET Qt6::HttpServer AND TARGET Qt6::WebSockets)
+    set(REEL_HAVE_WEB TRUE)
+elseif(REEL_WEB)
+    message(STATUS "Qt6 HttpServer not found - building without the web management interface")
+endif()
+
+# reely's own C++ sources. Warnings are strict for these only, not for the
+# code Qt generates (type registrations, QML cache), which we don't control.
+set(REEL_SOURCES
+    src/library/LibraryClient.h    src/library/LibraryClient.cpp
+    src/library/Backend.h          src/library/Backend.cpp
+    src/library/JellyfinBackend.h  src/library/JellyfinBackend.cpp
+    src/library/PlexBackend.h      src/library/PlexBackend.cpp
+    src/library/PlexLink.h         src/library/PlexLink.cpp
+    src/library/MediaItem.h        src/library/MediaItem.cpp
+    src/library/ItemListModel.h    src/library/ItemListModel.cpp
+    src/library/HomeModel.h        src/library/HomeModel.cpp
+    src/library/ItemDetails.h      src/library/ItemDetails.cpp
+    src/library/DeviceProfile.h    src/library/DeviceProfile.cpp
+    src/core/HardwareCaps.h         src/core/HardwareCaps.cpp
+    src/core/RefreshRate.h          src/core/RefreshRate.cpp
+    src/core/DisplayMode.h          src/core/DisplayMode.cpp
+    src/input/RemoteInput.h         src/input/RemoteInput.cpp
+    src/input/RemoteControl.h       src/input/RemoteControl.cpp
+    src/core/AudioLevel.h           src/core/AudioLevel.cpp
+    src/core/SleepBlocker.h         src/core/SleepBlocker.cpp
+    src/core/NowPlaying.h
+    src/player/MpvItem.h            src/player/MpvItem.cpp
+    src/player/Tracks.h             src/player/Tracks.cpp
+    src/player/TrackMemory.h        src/player/TrackMemory.cpp
+    src/highlights/HighlightCore.h        src/highlights/HighlightCore.cpp
+    src/highlights/HighlightListModel.h   src/highlights/HighlightListModel.cpp
+    src/highlights/HighlightsProvider.h   src/highlights/HighlightsProvider.cpp
+    src/games/GameLibrary.h         src/games/GameLibrary.cpp
+    src/games/BoxArt.h              src/games/BoxArt.cpp
+    src/ui/QrCode.h                 src/ui/QrCode.cpp
+    src/ui/BoxInfo.h                src/ui/BoxInfo.cpp
+    src/core/Installer.h            src/core/Installer.cpp
+)
+
+if(REEL_HAVE_WEB)
+    list(APPEND REEL_SOURCES src/web/WebServer.h src/web/WebServer.cpp src/web/PadHub.h src/web/PadHub.cpp)
+endif()
+
+qt_add_executable(reely
+    src/main.cpp
+    src/core/DiskCacheNamFactory.h
+    # Nayuki's QR Code generator (MIT), as published: not held to reely's warnings.
+    src/third_party/qrcodegen/qrcodegen.hpp src/third_party/qrcodegen/qrcodegen.cpp
+)
+
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(reely
+    URI Reely
+    VERSION 1.0
+    SOURCES ${REEL_SOURCES}
+    QML_FILES
+        qml/Main.qml
+        qml/Theme.qml
+        qml/LoginView.qml
+        qml/AddServerView.qml
+        qml/PlexSignInView.qml
+        qml/HomeView.qml
+        qml/AppsHome.qml
+        qml/AppIcon.qml
+        qml/MediaRow.qml
+        qml/PosterCard.qml
+        qml/Backdrop.qml
+        qml/GridPage.qml
+        qml/HighlightsView.qml
+        qml/GamesView.qml
+        qml/SearchView.qml
+        qml/GamesSetupView.qml
+        qml/InstallView.qml
+        qml/ConnectView.qml
+        qml/DetailView.qml
+        qml/DetailButton.qml
+        qml/ActionMenu.qml
+        qml/ServerPicker.qml
+        qml/PeopleRow.qml
+        qml/TrackPanel.qml
+        qml/Screensaver.qml
+        qml/PlayerView.qml
+        qml/Intro.qml
+        qml/segments.js
+    RESOURCES
+        icons/reely.png
+        icons/nba.png
+        icons/mlb.png
+        icons/games.png
+        icons/install.png
+        intro/end.png
+        intro/bloom.png
+        intro/tile.png
+        intro/ring-hot.png
+        intro/ring-rest.png
+        intro/play.png
+        intro/spark.png
+)
+
+# The generated QML type registrations include headers by bare name.
+target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/web src/games src/ui)
+target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
+target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
+if(REEL_HAVE_WEB)
+    qt_add_resources(reely "webui" PREFIX "/" FILES web/index.html)
+    target_link_libraries(reely PRIVATE Qt6::HttpServer Qt6::WebSockets)
+    target_compile_definitions(reely PRIVATE REEL_WEB)
+endif()
+
+# --- Guardrails -------------------------------------------------------------
+set(REEL_WARNINGS -Wall -Wextra -Wshadow=local -Wnon-virtual-dtor -Woverloaded-virtual)
+if(REEL_WERROR)
+    list(APPEND REEL_WARNINGS -Werror)
+endif()
+foreach(src IN LISTS REEL_SOURCES ITEMS src/main.cpp)
+    if(src MATCHES "\\.cpp$")
+        set_source_files_properties(${src} PROPERTIES COMPILE_OPTIONS "${REEL_WARNINGS}")
+    endif()
+endforeach()
+
+if(REEL_SANITIZE)
+    # Run with ASAN_OPTIONS=detect_leaks=0: GPU drivers leak by design at exit.
+    set(REEL_SAN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+    target_compile_options(reely PRIVATE ${REEL_SAN_FLAGS})
+    target_link_options(reely PRIVATE ${REEL_SAN_FLAGS})
+endif()
+
+if(REEL_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+install(TARGETS reely RUNTIME DESTINATION bin)

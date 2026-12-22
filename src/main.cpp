@@ -1,0 +1,80 @@
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
+#include <clocale>
+
+#include "core/DiskCacheNamFactory.h"
+#include "core/DisplayMode.h"
+#include "core/Installer.h"
+#include "input/RemoteControl.h"
+#include "library/LibraryClient.h"
+#include "input/RemoteInput.h"
+#ifdef REEL_WEB
+#include "web/WebServer.h"
+#endif
+
+int main(int argc, char *argv[])
+{
+    // mpv renders through OpenGL inside the Qt Quick scene graph.
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+
+    // On X11 (or XWayland), Qt uses GLX by default, and mpv can't hand VA-API
+    // frames to GLX directly. EGL lets the GPU-decoded frames stay on the GPU.
+    // Has no effect on Wayland (the box) where EGL is already used.
+    if (!qEnvironmentVariableIsSet("QT_XCB_GL_INTEGRATION"))
+        qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
+
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setOrganizationName(QStringLiteral("reely"));
+    QGuiApplication::setApplicationName(QStringLiteral("reely"));
+    QGuiApplication::setApplicationVersion(QStringLiteral(REEL_VERSION));
+    qInfo("reely %s", REEL_VERSION);
+
+    // libmpv requires the C numeric locale (Qt may have changed it).
+    std::setlocale(LC_NUMERIC, "C");
+
+    // This is a TV app: never show a mouse cursor.
+    if (!qEnvironmentVariableIsSet("REEL_SHOW_CURSOR"))
+        QGuiApplication::setOverrideCursor(Qt::BlankCursor);
+
+    DiskCacheNamFactory namFactory; // must outlive the engine
+    QQmlApplicationEngine engine;
+    engine.setNetworkAccessManagerFactory(&namFactory);
+
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
+                     &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    engine.loadFromModule("Reely", "Main");
+    if (engine.rootObjects().isEmpty())
+        return 1;
+
+    // The screen mode for reely itself: a 4K TV that the box can drive at
+    // 30 Hz at most runs at 1080p 60 Hz instead (see RefreshRate::uiMode).
+    if (auto *display = engine.singletonInstance<DisplayMode *>("Reely", "Display"))
+        display->setUpScreen();
+
+    // Long-press handling for the remote (see RemoteInput.h).
+    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+        auto *input = new RemoteInput(window, &app);
+#ifdef REEL_WEB
+        // The phone remote (web page) presses keys in this window.
+        WebServer::setRemote(new RemoteControl(window, &app));
+#endif
+        // Main.qml's idle timer (screensaver) restarts on any key.
+        QObject::connect(input, &RemoteInput::activity, window,
+                         [window] { QMetaObject::invokeMethod(window, "userActivity"); });
+    }
+
+#ifdef REEL_WEB
+    // The phone remote lists, adds and switches Jellyfin servers through it.
+    WebServer::setJellyfin(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
+    // On the live stick, the page installs reely on the box (registers itself).
+    engine.singletonInstance<Installer *>("Reely", "Installer");
+    // The management UI: a phone/browser on the LAN configures the box.
+    // Does nothing when [web] enabled=false in reely.conf.
+    WebServer webServer;
+    QObject::connect(&webServer, &WebServer::restartRequested, &app, [] { QCoreApplication::exit(0); });
+#endif
+
+    return app.exec();
+}

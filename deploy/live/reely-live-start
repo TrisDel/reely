@@ -1,0 +1,26 @@
+#!/bin/sh
+# reely's live stick, before reely starts: the first time the stick starts
+# on a box (or another box than last time), reely-setup checks that box's
+# video decoding and sound, and makes the web page's password on the very
+# first start. Settings written for the previous box go first. Offline: the
+# stick has yt-dlp and Deno already.
+set -u
+STAMP=/var/lib/reely/live-box
+id=$(cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/board_name \
+         /sys/class/dmi/id/product_uuid 2>/dev/null | sha256sum | cut -d' ' -f1)
+[ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$id" ] && exit 0
+
+# The graphics and sound show up a moment after boot.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    ls /dev/dri/renderD* >/dev/null 2>&1 && [ -r /proc/asound/cards ] && break
+    sleep 0.5
+done
+if [ -f /etc/asound.conf ] && grep -q 'Written by reely-setup' /etc/asound.conf; then
+    rm -f /etc/asound.conf
+fi
+rm -f /etc/systemd/system/reely.service.d/vaapi.conf
+if /usr/sbin/reely-setup --no-start --keep-boot --offline; then
+    mkdir -p "${STAMP%/*}"
+    echo "$id" > "$STAMP"
+fi
+exit 0

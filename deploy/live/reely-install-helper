@@ -1,0 +1,485 @@
+#!/usr/bin/python3 -I
+"""reely's installer, on the live stick only. Runs as root
+(reely-install.service), started by reely-install.path when reely drops a
+request into /var/lib/reely-install/inbox.
+
+reely itself is a plain user. This helper does three things for it, and
+nothing else: list the box's disks, install the running system (the
+stick's, with everything set up while trying it) onto one of them, and
+restart the box. It never touches the stick it runs from.
+
+Requests, written by reely (anything else is refused):
+    {"id": "...", "action": "disks"}
+    {"id": "...", "action": "install", "disk": "/dev/nvme0n1",
+     "admin": {"name": "...", "password": "...", "key": "ssh-ed25519 ..."}}   (admin optional)
+    {"id": "...", "action": "reboot"}
+
+Progress goes to /var/lib/reely-install/status.json (readable by reely):
+{"id", "action", "state": working|done|failed, "step", "percent",
+"message", "disks", "updated"}; the details to last.log there.
+"""
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+
+STATE = os.environ.get("REEL_INSTALL_STATE", "/var/lib/reely-install")
+INBOX = os.path.join(STATE, "inbox")
+REQUEST = os.path.join(INBOX, "request")
+STATUS = os.path.join(STATE, "status.json")
+LOG = os.path.join(STATE, "last.log")
+MEDIUM = os.environ.get("REEL_LIVE_MEDIUM", "/run/live/medium")
+SOURCE = os.environ.get("REEL_INSTALL_SOURCE", "/")
+TARGET = os.environ.get("REEL_INSTALL_TARGET", "/run/reely-install/target")
+DEBS = os.environ.get("REEL_INSTALL_DEBS", "/usr/share/reely/live/debs")
+EFI_FIRMWARE = os.environ.get("REEL_EFI_DIR", "/sys/firmware/efi")
+LSBLK = os.environ.get("REEL_LSBLK", "lsblk")
+FINDMNT = os.environ.get("REEL_FINDMNT", "findmnt")
+MIN_BYTES = 7_500_000_000           # an "8 GB" eMMC is a little under 8 GiB
+
+ENV = dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C", DEBIAN_FRONTEND="noninteractive", HOME="/root")
+if "REEL_INSTALL_STATE" in os.environ:     # tests: their stand-ins
+    ENV = dict(os.environ, **{k: v for k, v in ENV.items() if k != "PATH"})
+
+
+class Failure(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- status
+class Status:
+    def __init__(self, request_id, action):
+        self.data = {"id": request_id, "action": action, "state": "working", "step": "preparing",
+                     "percent": 0, "message": "", "disks": []}
+        self.last = 0.0
+
+    def set(self, force=False, **fields):
+        self.data.update(fields)
+        now = time.monotonic()
+        if not force and now - self.last < 0.25:
+            return
+        self.last = now
+        self.data["updated"] = int(time.time())
+        tmp = STATUS + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.data, f)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, STATUS)
+
+
+def check_state_dir():
+    st = os.lstat(STATE)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+        sys.exit("reely-install: %s must be a folder of root's that only root can write to" % STATE)
+
+
+NAME_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+KEY_RE = re.compile(r"(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]{16,}( [^\r\n]{0,200})?")
+RESERVED = {"root", "reely", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp",
+            "proxy", "www-data", "backup", "list", "irc", "nobody", "messagebus", "avahi", "sshd",
+            "systemd-network", "systemd-resolve", "systemd-timesync", "admin", "sudo", "adm"}
+
+
+def check_admin(admin):
+    """The admin login, checked; None for none. Raises ValueError."""
+    if admin is None:
+        return None
+    if not isinstance(admin, dict):
+        raise ValueError("admin")
+    name = admin.get("name") or ""
+    password = admin.get("password") or ""
+    key = (admin.get("key") or "").strip()
+    if not isinstance(name, str) or not isinstance(password, str) or not isinstance(key, str):
+        raise ValueError("admin")
+    if not name and not password and not key:
+        return None
+    if not NAME_RE.fullmatch(name) or name in RESERVED:
+        raise ValueError("name")
+    if not password and not key:
+        raise ValueError("password or key")
+    if password and (len(password) < 6 or len(password) > 200 or "\n" in password or "\r" in password):
+        raise ValueError("password")
+    if key and not KEY_RE.fullmatch(key):
+        raise ValueError("key")
+    return {"name": name, "password": password, "key": key}
+
+
+def take_request():
+    data = None
+    try:
+        fd = os.open(REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_size <= 8192:
+                data = os.read(fd, 8193)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+    try:
+        if os.path.isdir(REQUEST) and not os.path.islink(REQUEST):
+            os.rmdir(REQUEST)
+        else:
+            os.unlink(REQUEST)
+    except OSError:
+        pass
+    if data is None or len(data) > 8192:
+        return None
+    try:
+        req = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(req, dict):
+        return None
+    rid, action = req.get("id"), req.get("action")
+    if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid):
+        return None
+    if action not in ("disks", "install", "reboot"):
+        return None
+    out = {"id": rid, "action": action}
+    if action == "install":
+        disk = req.get("disk")
+        if not isinstance(disk, str) or not re.fullmatch(r"/dev/[a-z0-9]{2,16}", disk):
+            return None
+        try:
+            out["admin"] = check_admin(req.get("admin"))
+        except ValueError:
+            return None
+        out["disk"] = disk
+    return out
+
+
+# ---------------------------------------------------------------- running things
+def run(args, log=None, check=True, input=None):
+    if log:
+        log.write("$ %s\n" % " ".join(args))
+        log.flush()
+    p = subprocess.run(args, env=ENV, input=input, stdin=None if input is not None else subprocess.DEVNULL,
+                       capture_output=True, text=True)
+    if log:
+        if p.stdout:
+            log.write(p.stdout[-4000:])
+        if p.stderr:
+            log.write(p.stderr[-4000:])
+        log.flush()
+    if check and p.returncode != 0:
+        raise Failure("%s failed: %s" % (os.path.basename(args[0]), (p.stderr or p.stdout).strip()[-300:]))
+    return p
+
+
+def in_target(args, log, check=True, input=None):
+    return run(["chroot", TARGET] + args, log, check, input)
+
+
+# ---------------------------------------------------------------- disks
+def live_disk():
+    """The disk the stick's system runs from, by name (sdb), or None."""
+    p = run([FINDMNT, "-no", "SOURCE", MEDIUM], check=False)
+    source = p.stdout.strip().splitlines()[0] if p.returncode == 0 and p.stdout.strip() else ""
+    if not source.startswith("/dev/"):
+        return None
+    p = run([LSBLK, "-ndo", "PKNAME", source], check=False)
+    return (p.stdout.strip() or os.path.basename(source)) if p.returncode == 0 else None
+
+
+def human_size(n):
+    gb = n / 1e9
+    if gb >= 1000:
+        return "%g TB" % round(gb / 1000, 1)
+    return "%d GB" % round(gb)
+
+
+def describe(dev):
+    name = dev.get("name") or ""
+    tran = (dev.get("tran") or "").lower()
+    if name.startswith("mmcblk"):
+        kind = "Internal eMMC"
+    elif tran == "nvme" or name.startswith("nvme"):
+        kind = "NVMe SSD"
+    elif tran == "usb":
+        kind = "USB disk"
+    elif tran in ("sata", "ata", "sas"):
+        kind = "Hard disk" if str(dev.get("rota")) in ("1", "True", "true") else "SATA SSD"
+    else:
+        kind = "Disk"
+    contents = "empty"
+    found = set()
+    for child in dev.get("children") or []:
+        fs = (child.get("fstype") or "").lower()
+        label = child.get("label") or ""
+        plabel = (child.get("partlabel") or "").lower()
+        if fs == "ntfs" or "microsoft" in plabel or plabel == "basic data partition":
+            found.add("Windows")
+        elif label == "reely-root":
+            found.add("reely")
+        elif fs in ("ext4", "ext3", "ext2", "btrfs", "xfs"):
+            found.add("Linux")
+        else:
+            found.add("data")
+    for what in ("Windows", "reely", "Linux", "data"):
+        if what in found:
+            contents = what
+            break
+    return kind, contents
+
+
+def list_disks():
+    p = run([LSBLK, "-J", "-b", "-o", "NAME,PATH,SIZE,MODEL,TRAN,RO,TYPE,ROTA,FSTYPE,LABEL,PARTLABEL"], check=False)
+    if p.returncode != 0:
+        raise Failure("Couldn't list the disks: %s" % p.stderr.strip()[-200:])
+    devices = json.loads(p.stdout).get("blockdevices") or []
+    stick = live_disk()
+    disks = []
+    for dev in devices:
+        if dev.get("type") != "disk" or str(dev.get("ro")) in ("1", "True", "true"):
+            continue
+        name = dev.get("name") or ""
+        if name == stick or re.match(r"(loop|ram|zram|sr|fd|nbd)", name) or re.search(r"boot\d$|rpmb$", name):
+            continue
+        size = int(dev.get("size") or 0)
+        if size < MIN_BYTES:
+            continue
+        kind, contents = describe(dev)
+        disks.append({"path": dev.get("path") or "/dev/" + name, "name": name, "size": size,
+                      "sizeText": human_size(size), "kind": kind, "model": (dev.get("model") or "").strip(),
+                      "contents": contents})
+    return disks
+
+
+# ---------------------------------------------------------------- install
+def partition_path(disk, n):
+    return "%s%s%d" % (disk, "p" if disk[-1].isdigit() else "", n)
+
+
+def umount_all(log):
+    for path in ("boot/efi", "sys/firmware/efi/efivars", "dev/pts", "dev", "proc", "sys", "run", ""):
+        target = os.path.join(TARGET, path) if path else TARGET
+        if os.path.ismount(target):
+            run(["umount", "-R", target], log, check=False)
+
+
+def copy_system(log, status):
+    """rsync of the running system: 3% .. 88%."""
+    excludes = ["/proc/*", "/sys/*", "/dev/*", "/run/*", "/tmp/*", "/mnt/*", "/media/*", "/lost+found",
+                "/var/tmp/*", "/var/cache/apt/archives/*.deb", "/var/lib/reely-install/*",
+                "/usr/share/reely/live", "/swapfile", "/etc/fstab"]
+    args = ["rsync", "-aHAXx", "--numeric-ids", "--no-inc-recursive", "--info=progress2"]
+    args += ["--exclude=%s" % e for e in excludes]
+    args += [SOURCE.rstrip("/") + "/", TARGET + "/"]
+    log.write("$ %s\n" % " ".join(args))
+    log.flush()
+    proc = subprocess.Popen(args, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    buf = b""
+    while True:
+        chunk = proc.stdout.read(256)
+        if not chunk:
+            break
+        buf += chunk
+        parts = re.split(rb"[\r\n]", buf)
+        buf = parts.pop()
+        for line in parts:
+            m = re.search(rb"\s(\d{1,3})%", line)
+            if m:
+                status.set(step="copying", percent=3 + round(int(m.group(1)) * 0.85))
+    err = proc.stderr.read().decode(errors="replace")
+    code = proc.wait()
+    if err:
+        log.write(err[-6000:])
+    # 24: some files vanished while copying (logs): harmless.
+    if code not in (0, 24):
+        raise Failure("Copying the system failed (rsync %d): %s" % (code, err.strip()[-200:]))
+
+
+def install(status, req, log):
+    disk = req["disk"]
+    if not os.path.isdir(MEDIUM):
+        raise Failure("This isn't running from reely's USB stick.")
+    status.set(step="preparing", percent=1, force=True)
+    disks = {d["path"]: d for d in list_disks()}
+    if disk not in disks:
+        raise Failure("That disk can't be used (it's gone, too small, or the stick itself).")
+    log.write("installing on %s: %s\n" % (disk, json.dumps(disks[disk])))
+    efi = os.path.isdir(EFI_FIRMWARE)
+
+    # Nothing of the disk in use: swap off, unmounted.
+    p = run([LSBLK, "-lnpo", "PATH,MOUNTPOINTS", disk], log, check=False)
+    for line in p.stdout.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) == 2 and fields[1].strip():
+            if fields[1].strip() == "[SWAP]":
+                run(["swapoff", fields[0]], log, check=False)
+            else:
+                run(["umount", fields[0]], log, check=False)
+
+    # The disk: GPT with a BIOS boot partition, the EFI system partition and
+    # the system. Everything that was on it is gone.
+    run(["wipefs", "-a", "-f", disk], log, check=False)
+    run(["sgdisk", "-Z", disk], log, check=False)
+    run(["sgdisk", "-n", "1:1M:+1M", "-t", "1:EF02", "-c", "1:bios",
+         "-n", "2:0:+512M", "-t", "2:EF00", "-c", "2:EFI",
+         "-n", "3:0:0", "-t", "3:8304", "-c", "3:reely", disk], log)
+    run(["partx", "-u", disk], log, check=False)
+    run(["udevadm", "settle"], log, check=False)
+    esp, root = partition_path(disk, 2), partition_path(disk, 3)
+    for _ in range(50):
+        if os.path.exists(esp) and os.path.exists(root):
+            break
+        time.sleep(0.2)
+    else:
+        raise Failure("The new partitions didn't appear.")
+    run(["wipefs", "-a", "-f", esp], log, check=False)
+    run(["wipefs", "-a", "-f", root], log, check=False)
+    run(["mkfs.vfat", "-F", "32", "-n", "REELYEFI", esp], log)
+    run(["mkfs.ext4", "-F", "-q", "-L", "reely-root", root], log)
+    status.set(step="copying", percent=3, force=True)
+
+    os.makedirs(TARGET, exist_ok=True)
+    run(["mount", root, TARGET], log)
+    try:
+        os.makedirs(os.path.join(TARGET, "boot/efi"), exist_ok=True)
+        run(["mount", esp, os.path.join(TARGET, "boot/efi")], log)
+        copy_system(log, status)
+        status.set(step="setting up", percent=89, force=True)
+        set_up(status, disk, esp, root, efi, req.get("admin"), log)
+        run(["sync"], log, check=False)
+    finally:
+        umount_all(log)
+    status.set(state="done", step="installed", percent=100, force=True)
+
+
+def uuid_of(dev, log):
+    return run(["blkid", "-s", "UUID", "-o", "value", dev], log).stdout.strip()
+
+
+def set_up(status, disk, esp, root, efi, admin, log):
+    T = TARGET
+    with open(os.path.join(T, "etc/fstab"), "w") as f:
+        f.write("# reely, installed from the live stick\n")
+        f.write("UUID=%s  /          ext4  errors=remount-ro  0 1\n" % uuid_of(root, log))
+        f.write("UUID=%s  /boot/efi  vfat  umask=0077         0 1\n" % uuid_of(esp, log))
+    for d in ("proc", "sys", "dev", "run"):
+        os.makedirs(os.path.join(T, d), exist_ok=True)
+    run(["mount", "--bind", "/proc", os.path.join(T, "proc")], log)
+    run(["mount", "--rbind", "/sys", os.path.join(T, "sys")], log)
+    run(["mount", "--rbind", "/dev", os.path.join(T, "dev")], log)
+    run(["mount", "-t", "tmpfs", "tmpfs", os.path.join(T, "run")], log)
+
+    # The stick's own parts go: live-boot, the installer, the first-start
+    # check (a box that's installed is set up already).
+    for name in ("etc/initramfs-tools/hooks/reely-live", "etc/initramfs-tools/scripts/init-premount/reely-live",
+                 "usr/libexec/reely/reely-install-helper", "usr/libexec/reely/reely-live-start",
+                 "etc/systemd/system/reely-install.path", "etc/systemd/system/reely-install.service",
+                 "etc/systemd/system/reely-live.service", "var/lib/reely/live-box",
+                 "etc/systemd/system/paths.target.wants/reely-install.path",
+                 "etc/systemd/system/multi-user.target.wants/reely-live.service"):
+        try:
+            os.unlink(os.path.join(T, name))
+        except FileNotFoundError:
+            pass
+    shutil.rmtree(os.path.join(T, "var/lib/reely-install"), ignore_errors=True)
+    in_target(["dpkg", "--purge", "live-boot", "live-boot-initramfs-tools"], log, check=False)
+    status.set(percent=91, force=True)
+
+    # The boot loader, for how this box starts: UEFI (with Secure Boot's
+    # shim, and the fallback path that firmware forgetting its boot entries
+    # still finds), or BIOS.
+    debs = os.path.join(T, "tmp/reely-debs")
+    os.makedirs(debs, exist_ok=True)
+    package = "grub-efi-amd64" if efi else "grub-pc"
+    files = [f for f in os.listdir(DEBS) if f.startswith(package + "_") and f.endswith(".deb")]
+    if not files:
+        raise Failure("The stick has no %s package." % package)
+    shutil.copy(os.path.join(DEBS, files[0]), debs)
+    if efi:
+        selections = "grub-efi-amd64 grub2/force_efi_extra_removable boolean true\n"
+    else:
+        by_id = disk
+        p = run(["udevadm", "info", "-q", "symlink", disk], log, check=False)
+        for link in p.stdout.split():
+            if link.startswith("disk/by-id/") and "-part" not in link:
+                by_id = "/dev/" + link
+                break
+        selections = "grub-pc grub-pc/install_devices multiselect %s\n" % by_id
+    in_target(["debconf-set-selections"], log, input=selections)
+    in_target(["dpkg", "-i", "/tmp/reely-debs/" + files[0]], log)
+    shutil.rmtree(debs, ignore_errors=True)
+    status.set(percent=93, force=True)
+    if efi:
+        run(["mount", "-t", "efivarfs", "efivarfs", os.path.join(T, "sys/firmware/efi/efivars")], log, check=False)
+        args = ["grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=debian"]
+        if in_target(args + ["--force-extra-removable"], log, check=False).returncode != 0:
+            in_target(args, log)
+            in_target(args + ["--removable", "--no-nvram"], log)
+    else:
+        in_target(["grub-install", "--target=i386-pc", disk], log)
+    status.set(percent=95, force=True)
+
+    # reely's setup for a disk install: the boot picture and quiet menu for
+    # this box's graphics, then the start-up files.
+    in_target(["/usr/sbin/reely-setup", "--no-start", "--offline"], log, check=False)
+    in_target(["update-initramfs", "-u", "-k", "all"], log)
+    in_target(["update-grub"], log)
+    status.set(percent=98, force=True)
+
+    if admin:
+        name = admin["name"]
+        if in_target(["id", name], log, check=False).returncode != 0:
+            groups = ",".join(g for g in ("sudo", "adm", "video", "render", "audio", "input")
+                              if in_target(["getent", "group", g], log, check=False).returncode == 0)
+            in_target(["useradd", "--create-home", "--shell", "/bin/bash", "--groups", groups, name], log)
+        if admin["password"]:
+            in_target(["chpasswd"], None, input="%s:%s\n" % (name, admin["password"]))
+            log.write("admin %s: password set\n" % name)
+        if admin["key"]:
+            in_target(["install", "-d", "-m", "0700", "-o", name, "-g", name, "/home/%s/.ssh" % name], log)
+            keys = os.path.join(T, "home", name, ".ssh/authorized_keys")
+            with open(keys, "a") as f:
+                f.write(admin["key"] + "\n")
+            in_target(["chown", "%s:%s" % (name, name), "/home/%s/.ssh/authorized_keys" % name], log)
+            os.chmod(keys, 0o600)
+            log.write("admin %s: SSH key added\n" % name)
+    shutil.rmtree(os.path.join(T, "usr/share/reely/live"), ignore_errors=True)
+    in_target(["systemctl", "daemon-reload"], log, check=False)
+
+
+# ---------------------------------------------------------------- main
+def main():
+    check_state_dir()
+    req = take_request()
+    if req is None:
+        return 0
+    status = Status(req["id"], req["action"])
+    status.set(force=True)
+    if req["action"] == "disks":
+        try:
+            status.set(state="done", step="disks", percent=100, disks=list_disks(), force=True)
+        except Failure as e:
+            status.set(state="failed", message=str(e), force=True)
+        return 0
+    if req["action"] == "reboot":
+        status.set(state="done", step="restarting", percent=100, force=True)
+        run(["systemctl", "--no-block", "reboot"], check=False)
+        return 0
+    with open(LOG, "w") as log:
+        os.chmod(LOG, 0o644)
+        log.write("reely install: %s\n" % req["disk"])
+        try:
+            install(status, req, log)
+            log.write("\ninstalled\n")
+        except Failure as e:
+            status.set(state="failed", message=str(e), force=True)
+            log.write("\nfailed: %s\n" % e)
+            return 1
+        except Exception as e:
+            status.set(state="failed", message="Something went wrong: %s" % e, force=True)
+            raise
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

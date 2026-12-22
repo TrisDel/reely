@@ -1,0 +1,313 @@
+#!/usr/bin/python3 -I
+"""reely's Games installer. Runs as root (reely-games.service), started by
+reely-games.path when reely drops a request into /var/lib/reely-games/inbox.
+
+reely itself is a plain user and can't install packages. This helper is its
+only way to, and it does exactly one thing: make the set of installed Games
+packages match the consoles asked for. It knows six packages (RetroArch and
+one libretro core per console) and nothing else, so whatever writes a
+request can at most install or remove those, and switch on Debian's contrib
+and non-free sections (two of the cores live in non-free).
+
+The request, written by reely (any other content is refused):
+    {"id": "<letters, digits, - or _>", "consoles": ["nes", "snes", ...]}
+An empty list removes Games: RetroArch and every core.
+
+Progress goes to /var/lib/reely-games/status.json (root's folder, readable
+by reely): {"id", "state": working|done|failed, "step", "percent",
+"message", "consoles", "missing", "updated"}. apt's output: last.log there.
+"""
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+
+STATE = os.environ.get("REEL_GAMES_STATE", "/var/lib/reely-games")
+INBOX = os.path.join(STATE, "inbox")
+REQUEST = os.path.join(INBOX, "request")
+STATUS = os.path.join(STATE, "status.json")
+LOG = os.path.join(STATE, "last.log")
+SOURCES = os.environ.get("REEL_GAMES_SOURCES", "/etc/apt/sources.list.d/reely-games.sources")
+OS_RELEASE = os.environ.get("REEL_OS_RELEASE", "/etc/os-release")
+KEYRING = os.environ.get("REEL_DEBIAN_KEYRING", "/usr/share/keyrings/debian-archive-keyring.gpg")
+APT_GET = os.environ.get("REEL_APT_GET", "apt-get")
+APT_CACHE = os.environ.get("REEL_APT_CACHE", "apt-cache")
+DPKG_QUERY = os.environ.get("REEL_DPKG_QUERY", "dpkg-query")
+
+EMULATOR = "retroarch"
+# In the order the TV lists them.
+CONSOLES = {
+    "nes": "libretro-nestopia",
+    "snes": "libretro-snes9x",           # non-free
+    "gb": "libretro-gambatte",
+    "gba": "libretro-mgba",
+    "genesis": "libretro-genesisplusgx", # non-free
+}
+ALL_PACKAGES = [EMULATOR] + list(CONSOLES.values())
+
+ENV = dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C", DEBIAN_FRONTEND="noninteractive",
+           APT_LISTCHANGES_FRONTEND="none", HOME="/root")
+if "REEL_GAMES_STATE" in os.environ:         # tests: their stand-ins and settings
+    ENV = dict(os.environ, **{k: v for k, v in ENV.items() if k != "PATH"})
+
+
+class Failure(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- status
+class Status:
+    def __init__(self, request_id):
+        self.data = {"id": request_id, "state": "working", "step": "preparing", "percent": 0,
+                     "message": "", "consoles": [], "missing": []}
+        self.last = 0.0
+
+    def set(self, force=False, **fields):
+        self.data.update(fields)
+        now = time.monotonic()
+        if not force and now - self.last < 0.25:
+            return
+        self.last = now
+        self.data["updated"] = int(time.time())
+        # Root's own folder: written next to it and renamed, never through
+        # anything reely could have put there.
+        tmp = STATUS + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.data, f)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, STATUS)
+
+
+def check_state_dir():
+    # The status and the log are written here as root: the folder must be
+    # ours alone, or a link planted in it would point those writes anywhere.
+    st = os.lstat(STATE)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+        sys.exit("reely-games: %s must be a folder of root's that only root can write to" % STATE)
+
+
+def take_request():
+    """The request's content, or None. The file is always removed (else the
+    path unit would start this again and again)."""
+    data = None
+    try:
+        fd = os.open(REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_size <= 4096:
+                data = os.read(fd, 4097)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+    try:
+        if os.path.isdir(REQUEST) and not os.path.islink(REQUEST):
+            os.rmdir(REQUEST)
+        else:
+            os.unlink(REQUEST)
+    except OSError:
+        pass
+    if data is None or len(data) > 4096:
+        return None
+    try:
+        req = json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(req, dict):
+        return None
+    rid, consoles = req.get("id"), req.get("consoles")
+    if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid):
+        return None
+    if not isinstance(consoles, list) or not all(isinstance(c, str) and c in CONSOLES for c in consoles):
+        return None
+    return rid, [c for c in CONSOLES if c in consoles]
+
+
+# ---------------------------------------------------------------- apt
+def run(args):
+    return subprocess.run(args, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def installed_packages():
+    out = run([DPKG_QUERY, "-W", "-f=${Package}\t${db:Status-Abbrev}\n"] + ALL_PACKAGES).stdout
+    found = set()
+    for line in out.splitlines():
+        name, _, flags = line.partition("\t")
+        if flags.startswith("ii"):
+            found.add(name)
+    return found
+
+
+def candidates(packages):
+    """The packages apt could install."""
+    out = run([APT_CACHE, "policy"] + packages).stdout
+    have, current = set(), None
+    for line in out.splitlines():
+        m = re.match(r"^(\S+):$", line)
+        if m:
+            current = m.group(1)
+        elif current and re.match(r"^\s+Candidate:\s+(?!\(none\))\S", line):
+            have.add(current)
+    return [p for p in packages if p in have]
+
+
+def os_release():
+    info = {}
+    try:
+        with open(OS_RELEASE) as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                info[k] = v.strip('"')
+    except OSError:
+        pass
+    return info
+
+
+def debian_sources(codename):
+    """From apt's own view: the Debian mirror and security mirror in use,
+    and which sections of this release are switched on already."""
+    lines = run([APT_CACHE, "policy"]).stdout.splitlines()
+    mirror = security = None
+    sections = set()
+    for i, line in enumerate(lines):
+        m = re.match(r"^\s*-?\d+\s+(\S+)\s+([^/\s]+)/(\S+)\s+\S+\s+Packages$", line)
+        if not m or i + 1 >= len(lines):
+            continue
+        fields = dict(f.split("=", 1) for f in lines[i + 1].split(None, 1)[-1].split(",") if "=" in f)
+        if fields.get("o") != "Debian":
+            continue
+        uri, suite, section = m.groups()
+        if suite == codename:
+            mirror = mirror or uri
+            sections.add(section)
+        elif suite == codename + "-security":
+            security = security or uri
+    return mirror, security, sections
+
+
+def ensure_sources():
+    """Debian's contrib and non-free, in a file of reely's own. Not on a
+    system that isn't Debian (its packages come from elsewhere)."""
+    info = os_release()
+    codename = info.get("VERSION_CODENAME", "")
+    if info.get("ID") != "debian" or not re.fullmatch(r"[a-z]+", codename):
+        return
+    if os.path.exists(SOURCES):
+        return
+    mirror, security, sections = debian_sources(codename)
+    if {"contrib", "non-free"} <= sections:
+        return
+    mirror = mirror or "http://deb.debian.org/debian"
+    security = security or "http://deb.debian.org/debian-security"
+    signed = "Signed-By: %s\n" % KEYRING if os.path.exists(KEYRING) else ""
+    text = ("# Written by reely when Games was set up: Debian's contrib and non-free\n"
+            "# sections, for the SNES and Mega Drive emulators. Delete it to undo\n"
+            "# (and: sudo apt update).\n"
+            "Types: deb\nURIs: %s\nSuites: %s %s-updates\nComponents: contrib non-free\n%s\n"
+            "Types: deb\nURIs: %s\nSuites: %s-security\nComponents: contrib non-free\n%s"
+            % (mirror, codename, codename, signed, security, codename, signed))
+    tmp = SOURCES + ".reely-tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, SOURCES)
+
+
+def apt(log, args, on_progress):
+    """apt-get with its progress (APT::Status-Fd) handed to on_progress(kind,
+    percent): kind is "download" or "install". Its output goes to the log."""
+    r, w = os.pipe()
+    cmd = [APT_GET, "-y", "-q", "-o", "APT::Status-Fd=%d" % w, "-o", "DPkg::Lock::Timeout=300",
+           "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"] + args
+    log.write("\n$ %s\n" % " ".join(cmd))
+    log.flush()
+    proc = subprocess.Popen(cmd, env=ENV, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                            pass_fds=(w,))
+    os.close(w)
+    with os.fdopen(r, errors="replace") as status:
+        for line in status:
+            kind, _, rest = line.partition(":")
+            parts = rest.split(":", 2)
+            if kind in ("dlstatus", "pmstatus") and len(parts) >= 2:
+                try:
+                    pct = float(parts[1])
+                except ValueError:
+                    continue
+                on_progress("download" if kind == "dlstatus" else "install", max(0.0, min(100.0, pct)))
+    return proc.wait()
+
+
+def last_error():
+    try:
+        with open(LOG, errors="replace") as f:
+            errors = [l.strip()[3:] for l in f if l.startswith("E: ")]
+        return errors[-1] if errors else ""
+    except OSError:
+        return ""
+
+
+# ---------------------------------------------------------------- the work
+def apply(status, consoles, log):
+    have = installed_packages()
+    if consoles:
+        status.set(step="preparing", percent=2, force=True)
+        ensure_sources()
+        if apt(log, ["update"], lambda k, p: status.set(percent=2 + p * 0.06)) != 0:
+            raise Failure("Couldn't reach Debian's servers. Is the box online?")
+        wanted = [EMULATOR] + [CONSOLES[c] for c in consoles]
+        available = candidates(wanted)
+        if EMULATOR not in available:
+            raise Failure("RetroArch isn't available from this system's package sources.")
+        missing = [c for c in consoles if CONSOLES[c] not in available]
+        unwanted = [p for c, p in CONSOLES.items() if c not in consoles and p in have]
+        if unwanted:
+            status.set(step="removing", percent=8, force=True)
+            if apt(log, ["remove"] + unwanted, lambda k, p: status.set(percent=8 + p * 0.02)) != 0:
+                raise Failure("Removing consoles failed: %s" % (last_error() or "see the log"))
+        status.set(step="downloading", percent=10, force=True)
+
+        def progress(kind, pct):
+            if kind == "download":
+                status.set(step="downloading", percent=round(10 + pct * 0.5))
+            else:
+                status.set(step="installing", percent=round(60 + pct * 0.39))
+        if apt(log, ["install", "--no-install-recommends"] + available, progress) != 0:
+            raise Failure("Installing failed: %s" % (last_error() or "see the log"))
+        done = [c for c in consoles if c not in missing]
+        status.set(state="done", step="ready", percent=100, consoles=done, missing=missing, force=True)
+    else:
+        remove = [p for p in ALL_PACKAGES if p in have]
+        status.set(step="removing", percent=5, force=True)
+        if remove and apt(log, ["remove"] + remove, lambda k, p: status.set(percent=round(5 + p * 0.94))) != 0:
+            raise Failure("Removing Games failed: %s" % (last_error() or "see the log"))
+        status.set(state="done", step="removed", percent=100, consoles=[], missing=[], force=True)
+
+
+def main():
+    check_state_dir()
+    request = take_request()
+    if request is None:
+        return 0
+    rid, consoles = request
+    status = Status(rid)
+    status.set(force=True)
+    with open(LOG, "w") as log:
+        os.chmod(LOG, 0o644)
+        log.write("reely Games: %s\n" % (" ".join(consoles) if consoles else "remove"))
+        try:
+            apply(status, consoles, log)
+        except Failure as e:
+            status.set(state="failed", message=str(e), force=True)
+            log.write("\nfailed: %s\n" % e)
+            return 1
+        except Exception as e:          # never leave reely waiting on "working"
+            status.set(state="failed", message="Something went wrong: %s" % e, force=True)
+            raise
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

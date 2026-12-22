@@ -1,0 +1,16 @@
+#!/bin/sh
+# Purging the package: the service files go. The user reely and its home
+# (settings, sign-in, track memory) stay; remove them with: deluser --remove-home reely
+set -e
+if [ "$1" = purge ] || [ "$1" = remove ]; then
+    rm -f /etc/systemd/system/reely.service /etc/systemd/system/reely-games.service \
+          /etc/systemd/system/reely-games.path /etc/systemd/system/reely-gamepad.socket \
+          /etc/systemd/system/reely-gamepad.service
+    rm -f /etc/systemd/system/sockets.target.wants/reely-gamepad.socket
+    rm -f /etc/systemd/system/paths.target.wants/reely-games.path
+    # Purged: the Games installer's state goes too. RetroArch and its cores,
+    # and the contrib/non-free sources file, stay (apt manages those).
+    if [ "$1" = purge ]; then rm -rf /etc/systemd/system/reely.service.d /var/lib/reely-games; fi
+    [ -d /run/systemd/system ] && systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+exit 0

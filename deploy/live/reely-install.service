@@ -1,0 +1,10 @@
+# reely's live stick: lists the box's disks, or installs reely on one of
+# them, when reely asks. Only from the stick; never on an installed box.
+[Unit]
+Description=reely: install on this box
+ConditionKernelCommandLine=boot=live
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/reely/reely-install-helper
+TimeoutStartSec=2h

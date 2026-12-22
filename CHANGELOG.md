@@ -1,0 +1,540 @@
+# Changelog
+
+Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
+`.bundle` works too). The running version is printed at startup
+(`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
+"reel".
+
+## 0.18.0
+The phone app (in `app/`, Expo/React Native; see app/README.md) and what
+reely gives it:
+- Pairing by QR code: the TV's "Connect a phone" code now carries a
+  pairing code (`#pair=...`, valid 10 minutes while the screen shows, void
+  after 10 wrong tries). The app trades it for its own token; a browser
+  that scans it is signed in too. No password typed.
+- `GET /api/info` (no sign-in): the box's name, reely version, API version.
+- Boxes announce themselves on the network (Avahi, `_reely._tcp`), written
+  by reely-setup.
+- Now playing for the app: the picture (`GET /api/remote/artwork`, fetched
+  by reely), audio and subtitle tracks in `/api/remote/state`, and
+  `POST /api/remote/player`: pause, play, seek (to a time, precisely, or by
+  a step), stop, choose a track.
+
+## 0.17.2
+- Connect a phone, from the TV: hold OK on the TV tile. It shows the web
+  page's address (NAME.local and the IP), a QR code, the user and the
+  password, on any box: the stick or installed. "New password" makes a
+  fresh one (OK twice), in use at once; remembered phones sign in again.
+  The way back in when the password is lost, without SSH.
+- The web page's sign-in says so ("Forgot it? On the TV, hold OK on the
+  TV tile"), instead of pointing at `sudo reely-setup`, which never showed
+  it.
+
+## 0.17.1
+- The live stick's web login is the fixed default again, `reely` /
+  `reely`, instead of a password made on its first start (which you could
+  only read on the TV). Change it on the page; installing keeps it.
+
+## 0.17.0
+A live USB stick: try reely on any box, then install it from the TV.
+- `deploy/live/build-live.sh` builds a stick that starts straight into
+  reely (Debian 13, with the drivers and firmware for Intel and AMD boxes;
+  UEFI with Secure Boot, and BIOS). Nothing on the box changes.
+- What you do while running from the stick is kept on it: its first start
+  makes a data partition in the rest of the stick.
+- The Install tile (only on the stick): choose the box's disk, hold OK to
+  erase it and install. It copies the stick's system with everything set
+  up, in a few minutes, offline. Also on the phone/laptop page (Settings →
+  Install), which sets an admin login (SSH, sudo) for the installed box.
+- reely asks for full screen once its window has drawn: newer cage (0.2.1,
+  in Debian's next release) aborted when asked earlier.
+- Boot picture: Plymouth's label add-on (`plymouth-label`) is installed
+  too. Without it Plymouth 24's script themes crash when they start, and
+  the box showed text instead of the picture (0.16.0). On a box set up with
+  0.16.0: `sudo apt install plymouth-label && sudo update-initramfs -u`.
+- reely-setup: `--offline` (no yt-dlp/Deno downloads); on Ubuntu-style
+  systems with no Plymouth theme registered it registers reely's.
+
+## 0.16.0
+Starting up.
+- The box starts quietly: the PC's own logo, then reely's picture (the new
+  icon, its ring still dark) instead of scrolling text, no boot menu (Esc
+  while starting still shows it), no cursor. On Intel graphics the TV keeps
+  its picture mode on the way in. Set up by reely-setup on a box that's
+  just for reely (`--keep-boot`, or the panel on the same machine, leaves
+  the boot alone); undo: `sudo rm /etc/default/grub.d/reely.cfg && sudo update-grub`.
+- reely takes the screen straight from that picture (no text console in
+  between) and plays its start-up animation from it: the dial's ticks light
+  up, the ring ignites, the play button rises, then into the home screen.
+  Any key skips it; "Start-up animation" in the phone's settings turns it
+  off. It waits for the TV when reely switches its mode at start.
+- Plymouth is installed with reely (and recommended by the package).
+- A test fix: the games library no longer leaves the web server pointing
+  at it once it's gone (crashed the web tests now and then).
+
+## 0.15.2
+- New home tiles for TV (reely) and Games.
+- NBA and MLB tiles: no more black square around their rounded corners.
+
+## 0.15.1
+- The last bit of the previous video's frame while the next one starts
+  (0.13.1 left a split second): the picture is now covered until the new
+  video's first frame has actually been drawn, not just decoded.
+
+## 0.15.0
+Plex.
+- Add a server: on first start, and from "Add a server" in the server
+  list, choose Jellyfin or Plex. Servers found on the network are shown on
+  their card (Plex servers are found too).
+- Plex sign-in on the TV: go to plex.tv/link on a phone or computer and
+  enter the code shown (the QR code opens that page). A Plex Home asks
+  "Who's watching?", with a PIN pad for protected users (the phone's
+  number keys work too).
+- Then tick the servers to add: yours and the ones friends share with you.
+  reely checks each address plex.tv knows for a server (its home network
+  first, so a VPN into it works) and ticks the ones it reaches.
+- Plex servers work like Jellyfin ones: home rows (Continue Watching,
+  Next Up, libraries), details with seasons and cast, search, watched
+  marks, the screensaver, and playback, direct when this box decodes the
+  file, otherwise converted by Plex (H.264, up to 1080p). Progress and
+  watched state go back to Plex. Audio and subtitle languages come from
+  the Plex account. Plex has no favorites, so that button is hidden.
+- The server list (TV and phone) shows Jellyfin or Plex per server, and
+  who shares it.
+
+Groundwork for Plex; nothing changes on screen.
+- The media server code is split in two: a neutral library (accounts,
+  home rows, search, details, playback) and one backend per kind of
+  server. Jellyfin is the first; Plex comes next. Saved servers, the one in
+  use, and everything else carry over unchanged.
+
+## 0.13.2
+- 4K TVs at 30 Hz on small boxes (Protectli FW2B): the switch to 1080p
+  60 Hz now also happens after a reboot. reely often starts before the TV
+  is there; it now waits for it (up to a minute and a half) instead of
+  giving up, and checks again whenever the TV re-connects (turned off and
+  on, it picks its own 4K 30 Hz again).
+- Frame rate matching starts from that 1080p mode too: a 23.976 fps film
+  plays at 1080p 24 Hz instead of 4K 24 Hz (too heavy for the box), and
+  afterwards the TV goes back to 1080p 60 Hz rather than 4K 30 Hz.
+
+## 0.13.1
+- Starting a video (a highlight above all, whose stream takes a few
+  seconds to look up) no longer shows the previous video's last frame
+  behind the spinner: the picture stays black until the new video has its
+  first frame.
+
+## 0.13.0
+Search.
+- On the TV home, Search at the top right, beside the server button (Up
+  from the first row). A field on top, a keyboard on the left (letters and
+  digits in a 6x6 grid, then space and delete: quick with the arrows), and
+  the results as you type on the right: Movies, Shows and Episodes, from
+  the server in use. OK opens the details as anywhere; Left from a shelf's
+  first card goes back to the keyboard, Back too. While the field is
+  empty: your recent searches (OK fills them in).
+- The phone: while the TV's search page is up, the remote opens a keyboard
+  sheet by itself: typing there types on the TV, letter by letter, and the
+  sheet lists what the TV found; tap one and the TV opens it. Done closes
+  the sheet until the search page is opened again.
+
+## 0.12.1
+For boxes like the Protectli FW2B (Celeron J3060) on a 4K TV.
+- Smooth films and menus: such a box can drive a 4K TV at 30 Hz at most,
+  and drew every menu and every film frame in 4K, too much for its
+  graphics. When the TV's own mode runs below 50 Hz, reely now switches the
+  screen to the largest mode at 50 Hz or more (1920x1080 at 60 Hz) when it
+  starts; the menus look the same (they scale), films then play at 1080p
+  with the frame rate matched as before. A box that drives 4K at 60 Hz (the
+  GK41) keeps 4K. [display] mode in reely.conf: auto, keep, or a size.
+- No sound: an empty /etc/asound.conf (left by the first install) counted
+  as "there already", so the sound kept going to the analog jack instead
+  of HDMI. reely-setup now writes it when it's empty.
+- Logs: `sudo journalctl -t reely -f`. `journalctl -u reely` never showed
+  reely's own lines: its login session files them under the session, not
+  under reely.service; they're labelled "reely" now.
+
+## 0.12.0
+Box art for the games, and a fix for playing on the phone.
+- The Games shelves show each game's box, like the library's posters:
+  "Recently played" on top, then a shelf per console. A box that isn't
+  card-shaped (US SNES boxes are wide) shows whole, on a dark wash of its
+  console's colour; a game without a picture is a name tile striped in its
+  console's colour. The focused game's clean name underneath ("Star
+  Courier", not "Star Courier (USA).sfc"). A picture arriving, or a game
+  added from the phone, no longer moves the focus.
+- The pictures: the libretro thumbnails project's (those RetroArch shows),
+  found by the game's file name: exactly, else by its name without
+  brackets and punctuation, preferring the game's own region, then USA,
+  World, Europe, Japan, and never a beta's or demo's box. Downloaded when a
+  game is added, kept on the box (~/.local/share/reely/boxart); each
+  console's list of pictures is fetched once a week.
+- On the phone (Settings › Games), each game shows its picture; "No picture
+  found" offers Choose: a search of the pictures by name, a photo from the
+  phone, or keeping the name tile. "…" on a game: change its picture or
+  delete it.
+- Playing along: tapping A or B fast no longer zooms the page (iPhones zoom
+  on double taps whatever the page asks; the pad now cancels the touches
+  itself, and asks Android not to zoom while playing).
+
+## 0.11.2
+- Games can be sent as .zip, as most downloads are: every game inside goes
+  to its console by extension and is unpacked (folders in the zip don't
+  matter; the zip isn't kept). Readmes and the like are ignored; the phone
+  says what came out ("Super Puzzle (USA).sfc · SNES") or why not ("No
+  game in Docs.zip", "Mega Drive / Genesis isn't set up", "needs a
+  password"). Unpacked by Python's zipfile, streamed with the same 64 MB
+  cap per game (and 256 MB per zip), so a zip that lies about its sizes
+  stops there. `PUT /api/games-zip/<file>`.
+
+## 0.11.1
+- Installing and updating from source stopped with "apt offers none of
+  reely's packages" although apt had them all: the check piped apt-cache
+  into `grep -q`, which stops reading at the first match; apt-cache then
+  died of SIGPIPE and, with pipefail, every package counted as missing.
+  The output is captured first now. The same pattern is gone from
+  reely-setup (the web password check, Deno's version, the port check)
+  and the USB builder, and the installer test's stand-in apt-cache now
+  writes the way the real one does, so it would have caught this.
+
+## 0.11.0
+Phones as game controllers.
+- While a game plays, the phone remote's now-playing card shows it with a
+  "Play along" button: it lists Players 1-4 (taken by a controller or a
+  phone, or free) and joins as the next free player. Up to four players;
+  with no controller plugged in, the first phone is Player 1.
+- The pad: sideways, a D-pad (slide your thumb, diagonals too) and the
+  console's own buttons (SNES: A B X Y with L/R; GBA: A B with L/R; NES and
+  Game Boy: A B; Mega Drive: A B C), Select and Start. Upright, the same
+  pad lower down, with "You are Player 2" above it. Presses light up, and
+  buzz on Android.
+- Menu pauses the game for everyone (every phone shows it): Resume, Save
+  state, Load state, Leave, Exit game (asks "for everyone?").
+- The TV shows "Player 2 joined · iPhone" (RetroArch's own message: it has
+  the screen while a game runs).
+- A phone that drops (screen off, Wi-Fi) lets go of every button and keeps
+  its player for 20 seconds to come back.
+- How: the phone keeps a WebSocket to reely (/api/pad); reely asks the box's
+  gamepad helper (reely-gamepad-helper, root, started by its socket
+  /run/reely-gamepad.sock, which only reely may open) for a virtual gamepad
+  through the kernel's uinput. It can only make gamepads: a fixed set of
+  buttons, at most four. RetroArch gets a profile for them ("reely phone
+  pad") and takes commands on its standard input now (pause, save/load
+  state, quit, messages).
+
+Games can be set up from the TV or the phone: no command line.
+- The Games tile says "Not set up · Press OK to set up" (with a small "+")
+  on a box without RetroArch. OK opens a page to tick the consoles: NES,
+  SNES, Game Boy (Color) and Game Boy Advance by default, Mega Drive /
+  Genesis when wanted. "Set up" installs RetroArch and those consoles'
+  emulators from Debian, with a progress bar; you can go back meanwhile
+  and the tile shows the percentage. When it's done, a QR code opens the
+  phone remote's Games page to send game files.
+- Hold OK on the Games tile: Add or remove consoles, Add games from your
+  phone (the QR code again), Remove Games (asks first; game files and saves
+  stay).
+- The phone remote's Settings › Games opens a Games page: set up, follow
+  the progress, then "Add games": pick several files at once, each goes to
+  its console by extension, with its upload progress. The consoles with
+  their games (delete one), add or remove consoles, remove Games.
+- How: reely is a plain user and can't install packages, so it leaves a
+  request for the box's Games installer (reely-games-helper, run as root by
+  reely-games.path, both set up by reely-setup). The installer installs or
+  removes only RetroArch and its five cores, nothing else. The first time
+  it adds Debian's contrib and non-free sections in a file of its own,
+  /etc/apt/sources.list.d/reely-games.sources, using the mirror the box
+  already uses (SNES and Mega Drive live in non-free). Its log:
+  /var/lib/reely-games/last.log.
+
+- Highlights open straight away: the NBA and MLB lists are kept on disk
+  (~/.cache/reely/highlights-nba.json, -mlb.json) and shown as soon as reely
+  starts, instead of being listed from YouTube again every time.
+- Updating asks only for the newest 30 videos and adds what's new to what's
+  kept; the full listing (150) only when nothing is kept, the list is older
+  than the days shown, or the newest 30 are all new. At most every 15
+  minutes per channel, also across restarts; after a failed try, the next
+  visit tries again.
+- No more "Loading" over a list you already have: it stays on screen and
+  changes only when there are new games (the focus stays put otherwise).
+
+## 0.9.1
+- The computer no longer goes to sleep or blanks the screen during a film
+  or highlight (it did on a laptop or desktop). While something plays,
+  reely asks the desktop through its portal (GNOME, KDE...), like a browser
+  playing a video, or systemd-logind where there's no desktop; it lets go
+  on pause, stop or reely's own screensaver. mpv does this itself only in
+  its own window. Logged once as "keeping the computer awake while a video
+  plays (portal|logind)".
+
+## 0.9.0
+More than one Jellyfin server.
+- On the TV home a small button at the top right shows the server in use
+  (Up from the first row). Select lists every server reely is signed in
+  to: green is reachable right now, red isn't, grey is being asked; "In
+  use" marks the current one. Select switches (the library reloads), hold
+  Select removes one, "Add a server" opens the usual sign-in; servers found
+  on the network that aren't added yet are listed to add with one press.
+- The phone remote's settings have a "Jellyfin servers" section: Use,
+  Remove, and Add a server (address, user, password). Adding from the phone
+  doesn't switch the TV away from what it's showing.
+- A server's token is only ever sent to that server.
+- reely.conf: the sign-ins live under [servers] (an array) with
+  [session] active=<id>; the single [session] of 0.8 and before is moved
+  there by itself. API: GET/POST /api/servers, POST /api/servers/<id>/use,
+  DELETE /api/servers/<id>.
+
+## 0.8.2
+- The phone remote has the look of the reely remote design: graphite with
+  reely's orange, a round pad with dots and an orange ring for OK, Mute at
+  the top left, Type and Settings at the top right, Home and Back as round
+  buttons with an orange Play/Pause below them (one row on short screens).
+  Gestures are unchanged: tap, swipe, hold and turn for volume.
+
+## 0.8.1
+- Highlights: a video YouTube refused (403 Forbidden) left the player on
+  screen and the remote couldn't leave it. The player now always closes
+  when a highlight fails.
+- Highlights: the 403 itself. yt-dlp may pick a YouTube client (iOS,
+  visionOS) whose stream addresses only work with that client's
+  User-Agent; reely passed the addresses alone. It now asks yt-dlp for the
+  headers too (`--dump-json`) and sends them. If a stream still doesn't
+  open, it tries once more with a single plain stream before giving up.
+
+## 0.8.0
+The web page is now a **phone remote**. It opens on the remote; the cog
+opens the settings (and games) in a drawer.
+- One screen, no scrolling: a round pad with OK, then Home, Play/Pause,
+  Type and Back (Back on the right, under the thumb). Hold OK for the menu,
+  hold Back for home, hold Play/Pause to stop.
+- The pad: tap an arrow for one step; swipe across it to scroll (a quick
+  flick goes further); hold an arrow until the ring lights up, then turn
+  round it for the volume, and lift to stop. A short guide shows the first
+  time (Settings › This phone shows it again).
+- Volume and mute are reely's own (mpv's volume, kept across restarts in
+  `[state]` in reely.conf), not the TV's. A remote's or keyboard's own
+  volume keys change it too.
+- Type: what you type on the phone goes into the text field on the TV
+  (the Jellyfin sign-in, for one).
+- Now playing: the title and position of the film or highlight.
+- Signing in once is enough: "Remember this phone" gives the phone a token
+  of its own (only its hash is kept, under `[phones]` in reely.conf).
+  "Forget this phone" in the drawer removes it; a new web password signs
+  every phone out. The API: `/api/remote/key`, `text`, `state`, `volume`
+  and `pair` (see WebServer.cpp).
+
+## 0.7.0
+The name is now **reely** (user, service, settings in
+`~/.config/reely/reely.conf`); a box running "reel" is reinstalled, not
+upgraded. New since 0.6.2: the app launcher (TV, NBA, MLB, Games), the NBA
+and MLB highlights apps, the Games app (RetroArch) and the web page for
+settings and ROMs (port 8080).
+
+Installing:
+- **A Debian package, built elsewhere**: `deploy/build-deb.sh` builds
+  `reely_X.Y.Z_amd64.deb` in a Debian 13 container (Docker or Podman, any
+  computer); `sudo apt install ./reely_…deb` on the box adds only what
+  reely needs to run, no compilers or development packages. Its setup
+  (`reely-setup`, shared with the source install) does the user, service,
+  web password, yt-dlp, Deno and the start.
+- Sound on the GK41: the package recommends `firmware-sof-signed` (and
+  install.sh installs it for Intel graphics again). Without it Gemini Lake
+  has no sound card at all, HDMI included. `reely-setup` now checks for a
+  sound card and says what to do when there's none.
+- Sound goes to the HDMI output with the TV on it. ALSA's default is the
+  card's first device, which on the GK41 is the analog jack: films and
+  highlights played in silence. `reely-setup` writes `/etc/asound.conf`
+  (only when there's none) for the HDMI output with a TV, through ALSA's
+  mixer with a large buffer: straight to the hardware, the sound stuttered
+  and dropped out. `[audio] device=` (also on the web page) still picks
+  another output, quoted or not.
+- `[audio] delayMs` (also on the web page) shifts the sound for lip sync.
+- Highlights: in the European morning the lists could come up empty (the
+  US game day is still yesterday there, and uploads dated today were taken
+  for the future).
+- Games are optional: `install.sh --games`, or apt-install RetroArch later.
+- install.sh: found nothing to install on a box whose language isn't
+  English (apt's "Candidate:" is translated), and showed Debian's version
+  as reely's; both fixed.
+- `deploy/install.sh` is simpler: it no longer changes apt sources or the
+  boot menu, keeps the source in `/opt/reely`, builds a copy first (a failed
+  build leaves the installed reely running), and gives the web page a
+  random password (shown at the end) instead of reely/reely.
+- `deploy/update.sh` is back: `sudo /opt/reely/deploy/update.sh
+  reely-X.Y.Z.tar.gz` (or a `.bundle`).
+- Installs Deno and python3: since late 2025 yt-dlp needs a JavaScript
+  runtime to play YouTube.
+- Writes nothing in the `reely` user's home as root (reely.conf and yt-dlp
+  are put there as reely), so a link planted there can't become root.
+- Shows the web address and password before starting reely, and doesn't
+  start it when run on the TV's own console (that would end the session).
+- Replaces a Deno older than 2.3; refuses to run from the build area of a
+  failed build; an existing `password = x` (spaces), CRLF or empty password
+  in reely.conf is handled as QSettings reads it.
+- The service caps reely at 2 GB and makes it the first to go when memory
+  runs out, never Jellyfin or the panel next to it.
+- The USB install's log is no longer readable by everyone (it has the
+  web password).
+- Notices the panel on the same machine and says what to do about the
+  screen, its firewall and Jellyfin.
+- The service starts cage with a login session again (`PAMName=login`),
+  makes way for the console on tty1 and restarts reely whenever it stops;
+  the reconstructed one lacked these, so cage most likely couldn't start.
+- USB stick: builds from an unpacked release as well as a git checkout;
+  asks for your admin password again and refuses `reely` as the admin name
+  (it's the app's own, unprivileged account); `--ssh-key` is back.
+
+Fixes:
+- Building: the QML module and the program were both called `reely` and
+  collided in the build folder; the module is now `Reely`. Missing files
+  restored (`qml/segments.js`, `tests/fake_jellyfin.py`, the installer tests,
+  `tools/split-scenes.sh`; `icons/reely.png` was named `reel.png`).
+- Highlights after a film no longer send your Jellyfin access token to
+  YouTube's servers, and no longer change the film's remembered tracks.
+- Highlights: the separate YouTube audio is attached and selected before
+  track preferences are applied (they ran first, while the video had no
+  audio yet, which could leave a highlight silent).
+- Highlights: choosing another game while one is still loading plays the
+  one chosen last (it could play the first); Back stops the lookup.
+  Scores no longer slip through (5-3, "(120-115 OT)", F/10), nor empty
+  brackets. The NBA list no longer picks up Seahawks, Kings (hockey) or
+  Spurs vs Wolves (football). Games are grouped by the US game day. A
+  failed refresh keeps the list and shows why. yt-dlp's first download
+  works on a fresh box (its folder didn't exist), refuses a web page in
+  place of the program, and a hung update no longer blocks later ones.
+  H.264 streams first.
+- Launcher: the focus no longer jumps back to TV when the highlights
+  refresh. After signing in on the TV you land in the library, Back leaves
+  the sign-in page, and the screensaver no longer covers the Quick Connect
+  code.
+- Web page: Restart works (reely quits and the service starts it again;
+  it used systemctl, which the reely user may not run). Settings are
+  checked (ports, numbers, web addresses) and saved all or nothing. ROM
+  names can't inject script into the page. The first ROM of a system can
+  be uploaded (systems without ROMs were missing), uploads are written
+  safely, and the page says why an upload was refused. The password is no
+  longer sent to the page.
+- Sign-in: a Jellyfin on the same machine is found even behind a firewall
+  that drops discovery broadcasts (reely also asks 127.0.0.1). Back on the
+  password step returns to the first step.
+- Settings written as a list (`nbaKeywords=Lakers, Celtics`,
+  `passthrough=ac3,eac3` without quotes) are read correctly; before, the
+  keyword filter silently turned off.
+- Games: work on ARM boxes (the core folder was the x86 one only), Back
+  leaves a game with one press (also with an existing retroarch.cfg), a
+  crashed emulator is handled once, and a chatty emulator can no longer
+  freeze.
+
+## 0.6.2
+- Track choices are remembered: audio and subtitles you pick in the track
+  panel come back when you resume, and for a series in every next episode
+  (matched by language, forced/SDH and name, since each file numbers its
+  tracks differently). Turning subtitles off is remembered too.
+
+## 0.6.1
+- Home: the "Recently Added" rows are gone; the home screen is Continue
+  Watching (movies, shows), Next Up and Libraries. `recentlyAdded=true`
+  under `[home]` in reel.conf brings them back.
+
+## 0.6.0
+- Match frame rate: while a video plays, the TV switches to a refresh rate
+  that fits it (23.976 Hz for most films, 50 Hz for 25 fps, 59.94 Hz for US
+  TV) and back afterwards, so slow pans no longer judder. Playback waits
+  ~2 s for the TV to settle. Same resolution, never above 60 Hz; uses 24 Hz
+  for 23.976 fps if the TV lacks 23.976. Settings: `[display]` in reel.conf.
+  If a switch ever crashes the display, Reel turns this off by itself.
+- Home: "Continue Watching: Movies" and "Continue Watching: Shows" as
+  separate rows at the top, and the home screen starts on the first row even
+  when another row loads first.
+- Installer: adds `wlr-randr` (used for the mode switch).
+
+## 0.5.0
+- USB installer: `deploy/usb/build-usb.sh` turns Debian 13's network
+  installer into a stick that installs a Reel box without questions (except
+  which disk, when there are several), then sets Reel up on the first boot.
+  Admin login with your password and/or SSH key; reachable as `reel.local`.
+- `deploy/install.sh` (was `setup-debian.sh`, which still works): checks the
+  hardware and installs the matching VA-API driver and firmware (Intel, AMD;
+  i965 for older Intel GPUs), enables Debian's non-free components for it,
+  reports which codecs the GPU decodes, quiet 1-second boot. `--check` only
+  reports.
+- `deploy/update.sh reel-X.Y.Z.bundle`: update in one step.
+- Screensaver: clips and backdrops are shuffled in Reel every time it
+  starts, and again after each round, never the same clip twice in a row
+  (the server's random order kept coming back the same).
+
+## 0.4.2
+- Screensaver: no movie backdrop flashes up before the videos start, and
+  the fades between video segments now go to black (a backdrop showed
+  through). Until Reel knows whether there are videos, it shows just the
+  clock.
+- `tools/split-scenes.sh`: warns when an output name would make Jellyfin
+  hide the file (names ending in `-clip`, `-trailer`, `-scene`, ...); the
+  chapters output is now named "NAME (scenes).mkv".
+
+## 0.4.1
+- Screensaver videos of any length: long videos play about 3 minutes at a
+  time from a random point, fading to black between segments. If the video
+  has chapters, segments start and end at a scene.
+- `tools/split-scenes.sh`: finds scene changes in a long video with ffmpeg
+  and adds them as chapters (lossless), or splits the video into clips
+  (lossless at keyframes, or frame-exact with `--exact`).
+- Screensaver clips now go through the same playback check as films: a clip
+  the box can't decode (e.g. AV1 on the GK41) is converted by the server
+  instead of stuttering, and that conversion is stopped after each segment.
+- A clip that won't play or stalls is skipped; if none play, the screensaver
+  shows backdrops instead.
+- A library named "Screensaver" no longer shows on the home screen.
+
+## 0.4.0
+- Hardware check at startup: asks the GPU (VA-API) which video formats it
+  decodes; logged as `reel: hardware decode (...): H.264, HEVC, ...`.
+- Transcoding fallback: Reel tells Jellyfin what it can play (based on that
+  check); files it can't (e.g. AV1 on the GK41) are converted by the server.
+  If playing the original fails anyway, Reel retries once as a transcode.
+  The player shows "Converted by server" when that happens. Transcodes are
+  stopped on the server when playback ends. `REEL_DIRECTPLAY=all` turns this off.
+- Audio passthrough to a receiver/soundbar via `~/.config/reel/reel.conf`
+  (see README).
+- Detail pages: Cast & Crew with photos, and More Like This. Selecting a
+  person shows their movies and shows.
+- Screensaver: slow camera moves in changing directions, title logos fading
+  in and out, a nicer clock with the date that drifts slightly (no OLED
+  burn-in), and a video mode: clips from a library, collection or playlist
+  named "Screensaver" play silently.
+- mpv no longer tries youtube-dl or user scripts on Jellyfin streams.
+- Fix: logout and other fire-and-forget requests could be cancelled before
+  they were sent.
+
+## 0.3.2
+- Series pages never open on Specials (season 0) by default: an unstarted or
+  finished series opens on its first regular season.
+- Next Up explicitly offers S1:E1 for series you haven't started.
+
+## 0.3.1
+- Fix: keys stopped working after waking the screensaver (a page could take
+  keyboard focus from the screensaver while it was showing).
+
+## 0.3.0
+- Audio & subtitle panel during playback (Down, or hold Select).
+- Audio and subtitles chosen automatically from the Jellyfin profile
+  (preferred languages, subtitle mode incl. Smart); external subtitle files.
+- Screensaver: backdrop slideshow with clock after 5 minutes idle
+  (`--screensaver=SECONDS`, 0 = off).
+
+## 0.2.0
+- Detail pages for movies and series: logo, facts, quality badges, summary,
+  Resume / From Beginning / Watched / Favorite.
+- Series: season tabs and episode row, opening on the next episode to watch.
+- Long-press remote: hold Select = context menu, hold Back = home,
+  hold Play/Pause = stop; FLIRC Kodi keys C and X.
+- Live refresh of home rows, grids and detail pages after playback or changes.
+- Warnings as errors, sanitizer build, tests (fake Jellyfin server).
+
+## 0.1.1
+- Hardware decoding: prefer VA-API, EGL on X11, decoder diagnostics
+  (`REEL_HWDEC`, `REEL_MPV_LOG`).
+- Fix a QML warning in the library grid caption.
+
+## 0.1.0
+- First prototype: server discovery, Quick Connect sign-in, home rows,
+  library grid, playback through libmpv with progress reporting.

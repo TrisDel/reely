@@ -1,0 +1,81 @@
+#!/bin/sh
+# reely's live stick, first boot: makes the data partition (reely-data) in
+# the free space after the stick's own partitions, before live-boot looks
+# for it, so even the first session is kept. Only on reely's own stick
+# (label REELY, as partition 2 of 2, or 3 with ours), only into free space,
+# and never with "reely.nodata" on the boot line. Anything unexpected: it
+# does nothing, and the stick runs without keeping changes.
+PREREQ="udev"
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+grep -qw persistence /proc/cmdline || exit 0
+grep -qw reely.nodata /proc/cmdline && exit 0
+BLKID=/sbin/blkid
+
+# The stick can take a few seconds to show up.
+dev=
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    dev=$($BLKID -L REELY 2>/dev/null) && [ -n "$dev" ] && break
+    dev=
+    sleep 1
+done
+[ -n "$dev" ] || exit 0
+$BLKID -L reely-data >/dev/null 2>&1 && exit 0
+
+part=${dev##*/}
+[ "$(cat /sys/class/block/$part/partition 2>/dev/null)" = 2 ] || exit 0
+disk=$(readlink -f "/sys/class/block/$part/..")
+disk=${disk##*/}
+[ -e "/sys/block/$disk" ] || exit 0
+
+partname() { # disk partition-number -> name, like sdb3 or mmcblk0p3
+    for p in /sys/block/$1/$1*; do
+        [ "$(cat "$p/partition" 2>/dev/null)" = "$2" ] && { echo "${p##*/}"; return 0; }
+    done
+    return 1
+}
+count=0
+for p in /sys/block/$disk/$disk*; do [ -e "$p/partition" ] && count=$((count + 1)); done
+
+say() { echo "reely: $*" > /dev/console 2>/dev/null || echo "reely: $*"; }
+
+if [ "$count" = 2 ]; then
+    sectors=$(cat "/sys/block/$disk/size")
+    end=$(( $(cat "/sys/class/block/$part/start") + $(cat "/sys/class/block/$part/size") ))
+    # At least 1 GiB free after the stick's files.
+    [ $((sectors - end)) -gt 2097152 ] || exit 0
+    say "making the stick's data partition"
+    # The image's backup GPT sits where the image ended: move it to the
+    # stick's real end, then add the partition in the rest.
+    sgdisk -e "/dev/$disk" >/dev/null 2>&1 \
+        && sgdisk -n 3:0:0 -t 3:8300 -c 3:reely-data "/dev/$disk" >/dev/null 2>&1 \
+        || { say "couldn't add the data partition: changes aren't kept"; exit 0; }
+    partx -a "/dev/$disk" >/dev/null 2>&1 || blockdev --rereadpt "/dev/$disk" >/dev/null 2>&1 || true
+elif [ "$count" != 3 ]; then
+    exit 0
+fi
+
+# Partition 3, ours (by its name) and still empty: give it its file system.
+new=
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    udevadm settle >/dev/null 2>&1 || true
+    new=$(partname "$disk" 3) && [ -b "/dev/$new" ] && break
+    new=
+    sleep 1
+done
+[ -n "$new" ] || { say "the data partition didn't appear: changes aren't kept"; exit 0; }
+grep -q '^PARTNAME=reely-data$' "/sys/class/block/$new/uevent" 2>/dev/null || exit 0
+[ -z "$($BLKID -o value -s TYPE "/dev/$new" 2>/dev/null)" ] || exit 0
+mke2fs -q -F -t ext4 -L reely-data -E lazy_itable_init=1,lazy_journal_init=1 "/dev/$new" >/dev/null 2>&1 \
+    || { say "couldn't format the data partition: changes aren't kept"; exit 0; }
+mkdir -p /run/reely-data
+if mount -t ext4 "/dev/$new" /run/reely-data; then
+    echo "/ union" > /run/reely-data/persistence.conf
+    umount /run/reely-data
+fi
+rmdir /run/reely-data 2>/dev/null
+# blkid's cache must see the new label for live-boot's search.
+udevadm trigger --action=change "/dev/$new" >/dev/null 2>&1 || true
+udevadm settle >/dev/null 2>&1 || true
+exit 0

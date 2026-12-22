@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=reely
+Description=reely starting: the first frame of reely's intro, held until reely plays the rest
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/reely
+ScriptFile=/usr/share/plymouth/themes/reely/reely.script

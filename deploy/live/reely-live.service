@@ -1,0 +1,16 @@
+# reely's live stick: sets reely up for the box it is starting on (video
+# decoding, sound, the web password) the first time it starts there.
+[Unit]
+Description=reely: set up for this box (live stick)
+ConditionKernelCommandLine=boot=live
+After=systemd-udev-trigger.service local-fs.target
+Before=reely.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/reely/reely-live-start
+StandardOutput=journal
+TimeoutStartSec=2min
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,228 @@
+// The remote: the pad, the buttons under it, typing for the TV's search,
+// the phone's volume buttons for the TV's volume, and what's playing.
+
+import { ComponentRef, useEffect, useRef, useState } from 'react';
+import {
+  FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
+} from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialIcons } from '@expo/vector-icons';
+import { useCallback } from 'react';
+
+import { Pad } from '@/components/Pad.tsx';
+import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
+import { api, Key } from '@/lib/api.ts';
+import { useBoxes } from '@/lib/boxes.tsx';
+import { tick, useRemoteState, useVolumeButtons } from '@/lib/hooks.ts';
+import { clock, textChange } from '@/lib/logic.ts';
+import { C } from '@/lib/theme.ts';
+
+export default function Remote() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { get, setLast } = useBoxes();
+  const box = get(id);
+  const [focused, setFocused] = useState(true);
+  const { state, setState, reach, refresh } = useRemoteState(box, focused);
+  const { width } = useWindowDimensions();
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState('');
+  const sent = useRef('');
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [volumeNote, setVolumeNote] = useState<string | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchWasOpen = useRef(false);
+
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  useEffect(() => { if (box) setLast(box.id); }, [box?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The TV's search opened: offer the keyboard straight away.
+  useEffect(() => {
+    const open = !!state?.search;
+    if (open && !searchWasOpen.current) {
+      sent.current = state!.search!.text;
+      setTyped(state!.search!.text);
+      setTyping(true);
+      setTimeout(() => input.current?.focus(), 50);
+    }
+    if (!open && searchWasOpen.current) setTyping(false);
+    searchWasOpen.current = open;
+  }, [state?.search]);
+
+  useVolumeButtons(focused && !!box && reach === 'ok', (delta) => {
+    if (!box) return;
+    api.volume(box, delta).then((s) => {
+      setState(s);
+      setVolumeNote(s.muted ? 'Muted' : `Volume ${s.volume}`);
+      if (noteTimer.current) clearTimeout(noteTimer.current);
+      noteTimer.current = setTimeout(() => setVolumeNote(null), 1200);
+    }).catch(() => {});
+  });
+
+  if (!box) {
+    return (
+      <SafeAreaView style={styles.page}>
+        <Text style={styles.gone}>This box isn't paired any more.</Text>
+        <Pressable onPress={() => router.replace('/')}><Text style={styles.link}>Your boxes</Text></Pressable>
+      </SafeAreaView>
+    );
+  }
+
+  const press = (key: Key, count = 1) => {
+    tick(key === 'ok' || key === 'menu');
+    api.key(box, key, count).then(() => {
+      if (key === 'play' || key === 'stop' || key === 'back' || key === 'home') refresh();
+    }).catch(() => refresh());
+  };
+  const playing = state?.playing ?? null;
+  const seek = (delta: number) => {
+    if (!playing) return;
+    tick();
+    api.player(box, { action: 'seek', delta }).then(refresh).catch(() => {});
+  };
+
+  const onType = (text: string) => {
+    const change = textChange(sent.current, text);
+    sent.current = text;
+    setTyped(text);
+    if (change.backspaces > 0) api.key(box, 'backspace', change.backspaces).catch(() => {});
+    if (change.insert) api.text(box, change.insert).catch(() => {});
+  };
+
+  const padSize = Math.min(width - 72, 300);
+
+  return (
+    <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.header}>
+          <Pressable onPress={() => router.navigate('/')} hitSlop={10} style={styles.boxName} accessibilityLabel="Switch box">
+            <View style={[styles.dot, { backgroundColor: reach === 'ok' ? C.ok : reach === 'connecting' ? C.dim : '#5d6168' }]} />
+            <Text style={styles.title} numberOfLines={1}>{box.name}</Text>
+            <MaterialIcons name="expand-more" size={22} color={C.dim} />
+          </Pressable>
+          <Pressable
+            hitSlop={10}
+            accessibilityLabel={typing ? 'Hide the keyboard' : 'Type'}
+            onPress={() => {
+              if (typing) { setTyping(false); input.current?.blur(); return; }
+              sent.current = state?.search?.text ?? '';
+              setTyped(sent.current);
+              setTyping(true);
+              setTimeout(() => input.current?.focus(), 50);
+            }}
+          >
+            <MaterialIcons name={typing ? 'keyboard-hide' : 'keyboard'} size={26} color={typing ? C.accent : C.text} />
+          </Pressable>
+        </View>
+
+        {reach === 'unreachable' && <Banner>Can't reach {box.name}. Is it on, and the phone on the same network?</Banner>}
+        {reach === 'unpaired' && (
+          <Banner action={{ title: 'Pair again', onPress: () => router.push('/scan') }}>
+            {box.name} doesn't know this phone any more (a new password, or it was removed).
+          </Banner>
+        )}
+
+        {typing ? (
+          <View style={{ flex: 1 }}>
+            <TextInput
+              ref={input}
+              style={styles.search}
+              value={typed}
+              onChangeText={onType}
+              placeholder={state?.search ? 'Search on the TV' : 'Type on the TV'}
+              placeholderTextColor="#5d6168"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              onSubmitEditing={() => press('enter')}
+              blurOnSubmit={false}
+            />
+            {state?.search && (
+              <FlatList
+                data={state.search.results}
+                keyExtractor={(r) => r.id}
+                keyboardShouldPersistTaps="handled"
+                ListEmptyComponent={<Text style={styles.searchNote}>
+                  {state.search.searching ? 'Searching…' : state.search.text ? 'Nothing found yet' : 'Type a film, a show or a person'}
+                </Text>}
+                renderItem={({ item }) => (
+                  <Pressable
+                    style={({ pressed }) => [styles.result, pressed && { backgroundColor: C.surfaceHi }]}
+                    onPress={() => { tick(); api.open(box, item.id).catch(() => {}); setTyping(false); input.current?.blur(); }}
+                  >
+                    <Text style={styles.resultName}>{item.title}</Text>
+                    {item.sub ? <Text style={styles.resultSub}>{item.sub}</Text> : null}
+                  </Pressable>
+                )}
+              />
+            )}
+          </View>
+        ) : (
+          <View style={{ flex: 1, justifyContent: 'center', paddingBottom: playing ? 70 : 0 }}>
+            <Pad size={padSize} onKey={(k, n) => press(k, n)} />
+            <View style={styles.keys}>
+              <View style={styles.keyRow}>
+                <KeyButton icon="arrow-back" label="Back" onPress={() => press('back')} onLongPress={() => press('home')} />
+                <KeyButton icon="home" label="Home" onPress={() => press('home')} />
+                <KeyButton
+                  icon={playing && !playing.paused ? 'pause' : 'play-arrow'}
+                  label="Play or pause; hold to stop"
+                  onPress={() => press('play')}
+                  onLongPress={() => press('stop')}
+                />
+              </View>
+              <View style={styles.keyRow}>
+                <KeyButton icon="replay-10" label="Back 10 seconds" dim={!playing} onPress={() => seek(-10)} />
+                <KeyButton icon="menu" label="Menu (the long press)" onPress={() => press('menu')} />
+                <KeyButton icon="forward-30" label="Forward 30 seconds" dim={!playing} onPress={() => seek(30)} />
+              </View>
+            </View>
+          </View>
+        )}
+
+        {volumeNote && <View style={styles.volume}><Text style={styles.volumeText}>{volumeNote}</Text></View>}
+
+        {playing && !typing && (
+          <Pressable style={styles.np} onPress={() => router.push(`/playing/${box.id}`)} accessibilityLabel="Now playing">
+            <Artwork box={box} artKey={playing.artwork} size={44} radius={8} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.npTitle} numberOfLines={1}>{playing.title || 'Playing'}</Text>
+              <Text style={styles.npSub}>{clock(playing.position)} / {clock(playing.duration)}</Text>
+            </View>
+            <Pressable hitSlop={12} onPress={() => press('play')} accessibilityLabel={playing.paused ? 'Play' : 'Pause'}>
+              <MaterialIcons name={playing.paused ? 'play-arrow' : 'pause'} size={30} color={C.text} />
+            </Pressable>
+          </Pressable>
+        )}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },
+  boxName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+  title: { color: C.text, fontSize: 20, fontWeight: '600', flexShrink: 1 },
+  keys: { marginTop: 28, gap: 12, paddingHorizontal: 8 },
+  keyRow: { flexDirection: 'row', gap: 12 },
+  search: { backgroundColor: C.surface, color: C.text, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, fontSize: 18, marginTop: 6 },
+  searchNote: { color: C.dim, textAlign: 'center', marginTop: 24 },
+  result: { paddingVertical: 12, paddingHorizontal: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  resultName: { color: C.text, fontSize: 16 },
+  resultSub: { color: C.dim, fontSize: 13, marginTop: 2 },
+  np: {
+    position: 'absolute', left: 0, right: 0, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: '#1f232a', borderRadius: 16, padding: 10,
+  },
+  npTitle: { color: C.text, fontSize: 15, fontWeight: '500' },
+  npSub: { color: C.dim, fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
+  volume: { position: 'absolute', alignSelf: 'center', top: 70, backgroundColor: C.surfaceHi, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
+  volumeText: { color: C.text, fontWeight: '600' },
+  gone: { color: C.text, fontSize: 17, marginTop: 40, textAlign: 'center' },
+  link: { color: C.accent, fontSize: 16, textAlign: 'center', marginTop: 16 },
+});

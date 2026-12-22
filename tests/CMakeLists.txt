@@ -1,0 +1,133 @@
+# Tests. Enable with -DREEL_BUILD_TESTS=ON, then run: ctest --test-dir build
+find_package(Qt6 REQUIRED COMPONENTS Test Qml)
+
+set(CLIENT_SOURCES
+    ../src/library/LibraryClient.cpp ../src/library/LibraryClient.h
+    ../src/library/Backend.cpp       ../src/library/Backend.h
+    ../src/library/JellyfinBackend.cpp ../src/library/JellyfinBackend.h
+    ../src/library/PlexBackend.cpp   ../src/library/PlexBackend.h
+    ../src/library/PlexLink.cpp      ../src/library/PlexLink.h
+    ../src/library/MediaItem.cpp      ../src/library/MediaItem.h
+    ../src/library/ItemListModel.cpp  ../src/library/ItemListModel.h
+    ../src/library/HomeModel.cpp      ../src/library/HomeModel.h
+    ../src/library/ItemDetails.cpp    ../src/library/ItemDetails.h
+    ../src/library/DeviceProfile.cpp  ../src/library/DeviceProfile.h
+    ../src/core/HardwareCaps.cpp       ../src/core/HardwareCaps.h
+)
+
+qt_add_executable(test_client test_client.cpp ${CLIENT_SOURCES})
+target_include_directories(test_client PRIVATE ../src ../src/library ../src/core)
+target_compile_definitions(test_client PRIVATE
+    REEL_VERSION="${PROJECT_VERSION}" REEL_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(test_client PRIVATE Qt6::Network Qt6::Qml Qt6::Test PkgConfig::VA)
+add_test(NAME client COMMAND test_client)
+
+qt_add_executable(test_plex test_plex.cpp ${CLIENT_SOURCES})
+target_include_directories(test_plex PRIVATE ../src ../src/library ../src/core)
+target_compile_definitions(test_plex PRIVATE
+    REEL_VERSION="${PROJECT_VERSION}" REEL_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(test_plex PRIVATE Qt6::Network Qt6::Qml Qt6::Test PkgConfig::VA)
+add_test(NAME plex COMMAND test_plex)
+
+qt_add_executable(test_remoteinput test_remoteinput.cpp
+    ../src/input/RemoteInput.cpp ../src/input/RemoteInput.h
+    ../src/input/RemoteControl.cpp ../src/input/RemoteControl.h
+    ../src/core/AudioLevel.cpp ../src/core/AudioLevel.h)
+target_include_directories(test_remoteinput PRIVATE ../src)
+target_link_libraries(test_remoteinput PRIVATE Qt6::Quick Qt6::Test)
+add_test(NAME remoteinput COMMAND test_remoteinput)
+set_tests_properties(remoteinput PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+foreach(t test_client test_remoteinput)
+    if(REEL_SANITIZE)
+        target_compile_options(${t} PRIVATE ${REEL_SAN_FLAGS})
+        target_link_options(${t} PRIVATE ${REEL_SAN_FLAGS})
+    endif()
+endforeach()
+
+qt_add_executable(test_tracks test_tracks.cpp ../src/player/Tracks.cpp ../src/player/Tracks.h
+    ../src/player/TrackMemory.cpp ../src/player/TrackMemory.h)
+target_include_directories(test_tracks PRIVATE ../src)
+target_link_libraries(test_tracks PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME tracks COMMAND test_tracks)
+if(REEL_SANITIZE)
+    target_compile_options(test_tracks PRIVATE ${REEL_SAN_FLAGS})
+    target_link_options(test_tracks PRIVATE ${REEL_SAN_FLAGS})
+endif()
+
+qt_add_executable(test_profile test_profile.cpp ../src/library/DeviceProfile.cpp ../src/library/DeviceProfile.h)
+target_include_directories(test_profile PRIVATE ../src ../src/core)
+target_link_libraries(test_profile PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME profile COMMAND test_profile)
+
+qt_add_executable(test_segments test_segments.cpp)
+target_compile_definitions(test_segments PRIVATE REEL_QML_DIR="${CMAKE_SOURCE_DIR}/qml")
+target_link_libraries(test_segments PRIVATE Qt6::Qml Qt6::Test)
+add_test(NAME segments COMMAND test_segments)
+
+# Installer scripts (deploy/): fake hardware, fake disks, and a full USB
+# image build booted in QEMU (slow, skipped without xorriso/qemu).
+add_test(NAME deploy_install COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_install.sh)
+add_test(NAME deploy_choose_disk COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_choose_disk.sh)
+add_test(NAME deploy_gamepad_helper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_gamepad_helper.sh)
+add_test(NAME deploy_games_helper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_games_helper.sh)
+add_test(NAME deploy_install_helper COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_install_helper.sh)
+add_test(NAME deploy_usb_image COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/deploy/test_build_usb.sh)
+set_tests_properties(deploy_usb_image PROPERTIES LABELS slow TIMEOUT 600)
+
+qt_add_executable(test_refreshrate test_refreshrate.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/RefreshRate.cpp ${CMAKE_SOURCE_DIR}/src/core/DisplayMode.cpp)
+target_include_directories(test_refreshrate PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/core)
+target_link_libraries(test_refreshrate PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+add_test(NAME refreshrate COMMAND test_refreshrate)
+
+qt_add_executable(test_highlights test_highlights.cpp
+    ../src/highlights/HighlightCore.cpp        ../src/highlights/HighlightCore.h
+    ../src/highlights/HighlightListModel.cpp   ../src/highlights/HighlightListModel.h
+    ../src/highlights/HighlightsProvider.cpp   ../src/highlights/HighlightsProvider.h)
+target_include_directories(test_highlights PRIVATE ../src ../src/highlights)
+target_link_libraries(test_highlights PRIVATE Qt6::Core Qt6::Qml Qt6::Network Qt6::Test)
+add_test(NAME highlights COMMAND test_highlights)
+
+qt_add_executable(test_games test_games.cpp ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp
+    ../src/games/BoxArt.h ../src/games/BoxArt.cpp)
+target_include_directories(test_games PRIVATE ../src ../src/games)
+target_link_libraries(test_games PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Test)
+add_test(NAME games COMMAND test_games)
+
+qt_add_executable(test_qr test_qr.cpp ../src/ui/QrCode.h ../src/ui/QrCode.cpp
+    ../src/third_party/qrcodegen/qrcodegen.hpp ../src/third_party/qrcodegen/qrcodegen.cpp)
+target_include_directories(test_qr PRIVATE ../src)
+target_link_libraries(test_qr PRIVATE Qt6::Quick Qt6::Test)
+add_test(NAME qr COMMAND test_qr)
+
+# Keeping the computer awake while playing: against a stand-in desktop
+# portal on a private session bus (skipped without dbus-run-session).
+find_package(Qt6 REQUIRED COMPONENTS DBus)
+qt_add_executable(test_sleep test_sleep.cpp ../src/core/SleepBlocker.h ../src/core/SleepBlocker.cpp)
+target_include_directories(test_sleep PRIVATE ../src)
+target_link_libraries(test_sleep PRIVATE Qt6::Core Qt6::DBus Qt6::Test)
+find_program(DBUS_RUN_SESSION dbus-run-session)
+if(DBUS_RUN_SESSION)
+    add_test(NAME sleep COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:test_sleep>)
+else()
+    add_test(NAME sleep COMMAND test_sleep)
+endif()
+
+# The web management interface: a live in-process server, auth, config round-trip.
+if(REEL_HAVE_WEB)
+    qt_add_executable(test_web test_web.cpp ../src/web/WebServer.h ../src/web/WebServer.cpp
+        ../src/web/PadHub.h ../src/web/PadHub.cpp
+        ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp
+        ../src/input/RemoteControl.h ../src/input/RemoteControl.cpp
+        ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
+        ../src/core/Installer.h ../src/core/Installer.cpp ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
+    target_include_directories(test_web PRIVATE ../src ../src/web ../src/games)
+    target_compile_definitions(test_web PRIVATE REEL_VERSION="${PROJECT_VERSION}" REEL_WEB
+        REEL_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    target_link_libraries(test_web PRIVATE Qt6::Core Qt6::Network Qt6::Quick Qt6::HttpServer Qt6::WebSockets Qt6::Test)
+    # The page is a resource of the reely target; the test binary needs its own copy.
+    qt_add_resources(test_web "webui" PREFIX "/" BASE .. FILES ../web/index.html)
+    add_test(NAME web COMMAND test_web)
+    set_tests_properties(web PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

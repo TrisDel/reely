@@ -1,0 +1,218 @@
+#!/usr/bin/python3 -I
+"""reely's gamepad maker: phones become game controllers.
+
+Runs as root (reely-gamepad.service), started by its socket,
+/run/reely-gamepad.sock, which only the reely group may open. reely talks to
+it in lines of text; it makes virtual gamepads through the kernel's uinput,
+and RetroArch sees them as real controllers plugged in.
+
+It can make gamepads and nothing else: a fixed set of buttons (D-pad, A, B,
+X, Y, L, R, Select, Start), no keyboard keys, no mouse, at most four pads.
+Whatever talks to it can at most press those buttons.
+
+The lines (each answered "ok <id>" or "err <reason>"):
+    open <id>          a new pad, "reely phone pad"; <id> 1-99 is reely's own
+    set <id> <mask>    which buttons are down, as a number (bits below)
+    close <id>         the pad goes (unplugged)
+A connection's pads all go when it closes (reely quit, or crashed).
+"""
+import fcntl
+import os
+import re
+import socket
+import struct
+import sys
+import threading
+
+UINPUT = os.environ.get("REEL_UINPUT", "/dev/uinput")
+FAKE_LOG = os.environ.get("REEL_GAMEPAD_FAKE")      # tests: log instead of uinput
+MAX_PADS = 4
+NAME = b"reely phone pad"
+
+EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
+SYN_REPORT = 0
+ABS_X, ABS_Y = 0x00, 0x01
+BUS_VIRTUAL = 0x06
+VENDOR, PRODUCT = 0x7265, 0x0001        # "re", made up: matched by name anyway
+
+# mask bit -> key code. RetroArch numbers a pad's buttons in key-code order
+# from BTN_MISC up, so these become buttons 0-11, which reely's RetroArch
+# profile for "reely phone pad" binds (see GameLibrary).
+BUTTONS = [
+    (0, 0x220),   # up      BTN_DPAD_UP      button 8
+    (1, 0x221),   # down    BTN_DPAD_DOWN    button 9
+    (2, 0x222),   # left    BTN_DPAD_LEFT    button 10
+    (3, 0x223),   # right   BTN_DPAD_RIGHT   button 11
+    (4, 0x131),   # A       BTN_EAST         button 1
+    (5, 0x130),   # B       BTN_SOUTH        button 0
+    (6, 0x133),   # X       BTN_NORTH        button 2
+    (7, 0x134),   # Y       BTN_WEST         button 3
+    (8, 0x136),   # L       BTN_TL           button 4
+    (9, 0x137),   # R       BTN_TR           button 5
+    (10, 0x13a),  # Select  BTN_SELECT       button 6
+    (11, 0x13b),  # Start   BTN_START        button 7
+]
+ALL_BITS = (1 << len(BUTTONS)) - 1
+
+
+def _iow(nr, size):
+    return (1 << 30) | (size << 16) | (ord("U") << 8) | nr
+
+
+UI_DEV_CREATE = (ord("U") << 8) | 1
+UI_DEV_DESTROY = (ord("U") << 8) | 2
+UI_DEV_SETUP = _iow(3, 92)        # struct uinput_setup: input_id, name[80], ff_effects_max
+UI_ABS_SETUP = _iow(4, 28)        # struct uinput_abs_setup: code, input_absinfo
+UI_SET_EVBIT = _iow(100, 4)
+UI_SET_KEYBIT = _iow(101, 4)
+UI_SET_ABSBIT = _iow(103, 4)
+EVENT = struct.Struct("@llHHi")   # struct input_event (timeval, type, code, value)
+
+
+class Pad:
+    """One virtual gamepad."""
+
+    def __init__(self, number):
+        self.mask = 0
+        if FAKE_LOG:
+            self.fd = None
+            self.log("create %d" % number)
+            return
+        self.fd = os.open(UINPUT, os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
+            for _, code in BUTTONS:
+                fcntl.ioctl(self.fd, UI_SET_KEYBIT, code)
+            # A centred stick it never moves: with one, every system takes
+            # it for a joystick (udev's ID_INPUT_JOYSTICK), like real pads.
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_ABS)
+            for axis in (ABS_X, ABS_Y):
+                fcntl.ioctl(self.fd, UI_SET_ABSBIT, axis)
+                fcntl.ioctl(self.fd, UI_ABS_SETUP, struct.pack("@H2x6i", axis, 0, -32768, 32767, 16, 128, 0))
+            fcntl.ioctl(self.fd, UI_DEV_SETUP,
+                        struct.pack("@4H80sI", BUS_VIRTUAL, VENDOR, PRODUCT, 1, NAME, 0))
+            fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        except OSError:
+            os.close(self.fd)
+            raise
+
+    def log(self, line):
+        with open(FAKE_LOG, "a") as f:
+            f.write(line + "\n")
+
+    def set(self, mask):
+        changed = self.mask ^ mask
+        if not changed:
+            return
+        events = []
+        for bit, code in BUTTONS:
+            if changed & (1 << bit):
+                events.append((EV_KEY, code, 1 if mask & (1 << bit) else 0))
+        self.mask = mask
+        if self.fd is None:
+            self.log(" ".join("%#x=%d" % (c, v) for _, c, v in events))
+            return
+        data = b"".join(EVENT.pack(0, 0, t, c, v) for t, c, v in events)
+        os.write(self.fd, data + EVENT.pack(0, 0, EV_SYN, SYN_REPORT, 0))
+
+    def close(self):
+        if self.fd is None:
+            self.log("destroy")
+            return
+        try:
+            self.set(0)                       # nothing stays held
+            fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+        finally:
+            os.close(self.fd)
+
+
+lock = threading.Lock()
+pad_count = 0
+
+
+def serve(conn):
+    global pad_count
+    pads = {}
+    buf = b""
+    try:
+        while True:
+            data = conn.recv(4096)
+            if not data:
+                break
+            buf += data
+            if len(buf) > 65536:
+                break
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                conn.sendall((answer(line.decode("ascii", "replace").strip(), pads) + "\n").encode())
+    except OSError:
+        pass
+    finally:
+        for pad in pads.values():
+            try:
+                pad.close()
+            except OSError:
+                pass
+        with lock:
+            pad_count -= len(pads)
+        conn.close()
+
+
+def answer(line, pads):
+    global pad_count
+    m = re.fullmatch(r"(open|close) ([1-9][0-9]?)|set ([1-9][0-9]?) ([0-9]{1,5})", line)
+    if not m:
+        return "err what?"
+    if m.group(1) == "open":
+        pid = int(m.group(2))
+        if pid in pads:
+            return "err %d is open" % pid
+        with lock:
+            if pad_count >= MAX_PADS:
+                return "err %d: four pads already" % pid
+            pad_count += 1
+        try:
+            pads[pid] = Pad(pid)
+        except OSError as e:
+            with lock:
+                pad_count -= 1
+            return "err %d: %s" % (pid, e.strerror or e)
+        return "ok %d" % pid
+    if m.group(1) == "close":
+        pid = int(m.group(2))
+        pad = pads.pop(pid, None)
+        if pad is None:
+            return "err %d isn't open" % pid
+        with lock:
+            pad_count -= 1
+        pad.close()
+        return "ok %d" % pid
+    pid, mask = int(m.group(3)), int(m.group(4))
+    pad = pads.get(pid)
+    if pad is None:
+        return "err %d isn't open" % pid
+    pad.set(mask & ALL_BITS)
+    return "ok %d" % pid
+
+
+def main():
+    # systemd hands over the listening socket as fd 3 (reely-gamepad.socket);
+    # tests may give a path instead.
+    path = os.environ.get("REEL_GAMEPAD_LISTEN")
+    if path:
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        if os.path.exists(path):
+            os.unlink(path)
+        server.bind(path)
+        server.listen(4)
+    elif os.environ.get("LISTEN_FDS") == "1":
+        server = socket.socket(fileno=3)
+    else:
+        sys.exit("reely-gamepad: start me through reely-gamepad.socket")
+    while True:
+        conn, _ = server.accept()
+        threading.Thread(target=serve, args=(conn,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    main()

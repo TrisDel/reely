@@ -1,0 +1,158 @@
+// Talking to a reely box: its web API, over the local network (plain HTTP,
+// like the browser page). A paired phone sends its own token; pairing gets
+// that token with the code from the TV's QR code, or with the web password.
+
+export type Info = { app: 'reely'; version: string; api: number; name: string };
+
+export type Track = { id: number; label: string; detail: string; selected: boolean };
+
+export type Playing = {
+  title: string;
+  position: number;
+  duration: number;
+  paused: boolean;
+  /** A key for the picture (changes with it), "" when there is none. */
+  artwork: string;
+  audio: Track[];
+  subtitles: Track[];
+};
+
+export type SearchState = {
+  text: string;
+  searching: boolean;
+  results: { id: string; title: string; sub?: string; kind?: string }[];
+};
+
+export type RemoteState = {
+  volume: number;
+  muted: boolean;
+  playing: Playing | null;
+  search: SearchState | null;
+  game: unknown;
+};
+
+/** A box this phone is paired with. */
+export type Box = { id: string; name: string; host: string; token: string };
+
+export type Key =
+  | 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'play'
+  | 'menu' | 'home' | 'stop' | 'enter' | 'backspace';
+
+export type PlayerAction =
+  | { action: 'pause' | 'play' | 'toggle' | 'stop' }
+  | { action: 'seek'; delta: number }
+  | { action: 'seek'; position: number }
+  | { action: 'audio' | 'subtitles'; id: number };
+
+export class ReelyError extends Error {
+  /** HTTP status, or 0 when the box couldn't be reached at all. */
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+  get unreachable() { return this.status === 0; }
+  /** The box doesn't know this phone (any more): pair again. */
+  get unpaired() { return this.status === 401; }
+}
+
+/** "192.168.1.40:8080", "reely.local:8080" or "[fe80::1]:8080"; a port is required. */
+export const HOST_RE = /^(\[[0-9a-fA-F:.%a-zA-Z]+\]|[A-Za-z0-9.-]{1,253}):\d{1,5}$/;
+
+export function baseUrl(host: string): string {
+  if (!HOST_RE.test(host)) throw new ReelyError(`not a box address: ${host}`, -1);
+  return `http://${host}`;
+}
+
+type CallOptions = {
+  method?: 'GET' | 'POST' | 'DELETE';
+  body?: unknown;
+  token?: string;
+  /** user:password for pairing with the web password */
+  basic?: { user: string; password: string };
+  timeoutMs?: number;
+};
+
+function base64(text: string): string {
+  // btoa is in Hermes and Node; the password may hold non-Latin-1 characters.
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+async function call<T>(host: string, path: string, opts: CallOptions = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  else if (opts.basic) headers.Authorization = `Basic ${base64(`${opts.basic.user}:${opts.basic.password}`)}`;
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 4000);
+  let response: Response;
+  try {
+    response = await fetch(baseUrl(host) + path, {
+      method: opts.method ?? 'GET',
+      headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (e instanceof ReelyError) throw e;
+    throw new ReelyError("Can't reach the box", 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = await response.text();
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!response.ok) {
+    const message = (data && typeof data.error === 'string' && data.error)
+      || (response.status === 401 ? 'Not signed in' : `HTTP ${response.status}`);
+    throw new ReelyError(message, response.status);
+  }
+  return data as T;
+}
+
+export const api = {
+  /** Who the box is: no sign-in needed. */
+  info: (host: string, timeoutMs = 2500) => call<Info>(host, '/api/info', { timeoutMs }),
+
+  pairWithCode: async (host: string, code: string, phoneName: string) =>
+    (await call<{ token: string }>(host, '/api/remote/pair', {
+      method: 'POST', body: { code, name: phoneName },
+    })).token,
+
+  pairWithPassword: async (host: string, user: string, password: string, phoneName: string) =>
+    (await call<{ token: string }>(host, '/api/remote/pair', {
+      method: 'POST', body: { name: phoneName }, basic: { user, password },
+    })).token,
+
+  /** Forget this phone on the box (its token stops working). */
+  unpair: (box: Box) => call(box.host, '/api/remote/pair', { method: 'DELETE', token: box.token }),
+
+  state: (box: Box) => call<RemoteState>(box.host, '/api/remote/state', { token: box.token, timeoutMs: 3000 }),
+
+  key: (box: Box, key: Key, count = 1) =>
+    call(box.host, '/api/remote/key', { method: 'POST', token: box.token, body: count > 1 ? { key, count } : { key } }),
+
+  text: (box: Box, text: string) =>
+    call(box.host, '/api/remote/text', { method: 'POST', token: box.token, body: { text } }),
+
+  volume: (box: Box, delta: number) =>
+    call<RemoteState>(box.host, '/api/remote/volume', { method: 'POST', token: box.token, body: { delta } }),
+
+  player: (box: Box, action: PlayerAction) =>
+    call(box.host, '/api/remote/player', { method: 'POST', token: box.token, body: action }),
+
+  /** Open a search result on the TV. */
+  open: (box: Box, id: string) =>
+    call(box.host, '/api/remote/open', { method: 'POST', token: box.token, body: { id } }),
+};
+
+/** An <Image> source for the playing item's picture. */
+export function artworkSource(box: Box, key: string) {
+  return {
+    uri: `${baseUrl(box.host)}/api/remote/artwork?v=${encodeURIComponent(key)}`,
+    headers: { Authorization: `Bearer ${box.token}` },
+  };
+}

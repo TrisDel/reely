@@ -1,0 +1,29 @@
+# First boot after the USB installer: checks the hardware, installs drivers,
+# builds reely and starts it, with the progress on screen. Runs once; if it
+# fails (no network, say), it runs again on the next boot.
+[Unit]
+Description=reely first-boot setup
+After=network-online.target
+Wants=network-online.target
+Before=getty@tty1.service
+Conflicts=getty@tty1.service
+ConditionPathExists=!/var/lib/reely/installed
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'set -o pipefail; umask 077; \
+    echo; echo "Setting up reely. This takes about 10 minutes; reely starts by itself."; \
+    if ! /opt/reely/deploy/install.sh --firstboot 2>&1 | tee -a /var/log/reely-install.log; then \
+        echo; echo "Setup failed (log: /var/log/reely-install.log)."; \
+        echo "Fix the problem (network?) and reboot to try again. Log in on Alt+F2."; \
+        exit 1; \
+    fi'
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

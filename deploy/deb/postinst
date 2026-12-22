@@ -1,0 +1,12 @@
+#!/bin/sh
+# After installing or updating the reely package: set the box up (user,
+# service, web password, yt-dlp, Deno) and start reely. A problem there
+# (no network for yt-dlp, say) doesn't fail the package: `sudo reely-setup`
+# does it again any time.
+set -e
+if [ "$1" = configure ]; then
+    if ! /usr/sbin/reely-setup; then
+        echo "reely: the setup didn't finish; fix what it said and run: sudo reely-setup" >&2
+    fi
+fi
+exit 0

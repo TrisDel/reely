@@ -1,0 +1,888 @@
+// The web management interface, in-process: auth, config round-trip,
+// rejection of unknown keys. The server runs on an ephemeral port.
+#include <QJsonArray>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QSignalSpy>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTest>
+#include <QTimer>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QUrlQuery>
+#include <QWebSocket>
+
+#include "core/AudioLevel.h"
+#include "core/Installer.h"
+#include "ui/BoxInfo.h"
+#include "games/GameLibrary.h"
+#include "input/RemoteControl.h"
+#include "web/WebServer.h"
+
+// Stands in for reely's LibraryClient: the web server only uses its
+// property `servers`, its methods by name and addServerFinished.
+class FakeJellyfin : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantList servers READ servers NOTIFY serversChanged)
+    Q_PROPERTY(bool searchActive MEMBER searchActive)
+    Q_PROPERTY(QString searchText MEMBER searchText)
+public:
+    QVariantList list{
+        QVariantMap{{"id", "aaa"}, {"name", "Home"}, {"url", "http:/" "/10.0.0.2:8096"}, {"userName", "tester"},
+                    {"active", true}, {"state", "online"}},
+        QVariantMap{{"id", "bbb"}, {"name", "Grandma"}, {"url", "http:/" "/grandma.example:8096"},
+                    {"userName", "tester"}, {"active", false}, {"state", "unknown"}},
+    };
+    QStringList calls;
+    bool searchActive = false;
+    QString searchText;
+    Q_INVOKABLE QVariantList searchSummary() const
+    { return {QVariantMap{{"id", "abc123"}, {"title", "Arrival"}, {"sub", "2016 · Movie"}, {"kind", "Movie"}}}; }
+    Q_INVOKABLE void requestOpen(const QString &id) { calls << "open " + id; }
+    QVariantList servers() const { return list; }
+    Q_INVOKABLE void checkServers() { calls << "check"; }
+    Q_INVOKABLE void switchServer(const QString &id) { calls << "use " + id; }
+    Q_INVOKABLE void removeServer(const QString &id) { calls << "remove " + id; }
+    Q_INVOKABLE void addServer(const QString &url, const QString &user, const QString &password)
+    {
+        calls << QStringLiteral("add %1 %2 %3").arg(url, user, password);
+        QTimer::singleShot(50, this, [this, password] {
+            emit addServerFinished(password == "right", password == "right" ? "ok" : "That user or password isn't right.");
+        });
+    }
+signals:
+    void serversChanged();
+    void addServerFinished(bool ok, const QString &message);
+};
+
+class TestWeb : public QObject
+{
+    Q_OBJECT
+
+    QNetworkAccessManager m_nam;
+    WebServer *m_server = nullptr;
+    QByteArray m_auth;
+
+    QNetworkReply *request(const QString &path, const QByteArray &method = "GET",
+                           const QByteArray &body = {}, bool withAuth = true)
+    {
+        QNetworkRequest req(QStringLiteral("http://127.0.0.1:%1%2")
+                                .arg(m_server->port()).arg(path));
+        if (withAuth)
+            req.setRawHeader("Authorization", m_auth);
+        QNetworkReply *reply = nullptr;
+        if (method == "GET") {
+            reply = m_nam.get(req);
+        } else {
+            req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+            reply = m_nam.sendCustomRequest(req, method, body);
+        }
+        QSignalSpy spy(reply, &QNetworkReply::finished);
+        if (!spy.wait(3000))
+            qFatal("server didn't answer");   // [[noreturn]]: OK in a returning helper
+        return reply;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        qputenv("REEL_BOXART_URL", "http://127.0.0.1:9");   // no box art from the internet in tests
+        QStandardPaths::setTestModeEnabled(true); // keep QSettings in a temp dir
+        QSettings().clear();
+        QSettings().setValue("web/enabled", true);
+        QSettings().setValue("web/port", 0);      // ephemeral
+        m_auth = "Basic " + QByteArrayLiteral("reely:reely").toBase64();
+    }
+
+    void init()
+    {
+        m_server = new WebServer(this);
+        QVERIFY(m_server->isListening());
+    }
+
+    void cleanup()
+    {
+        delete m_server;
+        m_server = nullptr;
+    }
+
+    void apiRequiresAuth()
+    {
+        QScopedPointer<QNetworkReply> r(request("/api/config", "GET", {}, /*withAuth=*/false));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 401);
+    }
+
+    void wrongPasswordIsRejected()
+    {
+        m_auth = "Basic " + QByteArrayLiteral("reely:nope").toBase64();
+        QScopedPointer<QNetworkReply> r(request("/api/config", "GET", {}, true));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 401);
+        m_auth = "Basic " + QByteArrayLiteral("reely:reely").toBase64();
+    }
+
+    void configRoundTrip()
+    {
+        QScopedPointer<QNetworkReply> put(request(
+            "/api/config", "PUT", R"({"audio":{"maxChannels":"6"},"display":{"switchDelayMs":"3000"}})"));
+        QCOMPARE(put->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        const QJsonObject putReply = QJsonDocument::fromJson(put->readAll()).object();
+        QVERIFY(putReply.value("ok").toBool());
+        QCOMPARE(putReply.value("restartRequired").toArray().size(), 2);
+
+        // QSettings sees it the way the app reads it.
+        QCOMPARE(QSettings().value("audio/maxChannels").toString(), QStringLiteral("6"));
+        QCOMPARE(QSettings().value("display/switchDelayMs").toString(), QStringLiteral("3000"));
+
+        QScopedPointer<QNetworkReply> get(request("/api/config"));
+        QCOMPARE(get->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        const QJsonObject values = QJsonDocument::fromJson(get->readAll()).object()
+                                       .value("values").toObject();
+        QCOMPARE(values.value("audio").toObject().value("maxChannels").toString(),
+                 QStringLiteral("6"));
+        // Every known key is present, even when never set (empty string).
+        QVERIFY(values.value("highlights").toObject().contains("nbaUrl"));
+    }
+
+    void unknownKeysAreRejected()
+    {
+        QScopedPointer<QNetworkReply> r(request("/api/config", "PUT",
+                                                R"({"bogus":{"thing":"1"}})"));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+        QVERIFY(QJsonDocument::fromJson(r->readAll()).object()
+                    .value("unknownKeys").toArray().size() == 1);
+        QVERIFY(!QSettings().contains("bogus/thing"));
+    }
+
+    void badValuesChangeNothing()
+    {
+        // One bad value in a change: nothing of it is written (a half-applied
+        // change could lock the page out: a port of 0, an empty login).
+        QSettings().setValue("display/switchDelayMs", "2000");
+        const struct { const char *body; const char *bad; } cases[] = {
+            {R"({"display":{"switchDelayMs":"3000"},"web":{"port":"80"}})", "web/port"},
+            {R"({"display":{"switchDelayMs":"3000"},"web":{"port":"99999"}})", "web/port"},
+            {R"({"display":{"switchDelayMs":"3000"},"web":{"port":{}}})", "web/port"},
+            {R"({"display":{"switchDelayMs":"3000"},"web":{"user":""}})", "web/user"},
+            {R"({"display":{"switchDelayMs":"3000"},"web":{"password":"123"}})", "web/password"},
+            {R"({"display":{"switchDelayMs":"3000"},"home":{"recentlyAdded":"maybe"}})", "home/recentlyAdded"},
+            // Anything but a web address could become an option for yt-dlp.
+            {R"({"display":{"switchDelayMs":"3000"},"highlights":{"nbaUrl":"--exec=touch /tmp/x"}})", "highlights/nbaUrl"},
+            {R"({"display":{"switchDelayMs":"3000"},"highlights":{"mlbUrl":"file:/etc/passwd"}})", "highlights/mlbUrl"},
+        };
+        // (and the shapes that aren't values at all)
+        for (const char *body : {R"({"display":"3000"})", R"({"display":["switchDelayMs"]})"}) {
+            QScopedPointer<QNetworkReply> r(request("/api/config", "PUT", body));
+            QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+        }
+        for (const char *body : {R"({"web":{"password":12345678}})", R"({"web":{"password":null}})",
+                                 R"({"web":{"password":["a"]}})"}) {
+            QScopedPointer<QNetworkReply> r(request("/api/config", "PUT", body));
+            QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+        }
+        for (const auto &c : cases) {
+            QScopedPointer<QNetworkReply> r(request("/api/config", "PUT", c.body));
+            QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+            const QJsonArray invalid = QJsonDocument::fromJson(r->readAll()).object()
+                                           .value("invalidValues").toArray();
+            QVERIFY2(invalid.contains(QString::fromLatin1(c.bad)), c.body);
+            QCOMPARE(QSettings().value("display/switchDelayMs").toString(), QStringLiteral("2000"));
+        }
+        // Good values of each kind pass, normalised; an empty one clears.
+        QScopedPointer<QNetworkReply> ok(request("/api/config", "PUT",
+            R"({"home":{"recentlyAdded":true},"web":{"port":8090},"display":{"switchDelayMs":""},)"
+            R"("audio":{"passthrough":"AC3, eac3"}})"));
+        QCOMPARE(ok->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QCOMPARE(QSettings().value("home/recentlyAdded").toString(), QStringLiteral("true"));
+        QCOMPARE(QSettings().value("web/port").toString(), QStringLiteral("8090"));
+        QVERIFY(!QSettings().contains("display/switchDelayMs"));
+        QCOMPARE(QSettings().value("audio/passthrough").toString(), QStringLiteral("ac3, eac3"));
+        // Lip sync: sound earlier by 120 ms is fine; 5 s isn't.
+        QScopedPointer<QNetworkReply> delay(request("/api/config", "PUT", R"({"audio":{"delayMs":-120}})"));
+        QCOMPARE(delay->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QCOMPARE(QSettings().value("audio/delayMs").toString(), QStringLiteral("-120"));
+        QScopedPointer<QNetworkReply> far(request("/api/config", "PUT", R"({"audio":{"delayMs":5000}})"));
+        QCOMPARE(far->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+        QSettings().remove("audio/delayMs");
+        QSettings().setValue("web/port", 0); // back to ephemeral for the next tests
+    }
+
+    void handWrittenListsReadBack()
+    {
+        // device=alsa/plughw:CARD=x,DEV=5 typed without quotes is a list to
+        // QSettings; the page shows it as the text it was.
+        QSettings().setValue("audio/device", QStringList{"alsa/plughw:CARD=sofessx8336", "DEV=5"});
+        QScopedPointer<QNetworkReply> get(request("/api/config"));
+        const QJsonObject audio = QJsonDocument::fromJson(get->readAll()).object()
+                                      .value("values").toObject().value("audio").toObject();
+        QCOMPARE(audio.value("device").toString(), QStringLiteral("alsa/plughw:CARD=sofessx8336,DEV=5"));
+        // Saved from the page, it's one quoted text value again.
+        QScopedPointer<QNetworkReply> put(request("/api/config", "PUT",
+            R"({"audio":{"device":"alsa/plughw:CARD=sofessx8336,DEV=6"}})"));
+        QCOMPARE(put->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QCOMPARE(QSettings().value("audio/device").toString(), QStringLiteral("alsa/plughw:CARD=sofessx8336,DEV=6"));
+        QSettings().remove("audio/device");
+    }
+
+    void passwordIsNeverSentBack()
+    {
+        QSettings().setValue("web/password", "reely");
+        QScopedPointer<QNetworkReply> get(request("/api/config"));
+        const QJsonObject web = QJsonDocument::fromJson(get->readAll()).object()
+                                    .value("values").toObject().value("web").toObject();
+        QVERIFY(web.contains("password"));
+        QCOMPARE(web.value("password").toString(), QString());
+        // Saving the page with the password left blank keeps it.
+        QScopedPointer<QNetworkReply> put(request("/api/config", "PUT", R"({"web":{"password":""}})"));
+        QCOMPARE(put->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QCOMPARE(QSettings().value("web/password").toString(), QStringLiteral("reely"));
+    }
+
+    void gamesEndpointsRoundTrip()
+    {
+        // A games library with a fake tree; it registers itself with WebServer.
+        QTemporaryDir games, cores;
+        QDir().mkpath(games.filePath("nes"));
+        const QByteArray fakeBin = QStringLiteral("#!/bin/sh\nexit 0\n").toUtf8();
+        for (const char *f : {"fake-retroarch", "nestopia_libretro.so"}) {
+            QFile file(cores.filePath(QString::fromLatin1(f)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(fakeBin);
+            file.close();
+            file.setPermissions(file.permissions() | QFileDevice::ExeOwner);
+        }
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        qputenv("REEL_RETROARCH", cores.filePath("fake-retroarch").toUtf8());
+        GameLibrary gamesLibrary;   // registers with WebServer
+
+        // No ROMs yet: the system is listed anyway, with what it takes, so
+        // the page can offer the first upload.
+        {
+            QScopedPointer<QNetworkReply> empty(request("/api/games"));
+            const QJsonArray systems = QJsonDocument::fromJson(empty->readAll()).object()
+                                           .value("systems").toArray();
+            QCOMPARE(systems.size(), 1);
+            QCOMPARE(systems.at(0).toObject().value("extensions").toArray().at(0).toString(),
+                     QStringLiteral("nes"));
+        }
+        // Refused uploads say why.
+        {
+            QScopedPointer<QNetworkReply> bad(request("/api/games/nes/notes.txt", "PUT", "x"));
+            QCOMPARE(bad->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+            QVERIFY(QJsonDocument::fromJson(bad->readAll()).object().value("error").toString()
+                        .contains(QStringLiteral(".nes")));
+            QScopedPointer<QNetworkReply> hidden(request("/api/games/nes/.x.nes", "PUT", "x"));
+            QCOMPARE(hidden->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+            QScopedPointer<QNetworkReply> anon(request("/api/games/nes/a.nes", "PUT", "x", false));
+            QCOMPARE(anon->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 401);
+            QVERIFY(!QFile::exists(games.filePath("nes/a.nes")));
+        }
+
+        QScopedPointer<QNetworkReply> put(request("/api/games/nes/mario.nes", "PUT",
+                                                  QByteArrayLiteral("ROM")));
+        QCOMPARE(put->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+
+        QScopedPointer<QNetworkReply> list(request("/api/games"));
+        QCOMPARE(list->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        const QJsonObject body = QJsonDocument::fromJson(list->readAll()).object();
+        QVERIFY(body.value("retroarch").toBool());
+        QCOMPARE(body.value("systems").toArray().size(), 1);
+
+        QScopedPointer<QNetworkReply> del(request("/api/games/nes/mario.nes", "DELETE"));
+        QCOMPARE(del->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+
+        // Setting Games up from the phone: refused without an installer,
+        // then a request for the installer, and its progress in the list.
+        QTemporaryDir setup;
+        qputenv("REEL_GAMES_SETUP_DIR", setup.path().toUtf8());
+        {
+            QScopedPointer<QNetworkReply> none(request("/api/games/setup", "POST", R"({"consoles":["nes"]})"));
+            QCOMPARE(none->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 503);
+        }
+        QDir().mkpath(setup.filePath("inbox"));
+        {
+            QScopedPointer<QNetworkReply> anon(request("/api/games/setup", "POST", R"({"consoles":["nes"]})", false));
+            QCOMPARE(anon->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 401);
+            QScopedPointer<QNetworkReply> bad(request("/api/games/setup", "POST", R"({"consoles":["doom"]})"));
+            QCOMPARE(bad->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+            QScopedPointer<QNetworkReply> junk(request("/api/games/setup", "POST", R"({"consoles":"nes"})"));
+            QCOMPARE(junk->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+            QVERIFY(!QFile::exists(setup.filePath("inbox/request")));
+        }
+        QScopedPointer<QNetworkReply> go(request("/api/games/setup", "POST", R"({"consoles":["nes","gba"]})"));
+        QCOMPARE(go->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QVERIFY(QFile::exists(setup.filePath("inbox/request")));
+        QScopedPointer<QNetworkReply> twice(request("/api/games/setup", "POST", R"({"consoles":["nes"]})"));
+        QCOMPARE(twice->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 409);
+        QScopedPointer<QNetworkReply> after(request("/api/games"));
+        const QJsonObject withSetup = QJsonDocument::fromJson(after->readAll()).object();
+        QCOMPARE(withSetup.value("setup").toObject().value("state").toString(), QStringLiteral("working"));
+        QVERIFY(withSetup.value("setup").toObject().value("canSetUp").toBool());
+        QCOMPARE(withSetup.value("consoles").toArray().size(), 5);
+        qunsetenv("REEL_GAMES_SETUP_DIR");
+
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+
+    // The phone app's API: who the box is (no sign-in), pairing with the
+    // TV's code (and not with a wrong or old one), and nothing to control
+    // while nothing plays.
+    void phoneAppApi()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QScopedPointer<QNetworkReply> info(request("/api/info", "GET", {}, false));
+        QCOMPARE(code(info.data()), 200);
+        const QJsonObject i = json(info.data());
+        QCOMPARE(i.value("app").toString(), QStringLiteral("reely"));
+        QCOMPARE(i.value("api").toInt(), 1);
+        QVERIFY(!i.value("name").toString().isEmpty());
+
+        // No code on the TV yet: nothing pairs without the password.
+        WebServer::dropPairingCode();
+        QScopedPointer<QNetworkReply> none(request("/api/remote/pair", "POST", R"({"code":"abcdefgh"})", false));
+        QCOMPARE(code(none.data()), 401);
+        const QString tv = WebServer::newPairingCode();
+        QCOMPARE(tv.size(), 8);
+        QScopedPointer<QNetworkReply> wrong(request("/api/remote/pair", "POST", R"({"code":"zzzzzzzz"})", false));
+        QCOMPARE(code(wrong.data()), 401);
+        QScopedPointer<QNetworkReply> right(request("/api/remote/pair", "POST",
+            QStringLiteral(R"({"code":"%1","name":"reely app"})").arg(tv).toUtf8(), false));
+        QCOMPARE(code(right.data()), 200);
+        const QByteArray phone = json(right.data()).value("token").toString().toUtf8();
+        QVERIFY(phone.size() >= 32);
+        const QByteArray saved = m_auth;
+        m_auth = "Bearer " + phone;
+        QScopedPointer<QNetworkReply> state(request("/api/remote/state"));
+        QCOMPARE(code(state.data()), 200);
+        // Nothing plays: no player actions, no picture.
+        QScopedPointer<QNetworkReply> seek(request("/api/remote/player", "POST", R"({"action":"seek","delta":30})"));
+        QCOMPARE(code(seek.data()), 409);
+        QScopedPointer<QNetworkReply> art(request("/api/remote/artwork"));
+        QCOMPARE(code(art.data()), 404);
+        m_auth = saved;
+        // Ten wrong codes void it; then even the right one fails.
+        const QString again = WebServer::newPairingCode();
+        for (int n = 0; n < 10; ++n) {
+            QScopedPointer<QNetworkReply> r(request("/api/remote/pair", "POST", R"({"code":"zzzzzzzz"})", false));
+            QCOMPARE(code(r.data()), 401);
+        }
+        QScopedPointer<QNetworkReply> late(request("/api/remote/pair", "POST",
+            QStringLiteral(R"({"code":"%1"})").arg(again).toUtf8(), false));
+        QCOMPARE(code(late.data()), 401);
+        WebServer::dropPairingCode();
+    }
+
+    // A new password made on the TV ("Connect a phone") is in use at once,
+    // the old one no longer signs in, and remembered phones are signed out.
+    void newPasswordFromTheTv()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        QScopedPointer<QNetworkReply> pair(request("/api/remote/pair", "POST", R"({"name":"Old phone"})"));
+        const QByteArray token = QJsonDocument::fromJson(pair->readAll()).object().value("token").toString().toUtf8();
+        QVERIFY(!token.isEmpty());
+        BoxInfo box;
+        QCOMPARE(box.webPassword(), QStringLiteral("reely"));
+        const QString fresh = box.newWebPassword();
+        QCOMPARE(fresh.size(), 12);
+        QCOMPARE(box.webPassword(), fresh);
+        QScopedPointer<QNetworkReply> old(request("/api/status"));
+        QCOMPARE(code(old.data()), 401);
+        const QByteArray saved = m_auth;
+        m_auth = "Bearer " + token;
+        QScopedPointer<QNetworkReply> phone(request("/api/status"));
+        QCOMPARE(code(phone.data()), 401);
+        m_auth = "Basic " + ("reely:" + fresh).toUtf8().toBase64();
+        QScopedPointer<QNetworkReply> now(request("/api/status"));
+        QCOMPARE(code(now.data()), 200);
+        m_auth = saved;
+        QSettings().remove("web/password");
+        WebServer::reloadLogin();
+    }
+
+    // Installing from the live stick: nothing off the stick; on it, the
+    // disks through the installer's inbox and status, the admin login
+    // checked, installing only with "confirm": "erase" and a known disk.
+    void installFromStick()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QTemporaryDir medium, dir;
+        qputenv("REEL_INSTALL_PICKUP_MS", "60000");
+        {
+            qputenv("REEL_LIVE_MEDIUM", medium.filePath("none").toUtf8());
+            Installer off;
+            QScopedPointer<QNetworkReply> st(request("/api/install"));
+            QVERIFY(!json(st.data()).value("live").toBool());
+            QScopedPointer<QNetworkReply> go(request("/api/install/disks", "POST"));
+            QCOMPARE(code(go.data()), 404);
+        }
+        qputenv("REEL_LIVE_MEDIUM", medium.path().toUtf8());
+        qputenv("REEL_INSTALL_DIR", dir.path().toUtf8());
+        QDir().mkpath(dir.filePath("inbox"));
+        Installer live;
+        QVERIFY(live.live());
+        QVERIFY(live.webPassword().size() > 0);
+        {
+            QScopedPointer<QNetworkReply> anon(request("/api/install/disks", "POST", {}, false));
+            QCOMPARE(code(anon.data()), 401);
+        }
+        QScopedPointer<QNetworkReply> ask(request("/api/install/disks", "POST"));
+        QCOMPARE(code(ask.data()), 200);
+        QFile req(dir.filePath("inbox/request"));
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        const QJsonObject asked = QJsonDocument::fromJson(req.readAll()).object();
+        req.close();
+        QCOMPARE(asked.value("action").toString(), QStringLiteral("disks"));
+        QVERIFY(live.disksLoading());
+        // The installer answers.
+        QFile::remove(dir.filePath("inbox/request"));
+        QFile status(dir.filePath("status.json"));
+        QVERIFY(status.open(QIODevice::WriteOnly));
+        status.write(QJsonDocument(QJsonObject{
+            {"id", asked.value("id")}, {"action", "disks"}, {"state", "done"}, {"step", "disks"}, {"percent", 100},
+            {"updated", QDateTime::currentSecsSinceEpoch()},
+            {"disks", QJsonArray{QJsonObject{{"path", "/dev/nvme0n1"}, {"name", "nvme0n1"}, {"size", 256060514304.0},
+                                             {"sizeText", "256 GB"}, {"kind", "NVMe SSD"}, {"model", "Fast SSD"},
+                                             {"contents", "Windows"}}}}}).toJson());
+        status.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!live.disksLoading(), 3000);
+        QScopedPointer<QNetworkReply> st(request("/api/install"));
+        const QJsonObject o = json(st.data());
+        QVERIFY(o.value("live").toBool());
+        QCOMPARE(o.value("disks").toArray().first().toObject().value("kind").toString(), QStringLiteral("NVMe SSD"));
+
+        // The admin login: checked like the installer checks it.
+        for (const QByteArray &bad : {QByteArray(R"({"name":"root","password":"secret1"})"),
+                                      QByteArray(R"({"name":"Bad Name","password":"secret1"})"),
+                                      QByteArray(R"({"name":"martijn"})"),
+                                      QByteArray(R"({"name":"martijn","password":"123"})"),
+                                      QByteArray(R"({"name":"martijn","key":"not a key"})")}) {
+            QScopedPointer<QNetworkReply> r(request("/api/install/admin", "POST", bad));
+            QCOMPARE(code(r.data()), 400);
+        }
+        QScopedPointer<QNetworkReply> admin(request("/api/install/admin", "POST",
+            R"({"name":"martijn","password":"secret1","key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@laptop"})"));
+        QCOMPARE(code(admin.data()), 200);
+        QCOMPARE(live.adminName(), QStringLiteral("martijn"));
+        QVERIFY(live.adminHasKey());
+
+        // Installing: only confirmed, only a listed disk.
+        QScopedPointer<QNetworkReply> unconfirmed(request("/api/install/start", "POST", R"({"disk":"/dev/nvme0n1"})"));
+        QCOMPARE(code(unconfirmed.data()), 400);
+        QScopedPointer<QNetworkReply> other(request("/api/install/start", "POST", R"({"disk":"/dev/sda","confirm":"erase"})"));
+        QCOMPARE(code(other.data()), 400);
+        QVERIFY(!QFile::exists(dir.filePath("inbox/request")));
+        QScopedPointer<QNetworkReply> go(request("/api/install/start", "POST", R"({"disk":"/dev/nvme0n1","confirm":"erase"})"));
+        QCOMPARE(code(go.data()), 200);
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        const QJsonObject install = QJsonDocument::fromJson(req.readAll()).object();
+        req.close();
+        QCOMPARE(install.value("action").toString(), QStringLiteral("install"));
+        QCOMPARE(install.value("disk").toString(), QStringLiteral("/dev/nvme0n1"));
+        QCOMPARE(install.value("admin").toObject().value("name").toString(), QStringLiteral("martijn"));
+        QCOMPARE(install.value("admin").toObject().value("password").toString(), QStringLiteral("secret1"));
+        QCOMPARE(live.state(), QStringLiteral("working"));
+        QScopedPointer<QNetworkReply> twice(request("/api/install/start", "POST", R"({"disk":"/dev/nvme0n1","confirm":"erase"})"));
+        QCOMPARE(code(twice.data()), 409);
+        // Progress, then done.
+        QFile::remove(dir.filePath("inbox/request"));
+        auto answer = [&](const char *state, const char *step, int percent) {
+            QVERIFY(status.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            status.write(QJsonDocument(QJsonObject{{"id", install.value("id")}, {"action", "install"}, {"state", state},
+                                                   {"step", step}, {"percent", percent},
+                                                   {"updated", QDateTime::currentSecsSinceEpoch()}}).toJson());
+            status.close();
+        };
+        answer("working", "copying", 40);
+        QTRY_COMPARE_WITH_TIMEOUT(live.percent(), 40, 3000);
+        QCOMPARE(live.step(), QStringLiteral("copying"));
+        answer("done", "installed", 100);
+        QTRY_COMPARE_WITH_TIMEOUT(live.state(), QStringLiteral("done"), 3000);
+        QScopedPointer<QNetworkReply> restart(request("/api/install/restart", "POST"));
+        QCOMPARE(code(restart.data()), 200);
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(req.readAll()).object().value("action").toString(), QStringLiteral("reboot"));
+        req.close();
+        qunsetenv("REEL_LIVE_MEDIUM");
+        qunsetenv("REEL_INSTALL_DIR");
+        qunsetenv("REEL_INSTALL_PICKUP_MS");
+    }
+
+    // Phones as game controllers, end to end: the real gamepad helper (its
+    // uinput side logged), a stand-in RetroArch that logs the commands on
+    // its stdin, one real controller plugged in, and a phone on the WebSocket.
+    void phonePlaysAlong()
+    {
+        QTemporaryDir t;
+        QDir().mkpath(t.filePath("games/snes"));
+        QFile rom(t.filePath("games/snes/Puzzle Quest.sfc"));
+        QVERIFY(rom.open(QIODevice::WriteOnly));
+        rom.write("x");
+        rom.close();
+        QDir().mkpath(t.filePath("cores"));
+        QFile core(t.filePath("cores/snes9x_libretro.so"));
+        QVERIFY(core.open(QIODevice::WriteOnly));
+        core.close();
+        // RetroArch: logs what it's told; answers GET_STATUS; QUIT ends it.
+        const QString ra = t.filePath("retroarch");
+        QFile script(ra);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QStringLiteral("#!/bin/sh\npaused=PLAYING\nwhile read -r line; do echo \"$line\" >> '%1'\n"
+                                    "case \"$line\" in GET_STATUS) echo \"GET_STATUS $paused snes,x,crc32=0\" ;;\n"
+                                    "PAUSE_TOGGLE) [ $paused = PLAYING ] && paused=PAUSED || paused=PLAYING ;;\n"
+                                    "QUIT) exit 0 ;; esac; done\n").arg(t.filePath("ra.log")).toUtf8());
+        script.close();
+        script.setPermissions(script.permissions() | QFileDevice::ExeOwner);
+        // One controller plugged in: the phone is player 2.
+        QFile devices(t.filePath("devices"));
+        QVERIFY(devices.open(QIODevice::WriteOnly));
+        devices.write("I: Bus=0003\nN: Name=\"8BitDo Pro 2\"\nH: Handlers=event5 js0\n\n"
+                      "I: Bus=0011\nN: Name=\"AT Translated Set 2 keyboard\"\nH: Handlers=sysrq kbd event0\n\n");
+        devices.close();
+        qputenv("REEL_GAMES_DIR", t.filePath("games").toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", t.filePath("cores").toUtf8());
+        qputenv("REEL_RETROARCH", ra.toUtf8());
+        qputenv("REEL_INPUT_DEVICES", t.filePath("devices").toUtf8());
+        qputenv("REEL_GAMEPAD_SOCKET", t.filePath("pad.sock").toUtf8());
+
+        QProcess helper;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("REEL_GAMEPAD_LISTEN", t.filePath("pad.sock"));
+        env.insert("REEL_GAMEPAD_FAKE", t.filePath("uinput.log"));
+        helper.setProcessEnvironment(env);
+        helper.start("python3", {"-I", QStringLiteral(REEL_SOURCE_DIR "/deploy/reely-gamepad-helper")});
+        QTRY_VERIFY(QFile::exists(t.filePath("pad.sock")));
+
+        GameLibrary games;
+        auto readLog = [&t](const char *name) {
+            QFile f(t.filePath(QString::fromLatin1(name)));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QUrl wsUrl(QStringLiteral("ws://127.0.0.1:%1/api/pad?auth=%2")
+                             .arg(m_server->port()).arg(QString::fromLatin1(QUrl::toPercentEncoding(m_auth))));
+
+        // Not signed in: no connection.
+        {
+            QWebSocket anon;
+            QSignalSpy err(&anon, &QWebSocket::errorOccurred);
+            anon.open(QUrl(QStringLiteral("ws://127.0.0.1:%1/api/pad").arg(m_server->port())));
+            QVERIFY(err.wait(3000));
+        }
+
+        QWebSocket ws;
+        QStringList got;
+        connect(&ws, &QWebSocket::textMessageReceived, this, [&got](const QString &m) { got << m; });
+        QSignalSpy connected(&ws, &QWebSocket::connected);
+        ws.open(wsUrl);
+        QVERIFY(connected.wait(3000));
+        auto last = [&got] { return got.isEmpty() ? QJsonObject() : QJsonDocument::fromJson(got.last().toUtf8()).object(); };
+
+        // No game yet.
+        ws.sendTextMessage(R"({"t":"join","name":"iPhone"})");
+        QTRY_COMPARE(last().value("t").toString(), QStringLiteral("error"));
+
+        games.play("snes", "Puzzle Quest.sfc");
+        QVERIFY(games.running());
+        ws.sendTextMessage(R"({"t":"join","name":"iPhone <script>"})");
+        QTRY_COMPARE(last().value("t").toString(), QStringLiteral("joined"));
+        QCOMPARE(last().value("player").toInt(), 2);
+        QCOMPARE(last().value("title").toString(), QStringLiteral("Puzzle Quest"));
+        QCOMPARE(last().value("buttons").toArray().size(), 6);   // SNES: A B X Y L R
+        const QString key = last().value("key").toString();
+        QTRY_VERIFY(readLog("ra.log").contains("SHOW_MSG Player 2 joined · iPhone script"));
+
+        // The remote's state shows the game and both players.
+        {
+            QScopedPointer<QNetworkReply> st(request("/api/remote/state"));
+            const QJsonObject game = QJsonDocument::fromJson(st->readAll()).object().value("game").toObject();
+            QCOMPARE(game.value("system").toString(), QStringLiteral("snes"));
+            QCOMPARE(game.value("players").toArray().size(), 2);
+        }
+
+        // Buttons: up + A down, then up.
+        ws.sendTextMessage(R"({"t":"s","m":17})");
+        QTRY_VERIFY(readLog("uinput.log").contains("0x220=1 0x131=1"));
+        ws.sendTextMessage(R"({"t":"s","m":0})");
+        QTRY_VERIFY(readLog("uinput.log").contains("0x220=0 0x131=0"));
+
+        // Menu pauses for everyone, once; resume goes on.
+        ws.sendTextMessage(R"({"t":"menu"})");
+        QTRY_COMPARE(last().value("paused").toBool(), true);
+        QCOMPARE(readLog("ra.log").count("PAUSE_TOGGLE"), 1);
+        ws.sendTextMessage(R"({"t":"menu"})");      // paused already: no second toggle
+        QTest::qWait(700);
+        QCOMPARE(readLog("ra.log").count("PAUSE_TOGGLE"), 1);
+        ws.sendTextMessage(R"({"t":"resume"})");
+        QTRY_COMPARE(last().value("paused").toBool(), false);
+        ws.sendTextMessage(R"({"t":"save"})");
+        QTRY_VERIFY(readLog("ra.log").contains("SAVE_STATE"));
+
+        // The phone drops (screen locked) and comes back: same pad, same player.
+        ws.sendTextMessage(R"({"t":"s","m":32})");     // B held when it went
+        QTRY_VERIFY(readLog("uinput.log").contains("0x130=1"));
+        ws.close();
+        QTRY_VERIFY(readLog("uinput.log").contains("0x130=0"));   // let go
+        QWebSocket again;
+        QStringList got2;
+        connect(&again, &QWebSocket::textMessageReceived, this, [&got2](const QString &m) { got2 << m; });
+        QSignalSpy connected2(&again, &QWebSocket::connected);
+        again.open(wsUrl);
+        QVERIFY(connected2.wait(3000));
+        again.sendTextMessage(QStringLiteral(R"({"t":"join","name":"iPhone","key":"%1"})").arg(key));
+        QTRY_VERIFY(!got2.isEmpty());
+        const QJsonObject back = QJsonDocument::fromJson(got2.last().toUtf8()).object();
+        QCOMPARE(back.value("t").toString(), QStringLiteral("joined"));
+        QCOMPARE(back.value("player").toInt(), 2);
+        QCOMPARE(readLog("uinput.log").count("create"), 1);     // no second pad
+
+        // Exit ends the game for everyone: the pad goes, the phone hears so.
+        again.sendTextMessage(R"({"t":"exit"})");
+        QTRY_VERIFY(!games.running());
+        QTRY_VERIFY(got2.last().contains("ended"));
+        QTRY_VERIFY(readLog("uinput.log").contains("destroy"));
+
+        helper.kill();
+        helper.waitForFinished();
+        for (const char *v : {"REEL_GAMES_DIR", "REEL_LIBRETRO_DIR", "REEL_RETROARCH", "REEL_INPUT_DEVICES", "REEL_GAMEPAD_SOCKET"})
+            qunsetenv(v);
+    }
+
+    void searchFromThePhone()
+    {
+        FakeJellyfin jf;
+        FakeJellyfin *fake = &jf;
+        WebServer::setJellyfin(&jf);
+        {
+            QScopedPointer<QNetworkReply> st(request("/api/remote/state"));
+            QVERIFY(QJsonDocument::fromJson(st->readAll()).object().value("search").isNull());
+        }
+        fake->searchActive = true;
+        fake->searchText = "arr";
+        {
+            QScopedPointer<QNetworkReply> st(request("/api/remote/state"));
+            const QJsonObject search = QJsonDocument::fromJson(st->readAll()).object().value("search").toObject();
+            QCOMPARE(search.value("text").toString(), QStringLiteral("arr"));
+            QCOMPARE(search.value("results").toArray().at(0).toObject().value("title").toString(), QStringLiteral("Arrival"));
+        }
+        fake->searchActive = false;
+        QScopedPointer<QNetworkReply> bad(request("/api/remote/open", "POST", R"({"id":"../x"})"));
+        QCOMPARE(bad->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+        QScopedPointer<QNetworkReply> anon(request("/api/remote/open", "POST", R"({"id":"abc123"})", false));
+        QCOMPARE(anon->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 401);
+        QScopedPointer<QNetworkReply> ok(request("/api/remote/open", "POST", R"({"id":"abc123"})"));
+        QCOMPARE(ok->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QVERIFY(fake->calls.contains("open abc123"));
+        WebServer::setJellyfin(nullptr);
+    }
+
+    void statusWorks()
+    {
+        QScopedPointer<QNetworkReply> r(request("/api/status"));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
+        QVERIFY(o.value("listening").toBool());
+        QCOMPARE(o.value("port").toInt(), int(m_server->port()));
+    }
+
+    void restartEndpointAnswers()
+    {
+        QSignalSpy restart(m_server, &WebServer::restartRequested);
+        QScopedPointer<QNetworkReply> r(request("/api/actions/restart", "POST"));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QVERIFY(QJsonDocument::fromJson(r->readAll()).object().value("restarting").toBool());
+        // Asked for after the answer went out, not before.
+        QCOMPARE(restart.count(), 0);
+        QVERIFY(restart.wait(3000));
+    }
+
+    void indexPageIsServed()
+    {
+        QScopedPointer<QNetworkReply> r(request("/", "GET", {}, false));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        const QByteArray body = r->readAll();
+        QVERIFY2(body.contains("<title>reely</title>"),
+                 qPrintable(QStringLiteral("unexpected body: %1")
+                                .arg(QString::fromUtf8(body.left(200)))));
+    }
+
+    // ------------------------------------------------------------ the phone remote
+
+    QByteArray pair()
+    {
+        QScopedPointer<QNetworkReply> r(request("/api/remote/pair", "POST", R"({"name":"Test phone <x>"})"));
+        if (r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+            return {};
+        return QJsonDocument::fromJson(r->readAll()).object().value("token").toString().toLatin1();
+    }
+
+    int statusOf(const QString &path, const QByteArray &auth, const QByteArray &method = "GET",
+                 const QByteArray &body = {})
+    {
+        const QByteArray saved = m_auth;
+        m_auth = auth;
+        QScopedPointer<QNetworkReply> r(request(path, method, body));
+        m_auth = saved;
+        return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    }
+
+    void remoteRequiresAuth()
+    {
+        QScopedPointer<QNetworkReply> r(request("/api/remote/state", "GET", {}, false));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 401);
+        QCOMPARE(statusOf("/api/remote/state", "Bearer 0123456789abcdef0123456789abcdef0123"), 401);
+        QCOMPARE(statusOf("/api/remote/key", "Bearer nonsense", "POST", R"({"key":"up"})"), 401);
+    }
+
+    void phoneTokenIsRememberedAndForgotten()
+    {
+        const QByteArray token = pair();
+        QVERIFY(token.size() >= 40);
+        const QByteArray bearer = "Bearer " + token;
+        QCOMPARE(statusOf("/api/remote/state", bearer), 200);
+        QCOMPARE(statusOf("/api/config", bearer), 200);   // the settings drawer too
+
+        // Only a hash is kept, and the name can't break reely.conf.
+        QSettings s;
+        s.beginGroup("phones");
+        const QStringList hashes = s.childGroups();
+        QCOMPARE(hashes.size(), 1);
+        QVERIFY(!hashes.first().contains(QString::fromLatin1(token)));
+        QCOMPARE(s.value(hashes.first() + "/name").toString(), QStringLiteral("Test phone x"));
+        s.endGroup();
+
+        // Still valid after a restart of reely.
+        delete m_server;
+        m_server = new WebServer(this);
+        QCOMPARE(statusOf("/api/remote/state", bearer), 200);
+
+        // A token can't make more tokens; only the password can.
+        QCOMPARE(statusOf("/api/remote/pair", bearer, "POST", "{}"), 401);
+
+        QCOMPARE(statusOf("/api/remote/pair", bearer, "DELETE"), 200);
+        QCOMPARE(statusOf("/api/remote/state", bearer), 401);
+        QVERIFY(!QSettings().childGroups().contains("phones"));
+    }
+
+    void newPasswordForgetsPhones()
+    {
+        QVERIFY(!pair().isEmpty());
+        QVERIFY(QSettings().childGroups().contains("phones"));
+        QScopedPointer<QNetworkReply> r(request("/api/config", "PUT", R"({"web":{"password":"another-one"}})"));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QVERIFY(!QSettings().childGroups().contains("phones"));
+        QSettings().remove("web/password");
+    }
+
+    void volumeAndMute()
+    {
+        auto post = [this](const QByteArray &body) {
+            QScopedPointer<QNetworkReply> r(request("/api/remote/volume", "POST", body));
+            const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
+            o.insert("_status", code);
+            return o;
+        };
+        QJsonObject o = post(R"({"volume": 40})");
+        QCOMPARE(o.value("_status").toInt(), 200);
+        QCOMPARE(o.value("volume").toInt(), 40);
+        QVERIFY(!o.value("muted").toBool());
+        QVERIFY(o.value("playing").isNull());
+
+        o = post(R"({"muted": true})");
+        QVERIFY(o.value("muted").toBool());
+        QCOMPARE(AudioLevel::instance()->volume(), 40);
+
+        // Turning it up again unmutes, like a TV; out of range is clamped.
+        o = post(R"({"delta": 500})");
+        QCOMPARE(o.value("volume").toInt(), 100);
+        QVERIFY(!o.value("muted").toBool());
+        o = post(R"({"volume": -3})");
+        QCOMPARE(o.value("volume").toInt(), 0);
+
+        QCOMPARE(QSettings().value("state/volume").toInt(), 0);   // kept for the next start
+        QCOMPARE(post(R"({"loud": 1})").value("_status").toInt(), 400);
+        QCOMPARE(post("not json").value("_status").toInt(), 400);
+    }
+
+    void keysAndText()
+    {
+        // No window here: the presses are accepted and go nowhere.
+        QCOMPARE(statusOf("/api/remote/key", m_auth, "POST", R"({"key":"up"})"), 503);
+        RemoteControl remote(nullptr);
+        WebServer::setRemote(&remote);
+        QCOMPARE(statusOf("/api/remote/key", m_auth, "POST", R"({"key":"up"})"), 200);
+        QCOMPARE(statusOf("/api/remote/key", m_auth, "POST", R"({"key":"down","count":5})"), 200);
+        QCOMPARE(statusOf("/api/remote/key", m_auth, "POST", R"({"key":"rm -rf"})"), 400);
+        QCOMPARE(statusOf("/api/remote/text", m_auth, "POST", R"({"text":"abc"})"), 200);
+        QCOMPARE(statusOf("/api/remote/text", m_auth, "POST", R"({"text":""})"), 400);
+        QCOMPARE(statusOf("/api/remote/text", m_auth, "POST", "{\"text\":\"" + QByteArray(201, 'x') + "\"}"), 400);
+        WebServer::setRemote(nullptr);
+    }
+
+    void configTellsKinds()
+    {
+        QScopedPointer<QNetworkReply> r(request("/api/config"));
+        const QJsonObject kinds = QJsonDocument::fromJson(r->readAll()).object().value("kinds").toObject();
+        QCOMPARE(kinds["audio"].toObject()["delayMs"].toObject()["kind"].toString(), QStringLiteral("int"));
+        QCOMPARE(kinds["audio"].toObject()["delayMs"].toObject()["min"].toInt(), -2000);
+        QCOMPARE(kinds["web"].toObject()["enabled"].toObject()["kind"].toString(), QStringLiteral("bool"));
+    }
+
+    void jellyfinServers()
+    {
+        // Without the TV app (no Jellyfin client): 503, not a crash.
+        QScopedPointer<QNetworkReply> none(request("/api/servers"));
+        QCOMPARE(none->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 503);
+
+        FakeJellyfin jf;
+        WebServer::setJellyfin(&jf);
+        delete m_server;                 // made again: it connects to the client when made
+        m_server = new WebServer(this);
+
+        QScopedPointer<QNetworkReply> r(request("/api/servers?check=1"));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
+        QCOMPARE(o.value("servers").toArray().size(), 2);
+        QCOMPARE(o.value("servers").toArray().at(1).toObject().value("name").toString(), QStringLiteral("Grandma"));
+        QVERIFY(jf.calls.contains("check"));
+
+        QCOMPARE(statusOf("/api/servers/bbb/use", m_auth, "POST"), 200);
+        QVERIFY(jf.calls.contains("use bbb"));
+        QCOMPARE(statusOf("/api/servers/zzz/use", m_auth, "POST"), 404);
+        QCOMPARE(statusOf("/api/servers/bbb", m_auth, "DELETE"), 200);
+        QVERIFY(jf.calls.contains("remove bbb"));
+        QCOMPARE(statusOf("/api/servers", "Basic bm9wZTpub3Bl"), 401);
+
+        // Adding: answered at once, the outcome comes with the list later.
+        QCOMPARE(statusOf("/api/servers", m_auth, "POST", R"({"url":"not a url!","user":"x"})"), 400);
+        QCOMPARE(statusOf("/api/servers", m_auth, "POST", R"({"url":"192.168.1.10:8096","user":""})"), 400);
+        QCOMPARE(statusOf("/api/servers", m_auth, "POST",
+                          R"({"url":"192.168.1.10:8096","user":"tester","password":"wrong"})"), 200);
+        QVERIFY(jf.calls.contains("add 192.168.1.10:8096 tester wrong"));
+        auto adding = [this] {
+            QScopedPointer<QNetworkReply> r(request("/api/servers"));
+            return QJsonDocument::fromJson(r->readAll()).object().value("adding").toObject();
+        };
+        QCOMPARE(adding().value("state").toString(), QStringLiteral("pending"));
+        QTRY_COMPARE(adding().value("state").toString(), QStringLiteral("failed"));
+        QVERIFY(adding().value("message").toString().contains("password"));
+        QCOMPARE(statusOf("/api/servers", m_auth, "POST",
+                          "{\"url\":\"https://jf.example.org\",\"user\":\"tester\",\"password\":\"right\"}"), 200);
+        QTRY_COMPARE(adding().value("state").toString(), QStringLiteral("ok"));
+
+        WebServer::setJellyfin(nullptr);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestWeb)
+#include "test_web.moc"

@@ -1,0 +1,1969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" id="viewport">
+<meta name="theme-color" content="#1d1e21">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="reely">
+<title>reely</title>
+<style>
+  :root {
+    color-scheme: dark;
+    /* graphite and reely's orange: the same look as the reely remote itself */
+    --bg: #1d1e21; --surface: #2a2c30; --surface2: #34363b; --line: #36383d; --line2: #45484e;
+    --text: #ebe6dd; --dim: #a7a9ae; --accent: #ffa43b; --on-accent: #1a1108; --bad: #ff9f8f; --good: #5fd38a;
+    --key: radial-gradient(circle at 50% 35%, #34363b, #1d1e21 75%);
+    --key-edge: 0 0 0 1px rgba(0,0,0,.45), 0 1px 0 1.5px rgba(255,255,255,.07), inset 0 1px 1px rgba(255,255,255,.08);
+    --pad: min(80vw, 38vh, 330px);
+  }
+  @supports (height: 1dvh) { :root { --pad: min(80vw, 38dvh, 330px); } }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+               font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { overflow: hidden; overscroll-behavior: none; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation;
+           -webkit-user-select: none; user-select: none; }
+  input, select { font: inherit; }
+  [hidden] { display: none !important; }
+
+  /* ---- the remote: one screen, never scrolls ---- */
+  #remote { height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 16px;
+            padding: max(16px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; gap: 12px; }
+  header .who { flex: 1; min-width: 0; }
+  .brand { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; color: var(--accent); }
+  .status { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); min-height: 18px; }
+  .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--dim); flex-shrink: 0; }
+  .dot.ok { background: var(--good); } .dot.bad { background: var(--bad); }
+  .round { width: 46px; height: 46px; border-radius: 23px; border: 0; background: var(--key); box-shadow: var(--key-edge);
+           display: flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0; }
+  .round.on { background: var(--accent); color: var(--on-accent); }
+  .tools { display: flex; gap: 10px; }
+
+  #now { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 18px;
+         background: var(--surface); border: 1px solid var(--line); min-height: 68px; }
+  #now .art { width: 42px; height: 42px; border-radius: 10px; background: var(--surface2); display: flex;
+              align-items: center; justify-content: center; color: var(--accent); flex-shrink: 0; }
+  #now .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+  #nowTitle { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #now.idle #nowTitle { color: var(--dim); font-weight: 500; }
+  .bar { height: 4px; border-radius: 2px; background: var(--line2); overflow: hidden; }
+  .bar > div { height: 4px; width: 0; background: var(--accent); }
+  #nowTime { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+  .padwrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  #pad { width: var(--pad); height: var(--pad); position: relative; border-radius: 50%;
+         background: radial-gradient(circle at 50% 38%, #46494f 0%, #2a2c30 62%, #1f2124 100%);
+         border: 1px solid #111214; box-shadow: 0 1px 0 2px rgba(255,255,255,.05); touch-action: none;
+         -webkit-user-select: none; user-select: none; transition: border-color .15s, box-shadow .15s; }
+  #pad svg.ticks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #pad .arrow { position: absolute; display: flex; align-items: center; justify-content: center;
+                color: var(--text); pointer-events: none; transition: opacity .15s; }
+  #pad .arrow span { width: 6px; height: 6px; border-radius: 3px; background: #9da1a8; }
+  #pad .arrow.up    { left: 33%; right: 33%; top: 3%; height: 28%; }
+  #pad .arrow.down  { left: 33%; right: 33%; bottom: 3%; height: 28%; }
+  #pad .arrow.left  { top: 33%; bottom: 33%; left: 3%; width: 28%; }
+  #pad .arrow.right { top: 33%; bottom: 33%; right: 3%; width: 28%; }
+  #pad .lit { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0;
+              transition: opacity .25s; }
+  #pad .lit.up    { background: radial-gradient(circle at 50% 8%, rgba(255,164,59,.28), transparent 40%); }
+  #pad .lit.down  { background: radial-gradient(circle at 50% 92%, rgba(255,164,59,.28), transparent 40%); }
+  #pad .lit.left  { background: radial-gradient(circle at 8% 50%, rgba(255,164,59,.28), transparent 40%); }
+  #pad .lit.right { background: radial-gradient(circle at 92% 50%, rgba(255,164,59,.28), transparent 40%); }
+  #pad .lit.show { opacity: 1; transition: none; }
+  #ok { position: absolute; left: 29%; top: 29%; width: 42%; height: 42%; border-radius: 50%;
+        background: radial-gradient(circle at 50% 35%, #3b3e43, #26282c 70%);
+        box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 1px rgba(0,0,0,.4); pointer-events: none;
+        display: flex; align-items: center; justify-content: center; color: var(--text);
+        font-size: 17px; font-weight: 700; letter-spacing: .06em;
+        transition: transform .08s; }
+  #ok.down { transform: scale(.95); }
+  #pad svg.dial { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0;
+                  transition: opacity .15s; }
+  #volShow { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+             justify-content: center; gap: 2px; pointer-events: none; opacity: 0; transition: opacity .15s; }
+  #volShow small { font-size: 12px; font-weight: 600; letter-spacing: .12em; color: var(--dim); }
+  #volNum { font-size: 56px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  #pad.vol { border-color: var(--accent); box-shadow: 0 0 0 6px rgba(255,164,59,.12); }
+  #pad.vol .arrow, #pad.vol #ok, #pad.vol svg.ticks { opacity: 0; }
+  #pad.vol svg.dial, #pad.vol #volShow { opacity: 1; }
+
+  /* Home and Back, Play/Pause below them: as on the remote. Short screens: one row. */
+  .keys { width: min(100%, calc(var(--pad) + 24px)); margin: 0 auto; display: grid;
+          grid-template-columns: 1fr auto 1fr; grid-template-areas: "home . back" ". play ."; row-gap: 12px;
+          align-items: center; }
+  .key { width: 60px; height: 60px; border-radius: 30px; border: 0; padding: 0; background: var(--key);
+         box-shadow: var(--key-edge); display: flex; align-items: center; justify-content: center; }
+  .key.home { grid-area: home; justify-self: start; }
+  .key.back { grid-area: back; justify-self: end; }
+  .key.primary { grid-area: play; width: 124px; height: 54px; border-radius: 27px; color: var(--on-accent);
+                 background: radial-gradient(circle at 50% 30%, #ffb75c, #ffa43b 55%, #f0922a 100%); }
+  @media (max-height: 620px) { .keys { grid-template-areas: "home play back"; column-gap: 12px; }
+                              .key.primary { width: 100px; } }
+  .key:active, .round:active { transform: scale(.96); }
+  .hint { margin: 0; text-align: center; font-size: 13px; line-height: 1.4; color: var(--dim); }
+
+  /* ---- overlays ---- */
+  .overlay { position: fixed; inset: 0; z-index: 20; }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); border: 0; padding: 0; width: 100%; }
+  #coach { background: rgba(18,19,21,.95); display: flex; flex-direction: column; justify-content: center;
+           gap: 24px; padding: 28px; overflow: auto; }
+  #coach h2 { margin: 0; font-size: 24px; }
+  .tip { display: flex; gap: 16px; align-items: flex-start; }
+  .tip .ic { width: 54px; height: 54px; flex-shrink: 0; border-radius: 27px; background: var(--surface);
+             border: 1px solid var(--line2); display: flex; align-items: center; justify-content: center; color: var(--accent); }
+  .tip b { display: block; font-size: 17px; margin-bottom: 4px; }
+  .tip span { font-size: 15px; line-height: 1.45; color: var(--dim); }
+  .wide { height: 56px; border-radius: 16px; border: 0; background: var(--accent); color: var(--on-accent);
+          font-size: 16px; font-weight: 700; width: 100%; }
+  .wide.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+
+  #signin { background: var(--bg); display: flex; flex-direction: column; justify-content: center;
+            padding: 32px 28px; gap: 24px; overflow: auto; }
+  #signin h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: -0.02em; }
+  #signin p { margin: 0; color: var(--dim); line-height: 1.45; }
+  .field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--dim); }
+  .field input, .sheet input[type=text], .sheet input[type=number], .sheet input[type=password], .sheet input[type=url], .sheet select {
+    height: 50px; border-radius: 14px; border: 1px solid var(--line2); background: var(--surface);
+    color: var(--text); padding: 0 14px; font-size: 16px; width: 100%; }
+  .field input:focus, .sheet input:focus, .sheet select:focus { outline: none; border-color: var(--accent); }
+  .check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 15px; }
+  .check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+  code { color: var(--text); }
+
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 90%; display: flex; flex-direction: column;
+           background: #232427; border-top: 1px solid var(--line2); border-radius: 26px 26px 0 0;
+           padding-bottom: env(safe-area-inset-bottom); }
+  .sheethead { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 8px; }
+  .sheethead h2 { margin: 0; font-size: 20px; }
+  .sheetbody > * { flex-shrink: 0; }
+  .sheetbody { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+               padding: 6px 18px 22px; display: flex; flex-direction: column; gap: 22px; }
+  .group { display: flex; flex-direction: column; gap: 10px; }
+  .group h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .setting { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .setting.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+  .setting.inline select { width: 46%; }
+  .stepper { display: flex; align-items: center; gap: 8px; }
+  .stepper button { width: 46px; height: 46px; border-radius: 12px; border: 1px solid var(--line2);
+                    background: var(--surface); font-size: 20px; padding: 0; flex-shrink: 0; }
+  .stepper input { text-align: center; }
+  .listbtn { min-height: 48px; border-radius: 14px; border: 0; background: var(--surface); text-align: left;
+             padding: 0 14px; font-size: 15px; }
+  .listbtn.bad { color: var(--bad); }
+  .romrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; min-height: 40px; }
+  .romrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .romrow button { border: 1px solid var(--line2); background: transparent; color: var(--dim);
+                   border-radius: 10px; padding: 6px 12px; font-size: 13px; flex-shrink: 0; }
+  .upload { display: inline-flex; align-self: flex-start; padding: 8px 14px; font-size: 13px;
+            border: 1px dashed var(--line2); border-radius: 10px; color: var(--dim); }
+  .sys { font-size: 14px; font-weight: 600; margin-top: 4px; }
+  .small { font-size: 12px; color: var(--dim); text-align: center; margin: 0; line-height: 1.5; }
+  #typeInput { height: 54px; }
+  .srv { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border-radius: 14px;
+         background: var(--surface); }
+  .srv .light { width: 10px; height: 10px; border-radius: 5px; background: var(--dim); flex-shrink: 0; }
+  .srv .light.online { background: var(--good); } .srv .light.offline { background: var(--bad); }
+  .srv .light.checking { animation: blink 1s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .3 } }
+  .srv .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .srv .what b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srv .what span { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srv .tag { font-size: 12px; font-weight: 600; color: var(--accent); flex-shrink: 0; }
+  .srv button { border: 1px solid var(--line2); background: transparent; border-radius: 10px; padding: 8px 12px;
+                font-size: 13px; flex-shrink: 0; min-height: 40px; }
+  .srv button.use { border-color: var(--accent); color: var(--accent); }
+  .srv button:disabled { opacity: .4; }
+  #addServerForm { display: flex; flex-direction: column; gap: 10px; }
+
+  /* ---- Games ---- */
+  .gamesentry { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; border-radius: 14px;
+                border: 0; background: var(--surface); text-align: left; width: 100%; }
+  .gamesentry .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .gamesentry b { font-size: 15px; }
+  .gamesentry span { font-size: 12px; color: var(--dim); }
+  .gamesentry .chev { color: var(--dim); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dim); }
+  .pill .dot { background: var(--accent); }
+  .card { border-radius: 18px; background: var(--surface); padding: 6px 0; display: flex; flex-direction: column; }
+  .card > h3 { margin: 0; padding: 10px 16px 6px; font-size: 12px; font-weight: 600; letter-spacing: .08em;
+               text-transform: uppercase; color: var(--dim); }
+  .card .note { margin: 0; padding: 4px 16px 10px; font-size: 13px; line-height: 1.45; color: var(--dim); }
+  .console { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 6px 16px; font-size: 15px; }
+  .console input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+  .console .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .console .what span { font-size: 12px; color: var(--dim); }
+  .console .what span.gone { color: var(--bad); }
+  .tag { font-size: 11px; color: var(--dim); border: 1px solid var(--line2); border-radius: 7px; padding: 2px 7px; flex-shrink: 0; }
+  .drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px; border-radius: 20px;
+          background: var(--surface); border: 2px dashed var(--accent); text-align: center; cursor: pointer; }
+  .drop b { font-size: 17px; }
+  .drop span { font-size: 13px; color: var(--dim); line-height: 1.4; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .sent { display: flex; align-items: center; gap: 12px; padding: 9px 16px; font-size: 14px; }
+  .sent .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .sent .what > b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sent .what > span { font-size: 12px; color: var(--dim); }
+  .sent .what > span.bad { color: var(--bad); }
+  .sent small { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .sysrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 0 16px;
+            font-size: 15px; border: 0; background: transparent; width: 100%; text-align: left; }
+  .sysrow span { color: var(--dim); font-size: 14px; }
+  .roms { padding: 0 16px 6px 28px; display: flex; flex-direction: column; }
+  .progress { display: flex; flex-direction: column; gap: 10px; padding: 18px 16px; }
+  .progress b { font-size: 17px; }
+  .progress .bar { height: 6px; border-radius: 3px; }
+  .progress .bar > div { height: 6px; transition: width .4s; }
+  .progress .row { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
+  .disk { display: flex; align-items: center; gap: 14px; min-height: 62px; padding: 8px 16px; font-size: 15px; }
+  .disk input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+  .disk .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .disk .what span { font-size: 12px; color: var(--dim); }
+  .disk .what span.warn { color: #f0b27a; }
+  .sheet textarea { border-radius: 14px; border: 1px solid var(--line2); background: var(--surface); color: var(--text);
+                    padding: 12px 14px; font-size: 13px; width: 100%%; min-height: 76px; font-family: ui-monospace, monospace; }
+  .sheet textarea:focus { outline: none; border-color: var(--accent); }
+  .wide.danger { background: var(--bad); color: #1b0f0d; }
+  .failed { border-radius: 14px; padding: 12px 14px; background: rgba(255,159,143,.1); color: var(--bad); font-size: 14px; line-height: 1.45; }
+  /* ---- playing along: the phone as a game controller ---- */
+  #playAlong { height: 36px; padding: 0 14px; border-radius: 18px; border: 0; background: var(--accent); color: var(--on-accent);
+               font-size: 14px; font-weight: 700; flex-shrink: 0; }
+  .slot { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 16px; font-size: 15px; }
+  .slot .what { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .slot .what span { font-size: 12px; color: var(--dim); }
+  .slot .num { width: 34px; height: 26px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
+               font-size: 12px; font-weight: 700; background: var(--surface2); color: var(--dim); flex-shrink: 0; }
+  .slot.next { background: var(--surface2); } .slot.next .num { background: var(--accent); color: var(--on-accent); }
+  .slot small { font-size: 12px; color: var(--dim); }
+
+  html.playing, html.playing body, #gp * { touch-action: none; }
+  #gp { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; flex-direction: column;
+        padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overflow: hidden; }
+  #gp .top { display: flex; align-items: center; gap: 12px; min-height: 46px; }
+  .chip { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 12px; border-radius: 15px;
+          background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 700; letter-spacing: .04em; }
+  #gpTitle { flex: 1; min-width: 0; text-align: center; font-size: 14px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #gpConn { display: inline-flex; align-items: center; gap: 6px; }
+  #gp .info { display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;
+              margin-top: 14px; padding: 26px 16px; border-radius: 26px; background: #232427; border: 1px solid var(--line); }
+  #gp .info small { font-size: 12px; font-weight: 600; letter-spacing: .12em; color: var(--dim); }
+  #gpPlayer { font-size: 42px; font-weight: 700; letter-spacing: -0.02em; color: var(--accent); }
+  #gp .info .hint2 { margin-top: 8px; font-size: 12px; color: var(--dim); }
+  #gp .shoulders { display: flex; justify-content: space-between; margin-top: 10px; }
+  #gp .shoulders[hidden] { display: none; }
+  .gb { border: 0; padding: 0; color: var(--text); font: inherit; font-weight: 700;
+        background: radial-gradient(circle at 50% 35%, #3b3e43, #26282c 75%);
+        box-shadow: 0 0 0 1px rgba(0,0,0,.5), inset 0 1px 1px rgba(255,255,255,.1); transition: transform .05s; pointer-events: none; }
+  .gb.on { background: radial-gradient(circle at 50% 30%, #ffb75c, #ffa43b 55%, #f0922a); color: var(--on-accent);
+           transform: scale(.94); box-shadow: 0 0 0 6px rgba(255,164,59,.18); }
+  .sh { width: 34%; max-width: 170px; height: 46px; border-radius: 14px; font-size: 16px; background: var(--surface); }
+  .sh.l { border-top-right-radius: 24px; } .sh.r { border-top-left-radius: 24px; }
+  #gp .main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #gpDpad { position: relative; width: var(--gpsize); height: var(--gpsize); border-radius: 50%; flex-shrink: 0;
+            background: radial-gradient(circle at 50% 38%, #34363b, #1f2124 72%); box-shadow: 0 0 0 1px #111214, 0 1px 0 2px rgba(255,255,255,.04); }
+  #gpDpad .arm { position: absolute; background: #3b3e43; box-shadow: inset 0 1px 1px rgba(255,255,255,.1); }
+  #gpDpad .v { left: 35%; width: 30%; top: 11%; height: 78%; border-radius: 12px; }
+  #gpDpad .h { top: 35%; height: 30%; left: 11%; width: 78%; border-radius: 12px; }
+  #gpDpad .lit { position: absolute; background: var(--accent); opacity: 0; }
+  #gpDpad .lit.on { opacity: 1; }
+  #gpDpad .lit.u { left: 35%; width: 30%; top: 11%; height: 24%; border-radius: 12px 12px 0 0; }
+  #gpDpad .lit.d { left: 35%; width: 30%; bottom: 11%; height: 24%; border-radius: 0 0 12px 12px; }
+  #gpDpad .lit.l { top: 35%; height: 30%; left: 11%; width: 24%; border-radius: 12px 0 0 12px; }
+  #gpDpad .lit.r { top: 35%; height: 30%; right: 11%; width: 24%; border-radius: 0 12px 12px 0; }
+  #gpDpad svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #gpFace { position: relative; width: var(--gpsize); height: var(--gpsize); flex-shrink: 0; }
+  #gpFace .gb { position: absolute; width: 33%; height: 33%; border-radius: 50%; font-size: 20px; }
+  /* SNES: the diamond */
+  #gpFace.l6 [data-b=x] { left: 33.5%; top: 0; } #gpFace.l6 [data-b=y] { left: 0; top: 33.5%; }
+  #gpFace.l6 [data-b=a] { right: 0; top: 33.5%; } #gpFace.l6 [data-b=b] { left: 33.5%; bottom: 0; }
+  /* two buttons on a slant (NES, Game Boy, GBA) */
+  #gpFace.l2 .gb { width: 42%; height: 42%; font-size: 22px; }
+  #gpFace.l2 [data-b=b] { left: 2%; top: 42%; } #gpFace.l2 [data-b=a] { right: 2%; top: 10%; }
+  /* Mega Drive: A B C in a slanted row */
+  #gpFace.l3 .gb { width: 31%; height: 31%; }
+  #gpFace.l3 .gb:nth-child(1) { left: 0; top: 50%; } #gpFace.l3 .gb:nth-child(2) { left: 34.5%; top: 34.5%; }
+  #gpFace.l3 .gb:nth-child(3) { right: 0; top: 19%; }
+  #gp .mid { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+  .ss { display: flex; gap: 18px; }
+  .ss div { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .1em; color: var(--dim); }
+  .ss .gb { width: 74px; height: 26px; border-radius: 13px; background: #34363b; }
+  #gp .conn { font-size: 12px; color: #8d9096; display: flex; align-items: center; gap: 6px; }
+  @media (orientation: landscape) {
+    #gp { --gpsize: min(46vh, 210px); }
+    #gp .mid { align-self: flex-end; margin-bottom: 4vh; }
+  }
+  @media (orientation: portrait) {
+    #gp { --gpsize: min(44vw, 190px); }
+    #gpTitle { visibility: hidden; }
+    #gp .info { display: flex; }
+    #gp .main { flex-wrap: wrap; align-content: flex-end; justify-content: space-between; row-gap: 34px; padding-bottom: 6px; }
+    #gp .mid { order: 3; width: 100%; }
+    #gp .mid .conn { display: none; }
+  }
+  #gpMenu { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 2; }
+  #gpMenu[hidden] { display: none; }
+  #gpMenu section { width: min(420px, 88vw); box-sizing: border-box; padding: 20px; border-radius: 26px; background: #232427;
+                    border: 1px solid var(--line2); display: flex; flex-direction: column; gap: 10px; }
+  #gpMenu .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  #gpMenu button.alt { height: 48px; border-radius: 14px; border: 0; background: var(--surface); font-size: 15px; }
+  #gpMenu button.line { height: 48px; border-radius: 14px; border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--line2); font-size: 15px; }
+  #gpMenu button.bad { color: var(--bad); }
+  .romrow2 { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 6px 0; }
+  .romrow2 .thumb { width: 40px; height: 54px; border-radius: 6px; flex-shrink: 0; background: var(--surface2) center / contain no-repeat; }
+  .romrow2 .thumb.none { display: flex; align-items: center; justify-content: center; }
+  .romrow2 .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .romrow2 .what b { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .romrow2 .what span { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .romrow2 .what span.warn { color: var(--accent); }
+  .romrow2 .choose { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--accent); background: transparent;
+                     color: var(--accent); font-size: 13px; font-weight: 600; flex-shrink: 0; }
+  .romrow2 .more { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line2); background: transparent;
+                   color: var(--dim); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  #pickGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  #pickGrid .small { grid-column: 1 / -1; text-align: left; }
+  .pick { display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; text-align: left; }
+  .pick img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 10px; background: var(--surface); }
+  .pick span { font-size: 11px; line-height: 1.3; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .pick.on img { box-shadow: 0 0 0 3px var(--accent); } .pick.on span { color: var(--text); }
+  .filebtn { display: flex; align-items: center; justify-content: center; height: 50px; border-radius: 16px; border: 1px solid var(--accent);
+             color: var(--accent); font-size: 15px; font-weight: 600; }
+  .searchfield { display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 14px; border-radius: 14px;
+                 border: 1px solid var(--accent); background: var(--surface); color: var(--dim); }
+  .searchfield input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font-size: 17px; outline: none; }
+  .hit { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 14px; border: 0; background: transparent;
+         width: 100%; text-align: left; }
+  .hit .kind { width: 34px; height: 34px; border-radius: 9px; background: var(--surface2); color: var(--accent); flex-shrink: 0;
+               display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+  .hit .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .hit .what b { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hit .what span { font-size: 12px; color: var(--dim); }
+  #toast { position: fixed; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40;
+           background: #2f3135; border: 1px solid var(--line2); border-radius: 14px; padding: 13px 16px;
+           font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+</style>
+</head>
+<body>
+
+<main id="remote">
+  <header>
+    <button class="round" id="mute" aria-label="Mute" aria-pressed="false">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"></path><path id="muteWaves" d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"></path><path id="muteCross" d="M16 9.5l5 5M21 9.5l-5 5" style="display:none"></path></svg>
+    </button>
+    <div class="who">
+      <div class="brand">reely</div>
+      <div class="status"><span class="dot" id="dot"></span><span id="status">Connecting…</span></div>
+    </div>
+    <div class="tools">
+      <button class="round" id="typeBtn" aria-label="Type text">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"></rect><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"></path></svg>
+      </button>
+      <button class="round" id="cog" aria-label="Settings">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <section id="now" class="idle" aria-label="Now playing">
+    <div class="art" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path id="nowIcon" d="M8 5.5v13l10.5-6.5z"></path></svg></div>
+    <div class="info">
+      <div id="nowTitle">Nothing playing</div>
+      <div class="bar" id="nowBar" hidden><div id="nowFill"></div></div>
+    </div>
+    <div id="nowTime"></div>
+    <button id="playAlong" hidden>Play along</button>
+  </section>
+
+  <div class="padwrap">
+    <div id="pad" role="group" aria-label="Direction pad: tap, swipe, or hold and turn for volume">
+      <svg class="ticks" viewBox="0 0 300 300" aria-hidden="true"><g id="ticks" stroke="#3e4146" stroke-width="1.5" stroke-linecap="round"></g></svg>
+      <svg class="dial" viewBox="0 0 300 300" aria-hidden="true">
+        <circle cx="150" cy="150" r="128" fill="none" stroke="#45484e" stroke-width="10" stroke-linecap="round" stroke-dasharray="603.2 1000" transform="rotate(135 150 150)"></circle>
+        <circle id="arc" cx="150" cy="150" r="128" fill="none" stroke="#ffa43b" stroke-width="10" stroke-linecap="round" stroke-dasharray="0 1000" transform="rotate(135 150 150)"></circle>
+        <circle id="knob" cx="150" cy="150" r="14" fill="#ebe6dd"></circle>
+      </svg>
+      <div class="lit up"></div><div class="lit down"></div><div class="lit left"></div><div class="lit right"></div>
+      <div class="arrow up"><span></span></div>
+      <div class="arrow down"><span></span></div>
+      <div class="arrow left"><span></span></div>
+      <div class="arrow right"><span></span></div>
+      <div id="ok">OK</div>
+      <div id="volShow"><small>VOLUME</small><span id="volNum">0</span></div>
+    </div>
+  </div>
+
+  <div class="keys">
+    <button class="key home" data-key="home" aria-label="Home">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5"></path><path d="M6.5 9v10.5h11V9"></path></svg>
+    </button>
+    <button class="key primary" data-key="play" data-hold="stop" aria-label="Play or pause (hold to stop)">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 6.5v11l7.5-5.5z"></path><rect x="14" y="6.5" width="2.2" height="11" rx="0.8"></rect><rect x="18" y="6.5" width="2.2" height="11" rx="0.8"></rect></svg>
+    </button>
+    <button class="key back" data-key="back" data-hold="home" aria-label="Back (hold for home)">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"></path></svg>
+    </button>
+  </div>
+
+  <p class="hint">Tap to move · swipe to scroll · hold and turn for volume</p>
+</main>
+
+<!-- first visit: how the pad works -->
+<div id="coach" class="overlay" role="dialog" aria-label="How the remote works" hidden>
+  <h2>Three ways to use the pad</h2>
+  <div class="tip"><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.5"></circle><circle cx="12" cy="12" r="8" stroke-dasharray="2 3"></circle></svg></div>
+    <div><b>Tap</b><span>The edge of the pad moves one step; the ringed middle is OK (hold it for the menu).</span></div></div>
+  <div class="tip"><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5"></path><path d="M7 9l5-5 5 5"></path><path d="M8 14l4-4 4 4" opacity=".5"></path></svg></div>
+    <div><b>Swipe</b><span>Slide across the pad to scroll a long list. A quick flick goes further.</span></div></div>
+  <div class="tip"><div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"></path><path d="M20 4v4.5h-4.5"></path></svg></div>
+    <div><b>Hold and turn</b><span>Keep your finger on the edge of the pad until the ring lights up, then go round it for volume. Lift to stop.</span></div></div>
+  <button class="wide" id="coachOk">Got it</button>
+  <p class="small">Settings › This phone shows this again.</p>
+</div>
+
+<!-- sign in (once per phone when remembered) -->
+<div id="signin" class="overlay" hidden>
+  <div><h1>reely</h1><p>Sign in once on this phone. After that it opens straight on the remote.</p></div>
+  <form id="signinForm" style="display:flex; flex-direction:column; gap:16px">
+    <label class="field">User<input id="loginUser" value="reely" autocomplete="username" autocapitalize="none"></label>
+    <label class="field">Password<input id="loginPass" type="password" placeholder="on the TV: hold OK on the TV tile" autocomplete="current-password"></label>
+    <label class="check"><input type="checkbox" id="remember" checked>Remember this phone</label>
+    <button class="wide" type="submit">Sign in</button>
+  </form>
+  <p class="small" style="text-align:left">Forgot it? On the TV, hold OK on the TV tile: it shows the password, and can make a new one.</p>
+</div>
+
+<!-- typing -->
+<div id="typeSheet" class="overlay" hidden>
+  <button class="scrim" data-close="typeSheet" aria-label="Close"></button>
+  <div class="sheet">
+    <div class="sheethead"><h2>Type on the TV</h2><button class="round" data-close="typeSheet" aria-label="Done"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></button></div>
+    <div class="sheetbody">
+      <input type="text" id="typeInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Letters appear in the TV's text field">
+      <p class="small" style="text-align:left">Select a text field on the TV first (like the Jellyfin sign-in). Enter on your keyboard presses Enter on the TV.</p>
+    </div>
+  </div>
+</div>
+
+<!-- settings drawer -->
+<div id="drawer" class="overlay" hidden>
+  <button class="scrim" data-close="drawer" aria-label="Close settings"></button>
+  <section class="sheet" aria-label="Settings" style="height: 88%">
+    <div class="sheethead"><h2>Settings</h2><button class="round" data-close="drawer" aria-label="Close settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody">
+      <div class="group">
+        <h3>Servers</h3>
+        <div id="serverList" style="display:flex; flex-direction:column; gap:8px"><p class="small" style="text-align:left">Loading…</p></div>
+        <button class="listbtn" id="addServerBtn">+ Add a Jellyfin server</button>
+        <p class="small" style="text-align:left">Plex: on the TV, open the server list and choose Add a server, then Plex.</p>
+        <form id="addServerForm" hidden>
+          <label class="field">Address<input id="srvUrl" autocomplete="off" autocapitalize="none" inputmode="url" placeholder="192.168.1.10:8096"></label>
+          <label class="field">User<input id="srvUser" autocomplete="off" autocapitalize="none"></label>
+          <label class="field">Password<input id="srvPass" type="password" autocomplete="off"></label>
+          <button class="wide" type="submit" id="srvAdd">Add server</button>
+        </form>
+      </div>
+      <div id="settings" style="display:flex; flex-direction:column; gap:22px"><p class="small">Loading…</p></div>
+      <button class="wide" id="save">Save</button>
+      <div class="group" id="installGroup" hidden>
+        <h3>Install</h3>
+        <button class="gamesentry" id="installEntry">
+          <span class="what"><b>Install reely on this box</b><span id="installLine">Running from the USB stick</span></span>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </button>
+      </div>
+      <div class="group">
+        <h3>Games</h3>
+        <button class="gamesentry" id="gamesEntry">
+          <span class="what"><b>Games</b><span id="gamesLine">Loading…</span></span>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </button>
+      </div>
+      <div class="group">
+        <h3>This phone</h3>
+        <button class="listbtn" id="showCoach">How to use the pad</button>
+        <button class="listbtn bad" id="forget">Forget this phone (sign out)</button>
+        <p class="small" style="text-align:left" id="phoneNote"></p>
+      </div>
+      <button class="wide ghost" id="restart">Restart reely to apply changes</button>
+      <p class="small" id="version"></p>
+    </div>
+  </section>
+</div>
+
+<!-- Games: set up, progress, add games, consoles -->
+<div id="gamesSheet" class="overlay" hidden>
+  <button class="scrim" data-close="gamesSheet" aria-label="Close Games"></button>
+  <section class="sheet" aria-label="Games" style="height: 92%">
+    <div class="sheethead">
+      <h2>Games</h2>
+      <span class="pill" id="gamesPill"></span>
+      <button class="round" data-close="gamesSheet" aria-label="Close Games"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+    </div>
+    <div class="sheetbody" id="gamesBody"><p class="small">Loading…</p></div>
+  </section>
+</div>
+
+<!-- Installing from the live USB stick -->
+<div id="installSheet" class="overlay" hidden>
+  <button class="scrim" data-close="installSheet" aria-label="Close"></button>
+  <section class="sheet" aria-label="Install on this box" style="height: 92%">
+    <div class="sheethead"><h2>Install on this box</h2>
+      <button class="round" data-close="installSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody" id="installBody"><p class="small">Loading…</p></div>
+  </section>
+</div>
+
+<!-- playing along: who plays, and joining -->
+<div id="joinSheet" class="overlay" hidden>
+  <button class="scrim" data-close="joinSheet" aria-label="Close"></button>
+  <section class="sheet" aria-label="Play along">
+    <div class="sheethead"><h2>Play along</h2><button class="round" data-close="joinSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody">
+      <p class="small" style="text-align:left; font-size: 14px">Use this phone as a controller for the game on the TV.</p>
+      <div class="card" id="slots"></div>
+      <button class="wide" id="joinBtn">Join</button>
+      <p class="small">Your buttons go to the TV as long as this page is open. Leave any time with Menu › Leave.</p>
+    </div>
+  </section>
+</div>
+
+<!-- the gamepad -->
+<div id="gp" hidden>
+  <div class="top">
+    <span class="chip" id="gpChip">P1</span>
+    <span id="gpTitle"></span>
+    <button class="round" id="gpMenuBtn" aria-label="Menu: pause the game"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"></path></svg></button>
+  </div>
+  <div class="info"><small>YOU ARE</small><span id="gpPlayer">Player 1</span><span id="gpGame"></span><span class="small" id="gpSys"></span>
+    <span class="hint2">Turn sideways for bigger buttons</span></div>
+  <div class="shoulders" id="gpShoulders" hidden><button class="gb sh l" data-b="l" tabindex="-1">L</button><button class="gb sh r" data-b="r" tabindex="-1">R</button></div>
+  <div class="main">
+    <div id="gpDpad" role="group" aria-label="Direction pad">
+      <div class="arm v"></div><div class="arm h"></div>
+      <div class="lit u"></div><div class="lit d"></div><div class="lit l"></div><div class="lit r"></div>
+      <svg viewBox="0 0 200 200" aria-hidden="true"><path d="M100 34l-9 12h18zM100 166l-9-12h18zM34 100l12-9v18zM166 100l-12-9v18z" fill="#a7a9ae"></path><circle cx="100" cy="100" r="9" fill="#2a2c30"></circle></svg>
+    </div>
+    <div class="mid">
+      <span class="conn"><span class="dot" id="gpDot"></span><span id="gpConn">Connecting…</span></span>
+      <div class="ss"><div><button class="gb" data-b="select" tabindex="-1" aria-label="Select"></button>SELECT</div><div><button class="gb" data-b="start" tabindex="-1" aria-label="Start"></button>START</div></div>
+    </div>
+    <div id="gpFace" role="group" aria-label="Buttons"></div>
+  </div>
+  <div id="gpMenu" hidden>
+    <section aria-label="Game menu">
+      <div style="display:flex; align-items:center; gap:10px; padding: 0 4px 6px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="#ffa43b" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
+        <div style="flex:1; display:flex; flex-direction:column; gap:2px"><b style="font-size:18px">Paused</b><span class="small" style="text-align:left" id="gpMenuNote">Paused on the TV for everyone</span></div>
+      </div>
+      <button class="wide" id="gpResume" style="height:52px">Resume</button>
+      <div class="row2"><button class="alt" id="gpSave">Save state</button><button class="alt" id="gpLoad">Load state</button></div>
+      <div class="row2"><button class="line" id="gpLeave">Leave</button><button class="line bad" id="gpExit">Exit game</button></div>
+    </section>
+  </div>
+</div>
+<!-- a game's picture -->
+<div id="picker" class="overlay" hidden>
+  <button class="scrim" data-close="picker" aria-label="Close"></button>
+  <section class="sheet" aria-label="Choose a picture" style="height: 90%">
+    <div class="sheethead"><div><h2>Choose a picture</h2><span class="small" id="pickTitle" style="display:block; text-align:left"></span></div>
+      <button class="round" data-close="picker" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody">
+      <label class="field">Search by name<input id="pickQuery" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <div id="pickGrid"></div>
+      <button class="wide" id="pickUse">Use this picture</button>
+      <label class="filebtn">Pick from this phone's photos<input type="file" id="pickPhoto" accept="image/*" hidden></label>
+      <button class="listbtn" id="pickKeep" style="text-align:center; background: transparent; color: var(--dim)">Keep the name tile</button>
+      <p class="small">Pictures from the libretro thumbnails project.</p>
+    </div>
+  </section>
+</div>
+
+<!-- a game's options -->
+<div id="romOpts" class="overlay" hidden>
+  <button class="scrim" data-close="romOpts" aria-label="Close"></button>
+  <section class="sheet" aria-label="Game options">
+    <div class="sheethead"><div><h2 id="romOptsTitle"></h2><span class="small" id="romOptsSub" style="display:block; text-align:left"></span></div>
+      <button class="round" data-close="romOpts" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody">
+      <button class="listbtn" id="romOptsPicture">Change the picture</button>
+      <button class="listbtn bad" id="romOptsDelete">Delete this game</button>
+    </div>
+  </section>
+</div>
+<!-- searching on the TV: opens by itself while the TV's search page is up -->
+<div id="searchSheet" class="overlay" hidden>
+  <button class="scrim" id="searchScrim" aria-label="Close"></button>
+  <section class="sheet" aria-label="Search on the TV" style="max-height: 82%">
+    <div class="sheethead"><h2>Search on the TV</h2>
+      <button class="round" id="searchDone" aria-label="Done"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></button></div>
+    <div class="sheetbody">
+      <label class="searchfield"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
+        <input type="search" id="searchInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Movies, shows, episodes" enterkeyhint="search"></label>
+      <div id="searchResults"></div>
+    </div>
+  </section>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict"
+const $ = id => document.getElementById(id)
+
+// ---------------------------------------------------------------- talking to reely
+// A remembered phone has its own token (localStorage); otherwise the
+// password rides on each request for this visit only (sessionStorage).
+const store = {
+  get(area, k) { try { return window[area].getItem(k) || "" } catch (e) { return "" } },
+  set(area, k, v) { try { v ? window[area].setItem(k, v) : window[area].removeItem(k) } catch (e) {} },
+}
+let token = store.get("localStorage", "reelyToken")
+let creds = store.get("sessionStorage", "reelyCreds")
+
+function authHeader() {
+  if (token) return { Authorization: "Bearer " + token }
+  if (creds) return { Authorization: "Basic " + creds }
+  return {}
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign(authHeader(), opts.headers || {})
+  if (opts.json !== undefined) {
+    headers["Content-Type"] = "application/json"
+    opts = Object.assign({}, opts, { body: JSON.stringify(opts.json) })
+  }
+  const r = await fetch(path, Object.assign({}, opts, { headers }))
+  if (r.status === 401) { showSignIn(); throw new Error("sign in required") }
+  if (!r.ok) {
+    const text = await r.text()
+    let msg = text || ("HTTP " + r.status)
+    try {
+      const j = JSON.parse(text)
+      const bad = (j.invalidValues || []).concat(j.unknownKeys || [])
+      msg = j.error || (bad.length ? "not accepted: " + bad.join(", ") : msg)
+    } catch (e) { /* plain text */ }
+    throw new Error(msg)
+  }
+  return r.json()
+}
+
+// Keys go out one after another, in order.
+let chain = Promise.resolve()
+function send(path, json) {
+  chain = chain.then(() => api(path, { method: "POST", json }))
+    .then(() => setOnline(true))
+    .catch(e => { if (e.message !== "sign in required") setOnline(false, e.message) })
+  return chain
+}
+const key = (name, count = 1) => send("/api/remote/key", count > 1 ? { key: name, count } : { key: name })
+
+function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms) } catch (e) {} }
+
+function toast(msg) {
+  const t = $("toast")
+  t.textContent = msg
+  t.style.opacity = 1
+  clearTimeout(t._h)
+  t._h = setTimeout(() => t.style.opacity = 0, 3500)
+}
+
+let online = null
+function setOnline(ok, why) {
+  if (ok === online && ok) return
+  online = ok
+  $("dot").className = "dot " + (ok ? "ok" : "bad")
+  $("status").textContent = ok ? "Connected" : "Can't reach reely"
+}
+
+// ---------------------------------------------------------------- sign in
+function basic(user, pass) {
+  const bytes = new TextEncoder().encode(user + ":" + pass)
+  let bin = ""
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin)
+}
+
+function showSignIn() {
+  token = ""; creds = ""
+  store.set("localStorage", "reelyToken", "")
+  store.set("sessionStorage", "reelyCreds", "")
+  $("drawer").hidden = true
+  $("signin").hidden = false
+  $("loginPass").value = ""
+}
+
+function phoneName() {
+  const ua = navigator.userAgent
+  return /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android phone" : "browser"
+}
+
+$("signinForm").addEventListener("submit", async e => {
+  e.preventDefault()
+  const tryCreds = basic($("loginUser").value.trim(), $("loginPass").value)
+  try {
+    if ($("remember").checked) {
+      const r = await fetch("/api/remote/pair", { method: "POST",
+        headers: { Authorization: "Basic " + tryCreds, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: phoneName() }) })
+      if (r.status === 401) throw new Error("wrong")
+      const j = await r.json()
+      if (!r.ok || !j.token) throw new Error(j.error || "HTTP " + r.status)
+      token = j.token
+      store.set("localStorage", "reelyToken", token)
+    } else {
+      const r = await fetch("/api/status", { headers: { Authorization: "Basic " + tryCreds } })
+      if (r.status === 401) throw new Error("wrong")
+      creds = tryCreds
+      store.set("sessionStorage", "reelyCreds", creds)
+    }
+  } catch (err) {
+    toast(err.message === "wrong" ? "That user or password isn't right" : "Sign-in failed: " + err.message)
+    return
+  }
+  $("signin").hidden = true
+  $("toast").style.opacity = 0
+  if (!store.get("localStorage", "reelyCoachSeen") && location.hash !== "#games" && location.hash !== "#install") $("coach").hidden = false
+  poll()
+  if (location.hash === "#games") openGames()
+  if (location.hash === "#install") openInstall()
+})
+
+// ---------------------------------------------------------------- now playing, volume
+let volume = 0, muted = false, volDragging = false
+
+function fmt(s) {
+  s = Math.max(0, Math.floor(s || 0))
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0")
+}
+
+function showState(st) {
+  if (!volDragging) { volume = st.volume; muted = st.muted; showVolume() }
+  const p = st.playing
+  $("now").classList.toggle("idle", !p)
+  $("nowTitle").textContent = p ? (p.title || "Playing") : "Nothing playing"
+  $("nowBar").hidden = !p || !p.duration
+  $("nowFill").style.width = p && p.duration ? Math.min(100, 100 * p.position / p.duration) + "%" : "0"
+  $("nowTime").textContent = p ? (p.duration ? fmt(p.position) + " / " + fmt(p.duration) : fmt(p.position)) : ""
+  $("nowIcon").setAttribute("d", p && !p.paused ? "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" : "M8 5.5v13l10.5-6.5z")
+  showGame(st.game || null)
+  showSearch(st.search || null)
+}
+
+function showVolume() {
+  $("mute").classList.toggle("on", muted)
+  $("mute").setAttribute("aria-pressed", muted ? "true" : "false")
+  $("mute").setAttribute("aria-label", muted ? "Unmute" : "Mute")
+  $("muteWaves").style.display = muted ? "none" : ""
+  $("muteCross").style.display = muted ? "" : "none"
+  $("volNum").textContent = volume
+  $("arc").setAttribute("stroke-dasharray", (603.2 * volume / 100).toFixed(1) + " 1000")
+  const a = (135 + 270 * volume / 100) * Math.PI / 180
+  $("knob").setAttribute("cx", (150 + 128 * Math.cos(a)).toFixed(1))
+  $("knob").setAttribute("cy", (150 + 128 * Math.sin(a)).toFixed(1))
+}
+
+let pollTimer = 0
+async function poll() {
+  clearTimeout(pollTimer)
+  if (!token && !creds) { showSignIn(); return }
+  try {
+    showState(await api("/api/remote/state"))
+    setOnline(true)
+  } catch (e) {
+    if (e.message === "sign in required") return
+    setOnline(false)
+  }
+  // Quicker while searching: the TV's results follow the typing.
+  if (document.visibilityState === "visible") pollTimer = setTimeout(poll, $("searchSheet").hidden ? 2000 : 700)
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll() })
+
+$("mute").addEventListener("click", () => {
+  muted = !muted
+  showVolume()
+  buzz(8)
+  send("/api/remote/volume", { muted })
+})
+
+// Volume while turning: the newest level goes out, at most every 80 ms.
+let volSendTimer = 0, volSentAt = 0
+function sendVolumeSoon() {
+  const due = Math.max(0, 80 - (Date.now() - volSentAt))
+  clearTimeout(volSendTimer)
+  volSendTimer = setTimeout(() => {
+    volSentAt = Date.now()
+    send("/api/remote/volume", { volume })
+  }, due)
+}
+
+// ---------------------------------------------------------------- the pad
+const pad = $("pad")
+const HOLD_MS = 450, MOVE_PX = 14, STEP_PX = 44, DEG_PER_STEP = 6
+
+;(function drawTicks() {
+  let html = ""
+  for (let i = 0; i < 72; i++) {
+    const a = i * 5 * Math.PI / 180, r1 = i % 6 ? 140 : 137, r2 = 145
+    html += `<line x1="${(150 + r1 * Math.cos(a)).toFixed(1)}" y1="${(150 + r1 * Math.sin(a)).toFixed(1)}" x2="${(150 + r2 * Math.cos(a)).toFixed(1)}" y2="${(150 + r2 * Math.sin(a)).toFixed(1)}"/>`
+  }
+  $("ticks").innerHTML = html
+})()
+
+let g = null   // the gesture in progress
+
+function padGeom() {
+  const r = pad.getBoundingClientRect()
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, radius: r.width / 2 }
+}
+const angleOf = (x, y, geo) => Math.atan2(y - geo.cy, x - geo.cx) * 180 / Math.PI
+function dirOf(x, y, geo) {
+  const dx = x - geo.cx, dy = y - geo.cy
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up")
+}
+function flash(dir) {
+  const el = pad.querySelector(".lit." + dir)
+  el.classList.add("show")
+  setTimeout(() => el.classList.remove("show"), 120)
+}
+
+pad.addEventListener("pointerdown", e => {
+  if (g) return
+  e.preventDefault()
+  pad.setPointerCapture(e.pointerId)
+  const geo = padGeom()
+  const fromCenter = Math.hypot(e.clientX - geo.cx, e.clientY - geo.cy)
+  g = { id: e.pointerId, geo, x0: e.clientX, y0: e.clientY, mode: "pending",
+        onOk: fromCenter < geo.radius * 0.42, samples: [[e.clientX, e.clientY, e.timeStamp]] }
+  if (g.onOk) $("ok").classList.add("down")
+  g.timer = setTimeout(() => {
+    if (!g || g.mode !== "pending") return
+    buzz(15)
+    if (g.onOk) { g.mode = "done"; key("menu"); $("ok").classList.remove("down") }
+    else startVolume(e.clientX, e.clientY)
+  }, HOLD_MS)
+})
+
+function startVolume(x, y) {
+  g.mode = "volume"
+  g.angle = angleOf(x, y, g.geo)
+  g.acc = 0
+  volDragging = true
+  pad.classList.add("vol")
+  showVolume()
+}
+
+pad.addEventListener("pointermove", e => {
+  if (!g || e.pointerId !== g.id) return
+  const x = e.clientX, y = e.clientY
+  g.samples.push([x, y, e.timeStamp])
+  if (g.samples.length > 8) g.samples.shift()
+
+  if (g.mode === "pending" && Math.hypot(x - g.x0, y - g.y0) > MOVE_PX) {
+    clearTimeout(g.timer)
+    $("ok").classList.remove("down")
+    g.mode = "swipe"
+    g.axis = Math.abs(x - g.x0) > Math.abs(y - g.y0) ? "x" : "y"
+    g.sent = 0
+  }
+  if (g.mode === "swipe") {
+    const d = g.axis === "x" ? x - g.x0 : y - g.y0
+    const steps = Math.trunc(d / STEP_PX)
+    if (steps !== g.sent) {
+      const n = steps - g.sent
+      const dir = g.axis === "x" ? (n > 0 ? "right" : "left") : (n > 0 ? "down" : "up")
+      key(dir, Math.abs(n))
+      flash(dir)
+      buzz(5)
+      g.sent = steps
+    }
+  } else if (g.mode === "volume") {
+    const a = angleOf(x, y, g.geo)
+    let delta = a - g.angle
+    if (delta > 180) delta -= 360
+    if (delta < -180) delta += 360
+    g.angle = a
+    // Right at the centre the angle jumps about: ignore it there.
+    if (Math.hypot(x - g.geo.cx, y - g.geo.cy) < g.geo.radius * 0.2) return
+    g.acc += delta
+    const steps = Math.trunc(g.acc / DEG_PER_STEP)
+    if (steps) {
+      g.acc -= steps * DEG_PER_STEP
+      const v = Math.max(0, Math.min(100, volume + steps))
+      if (v !== volume || muted) {
+        volume = v
+        muted = false
+        showVolume()
+        buzz(3)
+        sendVolumeSoon()
+      }
+    }
+  }
+})
+
+function endGesture(e, cancelled) {
+  if (!g || e.pointerId !== g.id) return
+  clearTimeout(g.timer)
+  $("ok").classList.remove("down")
+  if (!cancelled && g.mode === "pending") {
+    if (g.onOk) { key("ok"); buzz(6) }
+    else { const dir = dirOf(g.x0, g.y0, g.geo); key(dir); flash(dir); buzz(6) }
+  } else if (!cancelled && g.mode === "swipe") {
+    // A quick flick keeps going for a few more steps.
+    const [x1, y1, t1] = g.samples[0], [x2, y2, t2] = g.samples[g.samples.length - 1]
+    const v = t2 > t1 ? (g.axis === "x" ? x2 - x1 : y2 - y1) / (t2 - t1) : 0  // px per ms
+    if (Math.abs(v) > 0.7) {
+      const extra = Math.min(12, Math.round((Math.abs(v) - 0.5) * 6))
+      const dir = g.axis === "x" ? (v > 0 ? "right" : "left") : (v > 0 ? "down" : "up")
+      if (extra > 0) { key(dir, extra); flash(dir) }
+    }
+  } else if (g.mode === "volume") {
+    pad.classList.remove("vol")
+    volDragging = false
+    clearTimeout(volSendTimer)
+    send("/api/remote/volume", { volume })
+  }
+  g = null
+}
+pad.addEventListener("pointerup", e => endGesture(e, false))
+pad.addEventListener("pointercancel", e => endGesture(e, true))
+pad.addEventListener("contextmenu", e => e.preventDefault())
+
+// ---------------------------------------------------------------- the buttons below
+for (const b of document.querySelectorAll(".key[data-key]")) {
+  let timer = 0, long = false, down = false
+  b.addEventListener("pointerdown", () => {
+    down = true; long = false
+    if (b.dataset.hold) timer = setTimeout(() => { long = true; buzz(15); key(b.dataset.hold) }, HOLD_MS)
+  })
+  const up = fire => {
+    if (!down) return
+    down = false
+    clearTimeout(timer)
+    if (fire && !long) { buzz(6); key(b.dataset.key) }
+  }
+  b.addEventListener("pointerup", () => up(true))
+  b.addEventListener("pointercancel", () => up(false))
+  b.addEventListener("pointerleave", () => up(false))
+  b.addEventListener("contextmenu", e => e.preventDefault())
+  // A keyboard or screen reader "click" has no pointer events.
+  b.addEventListener("click", e => { if (e.detail === 0) key(b.dataset.key) })
+}
+
+// ---------------------------------------------------------------- typing
+let typed = ""
+$("typeBtn").addEventListener("click", () => {
+  typed = ""
+  $("typeInput").value = ""
+  $("typeSheet").hidden = false
+  $("typeInput").focus()
+})
+// The field's text is compared with what was sent: removed characters go
+// as Backspace, new ones as text. Works with autocorrect and pasting too.
+$("typeInput").addEventListener("input", () => {
+  const now = $("typeInput").value
+  let same = 0
+  while (same < typed.length && same < now.length && typed[same] === now[same]) same++
+  const removed = typed.length - same
+  if (removed > 0) key("backspace", removed)
+  const added = now.slice(same)
+  for (let i = 0; i < added.length; i += 200) send("/api/remote/text", { text: added.slice(i, i + 200) })
+  typed = now
+})
+$("typeInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); key("enter") }
+})
+
+// ---------------------------------------------------------------- overlays
+for (const b of document.querySelectorAll("[data-close]"))
+  b.addEventListener("click", () => { $(b.dataset.close).hidden = true })
+$("coachOk").addEventListener("click", () => {
+  $("coach").hidden = true
+  store.set("localStorage", "reelyCoachSeen", "1")
+})
+$("showCoach").addEventListener("click", () => { $("drawer").hidden = true; $("coach").hidden = false })
+$("cog").addEventListener("click", () => {
+  $("drawer").hidden = false
+  $("phoneNote").textContent = token
+    ? "This phone is remembered. A new web password signs every phone out."
+    : "Signed in for this visit only."
+  loadServers(true)
+  setTimeout(() => { if (!$("drawer").hidden) loadServers(false) }, 2500)
+  loadSettings()
+  loadGamesLine()
+  loadInstallLine()
+})
+
+// ---------------------------------------------------------------- servers (Jellyfin, Plex)
+async function loadServers(check) {
+  const root = $("serverList")
+  let r
+  try { r = await api("/api/servers" + (check ? "?check=1" : "")) }
+  catch (e) {
+    root.innerHTML = ""
+    const p = document.createElement("p"); p.className = "small"; p.style.textAlign = "left"
+    p.textContent = "Couldn't load the servers: " + e.message
+    root.appendChild(p)
+    return null
+  }
+  root.innerHTML = ""
+  if (!r.servers.length) {
+    const p = document.createElement("p"); p.className = "small"; p.style.textAlign = "left"
+    p.textContent = "None yet: add one below, or sign in on the TV."
+    root.appendChild(p)
+  }
+  for (const s of r.servers) {
+    const row = document.createElement("div"); row.className = "srv"
+    const light = document.createElement("span"); light.className = "light " + s.state
+    light.title = { online: "Reachable", offline: "Not reachable right now", checking: "Checking…" }[s.state] || ""
+    const what = document.createElement("div"); what.className = "what"
+    const name = document.createElement("b"); name.textContent = s.name
+    const sub = document.createElement("span")
+    sub.textContent = (s.state === "offline" ? "Not reachable · " : "") + (s.kind === "plex" ? "Plex · " : "")
+      + (s.owner ? "Shared by " + s.owner : s.userName) + " · " + s.url.replace(/^https?:\/\//, "")
+    what.append(name, sub)
+    row.append(light, what)
+    if (s.active) {
+      const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "In use"
+      row.appendChild(tag)
+    } else {
+      const use = document.createElement("button"); use.className = "use"; use.textContent = "Use"
+      use.disabled = s.state === "offline"
+      use.addEventListener("click", async () => {
+        try { await api(`/api/servers/${encodeURIComponent(s.id)}/use`, { method: "POST" }); toast("The TV now uses " + s.name) }
+        catch (e) { toast("Couldn't switch: " + e.message) }
+        loadServers(false)
+      })
+      row.appendChild(use)
+    }
+    const del = document.createElement("button"); del.textContent = "Remove"
+    del.setAttribute("aria-label", "Remove " + s.name)
+    del.addEventListener("click", async () => {
+      if (!confirm(`Remove ${s.name} from reely? You can add it again later.`)) return
+      try { await api(`/api/servers/${encodeURIComponent(s.id)}`, { method: "DELETE" }); toast(s.name + " removed") }
+      catch (e) { toast("Couldn't remove: " + e.message) }
+      loadServers(false)
+    })
+    row.appendChild(del)
+    root.appendChild(row)
+  }
+  return r
+}
+
+$("addServerBtn").addEventListener("click", () => {
+  $("addServerForm").hidden = !$("addServerForm").hidden
+  if (!$("addServerForm").hidden) $("srvUrl").focus()
+})
+$("addServerForm").addEventListener("submit", async e => {
+  e.preventDefault()
+  const btn = $("srvAdd")
+  btn.disabled = true; btn.textContent = "Signing in…"
+  try {
+    await api("/api/servers", { method: "POST",
+      json: { url: $("srvUrl").value.trim(), user: $("srvUser").value.trim(), password: $("srvPass").value } })
+    // The box signs in on its own; ask how it went.
+    let result = null
+    for (let i = 0; i < 20 && !result; i++) {
+      await new Promise(res => setTimeout(res, 1000))
+      const r = await api("/api/servers")
+      if (r.adding.state && r.adding.state !== "pending") result = r.adding
+    }
+    if (!result) toast("No answer from that server yet")
+    else if (result.state === "ok") {
+      toast("Added. Switch to it with Use, or from the server button on the TV.")
+      $("srvUrl").value = ""; $("srvUser").value = ""; $("srvPass").value = ""
+      $("addServerForm").hidden = true
+    } else toast(result.message || "Couldn't add that server")
+  } catch (err) { toast("Couldn't add: " + err.message) }
+  btn.disabled = false; btn.textContent = "Add server"
+  loadServers(false)
+})
+$("forget").addEventListener("click", async () => {
+  if (token) { try { await api("/api/remote/pair", { method: "DELETE" }) } catch (e) {} }
+  showSignIn()
+  toast("This phone is signed out")
+})
+
+// ---------------------------------------------------------------- settings
+const LABELS = {
+  audio: ["Sound", { device: "Output (ALSA device, empty = default)", delayMs: "Lip sync (ms, + = sound later)",
+                     passthrough: "Passthrough to the receiver", maxChannels: "Most channels (0 = all)" }],
+  display: ["Picture", { matchFrameRate: "Match the film's frame rate", switchDelayMs: "Wait after switching (ms)",
+                         intro: "Start-up animation" }],
+  home: ["Home screen", { recentlyAdded: "Show Recently added" }],
+  highlights: ["Highlights", { nbaUrl: "NBA channel", mlbUrl: "MLB channel", days: "Days to show",
+                               updateMinutes: "Refresh every (minutes)", minDurationSec: "Shortest clip (seconds)",
+                               nbaRequireMatchup: "NBA: only game recaps", mlbRequireMatchup: "MLB: only game recaps" }],
+  web: ["This web page", { enabled: "Web page on", port: "Port", user: "User", password: "New password" }],
+}
+let cfg = { values: {}, kinds: {} }
+
+function settingRow(section, k, value, kind) {
+  const label = (LABELS[section] && LABELS[section][1][k]) || k
+  const row = document.createElement("label")
+  row.className = "setting"
+  const name = document.createElement("span")
+  name.textContent = label
+  row.appendChild(name)
+  let input
+  if (kind.kind === "bool") {
+    row.classList.add("inline")
+    input = document.createElement("select")
+    for (const [v, t] of [["", "Default"], ["true", "On"], ["false", "Off"]]) {
+      const o = document.createElement("option"); o.value = v; o.textContent = t; input.appendChild(o)
+    }
+    input.value = value
+  } else if (kind.kind === "int") {
+    input = document.createElement("input")
+    input.type = "number"; input.inputMode = "numeric"
+    input.min = kind.min; input.max = kind.max
+    input.placeholder = "default"
+    input.value = value
+    const step = k === "delayMs" ? 20 : k === "switchDelayMs" ? 250 : 1
+    const wrap = document.createElement("div")
+    wrap.className = "stepper"
+    const mk = (txt, d) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = txt
+      b.setAttribute("aria-label", (d < 0 ? "Less " : "More ") + label)
+      b.addEventListener("click", ev => {
+        ev.preventDefault()
+        const n = Math.max(kind.min, Math.min(kind.max, (parseInt(input.value, 10) || 0) + d))
+        input.value = n
+      })
+      return b
+    }
+    wrap.append(mk("−", -step), input, mk("+", step))
+    row.appendChild(wrap)
+  } else {
+    input = document.createElement("input")
+    input.type = kind.kind === "password" ? "password" : kind.kind === "url" ? "url" : "text"
+    input.autocapitalize = "none"; input.autocomplete = kind.kind === "password" ? "new-password" : "off"
+    input.value = value
+    if (kind.kind === "password") input.placeholder = "unchanged"
+    if (kind.kind === "audioDevice") input.placeholder = "default"
+  }
+  input.dataset.section = section
+  input.dataset.key = k
+  if (!input.parentNode) row.appendChild(input)
+  return row
+}
+
+async function loadSettings() {
+  const root = $("settings")
+  try {
+    const [c, st] = await Promise.all([api("/api/config"), api("/api/status")])
+    cfg = c
+    $("version").textContent = `reely ${st.version} · ${location.host}`
+    root.innerHTML = ""
+    const order = Object.keys(LABELS).concat(Object.keys(c.values).filter(s => !LABELS[s]))
+    for (const section of order) {
+      const keys = c.values[section]
+      if (!keys) continue
+      const group = document.createElement("div")
+      group.className = "group"
+      const h = document.createElement("h3")
+      h.textContent = (LABELS[section] && LABELS[section][0]) || section
+      group.appendChild(h)
+      for (const [k, v] of Object.entries(keys))
+        group.appendChild(settingRow(section, k, v ?? "", (c.kinds && c.kinds[section] && c.kinds[section][k]) || {}))
+      root.appendChild(group)
+    }
+  } catch (e) {
+    root.innerHTML = ""
+    const p = document.createElement("p"); p.className = "small"; p.textContent = "Couldn't load the settings: " + e.message
+    root.appendChild(p)
+  }
+}
+
+$("save").addEventListener("click", async () => {
+  const out = {}
+  for (const i of document.querySelectorAll("#settings [data-section]")) {
+    const was = (cfg.values[i.dataset.section] || {})[i.dataset.key] ?? ""
+    if (String(i.value) !== String(was)) {
+      out[i.dataset.section] = out[i.dataset.section] || {}
+      out[i.dataset.section][i.dataset.key] = i.value
+    }
+  }
+  if (!Object.keys(out).length) { toast("Nothing changed"); return }
+  try {
+    await api("/api/config", { method: "PUT", json: out })
+    toast("Saved. Restart reely to use the new settings.")
+    loadSettings()
+  } catch (e) { toast("Not saved: " + e.message) }
+})
+
+$("restart").addEventListener("click", async () => {
+  if (!confirm("Restart reely now? The TV goes black for a few seconds.")) return
+  try {
+    await api("/api/actions/restart", { method: "POST" })
+    $("drawer").hidden = true
+    toast("Restarting reely…")
+    setOnline(false)
+    $("status").textContent = "Restarting…"
+  } catch (e) { toast("Restart failed: " + e.message) }
+})
+
+
+// ---------------------------------------------------------------- searching on the TV
+// While the TV's search page is up, this sheet opens by itself: what's
+// typed here goes to the TV letter by letter, and what the TV found shows
+// here too (tap one to open it on the TV). Done closes it until the TV's
+// search page is opened again.
+let searchOffered = false, searchTyped = ""
+function showSearch(s) {
+  const sheet = $("searchSheet")
+  if (!s) {
+    searchOffered = false
+    if (!sheet.hidden) sheet.hidden = true
+    return
+  }
+  const input = $("searchInput")
+  if (!searchOffered && $("signin").hidden && $("coach").hidden && $("gp").hidden && $("drawer").hidden) {
+    searchOffered = true
+    input.value = searchTyped = s.text || ""
+    sheet.hidden = false
+    try { input.focus() } catch (e) {}
+  }
+  if (sheet.hidden) return
+  // Typed on the TV's own keyboard meanwhile: show it here.
+  if (document.activeElement !== input && s.text !== input.value) input.value = searchTyped = s.text || ""
+  const list = $("searchResults")
+  if (!s.text) { list.replaceChildren(); return }
+  if (!s.results.length) {
+    list.replaceChildren(el("p", { class: "small", text: s.searching ? "Searching…" : "Nothing found yet" }))
+    return
+  }
+  const card = el("div", { class: "card" }, el("h3", { text: "On the TV now" }))
+  for (const r of s.results) {
+    card.append(el("button", { class: "hit", onclick: async () => {
+      try { await api("/api/remote/open", { method: "POST", json: { id: r.id } }); toast("Opening " + r.title + " on the TV"); sheet.hidden = true }
+      catch (e) { toast(e.message) }
+    } }, el("span", { class: "kind", text: r.kind === "Episode" ? "EP" : r.kind === "Show" ? "TV" : "FILM" }),
+       el("span", { class: "what" }, el("b", { text: r.title }), el("span", { text: r.sub }))))
+  }
+  list.replaceChildren(card)
+}
+$("searchInput").addEventListener("input", () => {
+  const now = $("searchInput").value
+  let same = 0
+  while (same < searchTyped.length && same < now.length && searchTyped[same] === now[same]) same++
+  const removed = searchTyped.length - same
+  if (removed > 0) key("backspace", removed)
+  const added = now.slice(same)
+  for (let i = 0; i < added.length; i += 200) send("/api/remote/text", { text: added.slice(i, i + 200) })
+  searchTyped = now
+  clearTimeout(pollTimer); pollTimer = setTimeout(poll, 600)
+})
+// Enter only puts the phone's keyboard away (on the TV it would press a key).
+$("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("searchInput").blur() } })
+for (const id of ["searchDone", "searchScrim"])
+  $(id).addEventListener("click", () => { $("searchSheet").hidden = true })
+
+// ---------------------------------------------------------------- playing along
+// The phone as a game controller: a WebSocket to reely, which makes a
+// virtual gamepad for it. Buttons go as a bit mask whenever it changes.
+const SYS = { nes: "NES", snes: "SNES", gb: "Game Boy", gba: "Game Boy Advance", genesis: "Mega Drive" }
+const BIT = { up: 0, down: 1, left: 2, right: 3, a: 4, b: 5, x: 6, y: 7, l: 8, r: 9, select: 10, start: 11 }
+let game = null             // the remote state's game (who plays what)
+let gp = null               // { ws, player, key, buttons, ... } while playing along
+let gpPointers = new Map()  // pointer id -> bits it holds
+let gpMask = 0
+
+function showGame(g) {
+  game = g
+  $("playAlong").hidden = !g || !!gp
+  if (!g) return
+  $("now").classList.remove("idle")
+  $("nowTitle").textContent = g.title
+  $("nowBar").hidden = true
+  const n = g.players.length
+  $("nowTime").textContent = (SYS[g.system] || g.system) + (n ? " · " + plural(n, "player", "players") : "")
+  $("nowIcon").setAttribute("d", "M6.5 8h11a4 4 0 0 1 4 4.6l-.6 3.6a2.4 2.4 0 0 1-4.2 1.1L15 15.5H9l-1.7 1.8a2.4 2.4 0 0 1-4.2-1.1l-.6-3.6A4 4 0 0 1 6.5 8z")
+}
+
+function openJoin() {
+  if (!game) return
+  const taken = {}
+  for (const p of game.players) taken[p.player] = p
+  let next = 0
+  const rows = []
+  for (let n = 1; n <= 4; n++) {
+    const p = taken[n]
+    if (!p && !next) next = n
+    rows.push(el("div", { class: "slot" + (!p && next === n ? " next" : "") },
+      el("span", { class: "num", text: "P" + n }),
+      el("span", { class: "what" }, el("b", { text: "Player " + n }), el("span", { text: p ? p.name : "Free" })),
+      p ? el("small", { text: "Taken" }) : null))
+  }
+  $("slots").replaceChildren(...rows)
+  $("joinBtn").textContent = next ? "Join as Player " + next : "Four players already"
+  $("joinBtn").disabled = !next
+  $("joinBtn").style.opacity = next ? 1 : .45
+  $("joinSheet").hidden = false
+}
+$("playAlong").addEventListener("click", openJoin)
+$("joinBtn").addEventListener("click", () => { $("joinSheet").hidden = true; startPad() })
+
+function padUrl() {
+  const auth = authHeader().Authorization || ""
+  return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/pad?auth=" + encodeURIComponent(auth)
+}
+
+function startPad(key) {
+  if (gp && gp.ws) return
+  gp = gp || { player: 0, key: key || store.get("sessionStorage", "reelyPadKey"), buttons: ["a", "b"], left: false, tries: 0 }
+  $("playAlong").hidden = true
+  $("gp").hidden = false
+  // While playing, no zooming at all (Android honours this; iPhones are
+  // handled by cancelling the touches, below).
+  $("viewport").content = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+  document.documentElement.classList.add("playing")
+  setPadConn(false, "Connecting…")
+  try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}) } catch (e) {}
+  try { navigator.wakeLock && navigator.wakeLock.request("screen").then(l => { gp && (gp.lock = l) }).catch(() => {}) } catch (e) {}
+  const ws = new WebSocket(padUrl())
+  gp.ws = ws
+  ws.onopen = () => ws.send(JSON.stringify({ t: "join", name: phoneName(), key: gp.key || undefined }))
+  ws.onmessage = e => { let m; try { m = JSON.parse(e.data) } catch (x) { return } padMessage(m) }
+  ws.onclose = () => {
+    if (!gp || gp.ws !== ws) return
+    gp.ws = null
+    if (gp.left) return
+    // Dropped (Wi-Fi, screen off): back as the same player while reely keeps the pad.
+    setPadConn(false, "Reconnecting…")
+    if (gp.player && gp.tries++ < 10) setTimeout(() => { if (gp && !gp.ws && !gp.left) startPad() }, 1500)
+    else stopPad("Lost the connection to reely")
+  }
+}
+
+function padMessage(m) {
+  if (m.t === "joined") {
+    gp.player = m.player; gp.key = m.key; gp.tries = 0
+    store.set("sessionStorage", "reelyPadKey", m.key)
+    gp.buttons = m.buttons || ["a", "b"]
+    $("gpChip").textContent = "P" + m.player
+    $("gpPlayer").textContent = "Player " + m.player
+    $("gpGame").textContent = m.title
+    $("gpSys").textContent = SYS[m.system] || m.system
+    $("gpTitle").textContent = m.title + " · " + (SYS[m.system] || m.system)
+    buildFace(gp.buttons)
+    $("gpMenu").hidden = !m.paused
+    setPadConn(true, "Connected")
+  } else if (m.t === "state") {
+    $("gpMenu").hidden = !m.paused
+    $("gpMenuNote").textContent = "Paused on the TV for everyone"
+  } else if (m.t === "error") {
+    stopPad(m.error)
+  } else if (m.t === "ended") {
+    stopPad("The game ended")
+  } else if (m.t === "left") {
+    stopPad("")
+  }
+}
+
+function stopPad(message) {
+  if (!gp) return
+  gp.left = true
+  try { gp.lock && gp.lock.release() } catch (e) {}
+  if (gp.ws) try { gp.ws.close() } catch (e) {}
+  gp = null
+  store.set("sessionStorage", "reelyPadKey", "")
+  gpPointers.clear(); gpMask = 0; lightUp(0)
+  $("gp").hidden = true
+  $("gpMenu").hidden = true
+  $("viewport").content = "width=device-width, initial-scale=1, viewport-fit=cover"
+  document.documentElement.classList.remove("playing")
+  try { document.fullscreenElement && document.exitFullscreen() } catch (e) {}
+  if (message) toast(message)
+  poll()
+}
+
+function setPadConn(ok, text) {
+  $("gpConn").textContent = text
+  $("gpDot").className = "dot " + (ok ? "ok" : "")
+}
+
+function buildFace(buttons) {
+  // "y:A": RetroArch's Y, labelled A (the Mega Drive's row).
+  const face = buttons.filter(b => !["l", "r"].includes(b.split(":")[0]))
+  const kids = face.map(b => {
+    const [id, label] = b.split(":")
+    return el("button", { class: "gb", "data-b": id, tabindex: "-1", text: (label || id).toUpperCase() })
+  })
+  $("gpFace").replaceChildren(...kids)
+  $("gpFace").className = face.length >= 4 ? "l6" : face.length === 3 ? "l3" : "l2"
+  $("gpShoulders").hidden = !buttons.some(b => b === "l" || b === "r")
+}
+
+// Which bits a finger at (x, y) holds: the D-pad by angle (diagonals too,
+// so a thumb rolls between directions), the buttons by the nearest one
+// within reach (a little larger than drawn: thumbs miss).
+function bitsAt(x, y) {
+  const d = $("gpDpad").getBoundingClientRect()
+  const cx = d.left + d.width / 2, cy = d.top + d.height / 2, r = d.width / 2
+  const dx = x - cx, dy = y - cy, dist = Math.hypot(dx, dy)
+  if (dist <= r * 1.15) {
+    if (dist < r * 0.14) return 0
+    let bits = 0
+    const ax = Math.abs(dx), ay = Math.abs(dy)
+    if (ax > ay * 0.41) bits |= 1 << (dx < 0 ? BIT.left : BIT.right)
+    if (ay > ax * 0.41) bits |= 1 << (dy < 0 ? BIT.up : BIT.down)
+    return bits
+  }
+  let best = null, bestD = Infinity
+  for (const b of $("gp").querySelectorAll(".gb[data-b]")) {
+    const rc = b.getBoundingClientRect()
+    if (!rc.width) continue
+    const reach = 14
+    if (x < rc.left - reach || x > rc.right + reach || y < rc.top - reach || y > rc.bottom + reach) continue
+    const dd = Math.hypot(x - (rc.left + rc.width / 2), y - (rc.top + rc.height / 2))
+    if (dd < bestD) { bestD = dd; best = b }
+  }
+  return best ? 1 << BIT[best.dataset.b] : 0
+}
+
+function lightUp(mask) {
+  for (const [k, bit] of Object.entries(BIT)) {
+    const on = !!(mask & (1 << bit))
+    if (bit <= 3) $("gpDpad").querySelector(".lit." + k[0]).classList.toggle("on", on)
+    else for (const b of $("gp").querySelectorAll(`.gb[data-b="${k}"]`)) b.classList.toggle("on", on)
+  }
+}
+
+function padUpdate() {
+  let mask = 0
+  for (const bits of gpPointers.values()) mask |= bits
+  if (mask === gpMask) return
+  if (mask & ~gpMask) buzz(8)
+  gpMask = mask
+  lightUp(mask)
+  if (gp && gp.ws && gp.ws.readyState === 1) gp.ws.send(JSON.stringify({ t: "s", m: mask }))
+}
+
+const gpEl = $("gp")
+gpEl.addEventListener("pointerdown", e => {
+  if (!$("gpMenu").hidden || e.target.closest("#gpMenuBtn")) return
+  e.preventDefault()
+  gpEl.setPointerCapture && gpEl.setPointerCapture(e.pointerId)
+  gpPointers.set(e.pointerId, bitsAt(e.clientX, e.clientY)); padUpdate()
+})
+gpEl.addEventListener("pointermove", e => {
+  if (!gpPointers.has(e.pointerId)) return
+  gpPointers.set(e.pointerId, bitsAt(e.clientX, e.clientY)); padUpdate()
+})
+for (const ev of ["pointerup", "pointercancel", "lostpointercapture"])
+  gpEl.addEventListener(ev, e => { if (gpPointers.delete(e.pointerId)) padUpdate() })
+gpEl.addEventListener("contextmenu", e => e.preventDefault())
+// Fast taps on A or B must never zoom the page. iPhones ignore the page's
+// "no zooming" settings and touch-action for double taps: only cancelling
+// the touch itself stops it (the pad works on pointer events, which still
+// come). The menu's own buttons keep their taps (they need the click).
+const ownTaps = t => t && t.closest && t.closest("#gpMenuBtn, #gpMenu")
+for (const ev of ["touchstart", "touchmove", "touchend"])
+  gpEl.addEventListener(ev, e => { if (!ownTaps(e.target)) e.preventDefault() }, { passive: false })
+for (const ev of ["dblclick", "gesturestart", "gesturechange", "gestureend"])
+  gpEl.addEventListener(ev, e => e.preventDefault(), { passive: false })
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" && gp) { gpPointers.clear(); padUpdate() }
+})
+
+function padSend(t) { if (gp && gp.ws && gp.ws.readyState === 1) gp.ws.send(JSON.stringify({ t })) }
+$("gpMenuBtn").addEventListener("click", () => { gpPointers.clear(); padUpdate(); $("gpMenu").hidden = false; padSend("menu") })
+$("gpResume").addEventListener("click", () => { $("gpMenu").hidden = true; padSend("resume") })
+$("gpSave").addEventListener("click", () => { padSend("save"); toast("Saved") })
+$("gpLoad").addEventListener("click", () => { padSend("load"); toast("Loaded") })
+$("gpLeave").addEventListener("click", () => { padSend("resume"); padSend("leave"); if (gp) gp.left = true })
+$("gpExit").addEventListener("click", () => {
+  if (confirm("Exit the game for everyone?")) padSend("exit")
+})
+
+
+// ---------------------------------------------------------------- box art
+const openSystems = new Set()
+const thumbs = new Map()          // "sys/name?v" -> object URL
+async function loadThumb(span, sys, rom) {
+  const key = sys + "/" + rom.name + "?" + (rom.art.split("?v=")[1] || "")
+  let url = thumbs.get(key)
+  if (!url) {
+    try {
+      const r = await fetch(`/api/games-art/${encodeURIComponent(sys)}/${encodeURIComponent(rom.name)}`, { headers: authHeader() })
+      if (!r.ok) return
+      url = URL.createObjectURL(await r.blob())
+      thumbs.set(key, url)
+    } catch (e) { return }
+  }
+  span.style.backgroundImage = `url("${url}")`
+}
+function svgPicture() {
+  const d = document.createElement("span")
+  d.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a7a9ae" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M20.5 16l-5-5-8.5 8.5"></path></svg>'
+  return d.firstChild
+}
+function svgDots() {
+  const d = document.createElement("span")
+  d.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>'
+  return d.firstChild
+}
+
+function romOptions(sys, rom) {
+  $("romOptsTitle").textContent = rom.title
+  $("romOptsSub").textContent = rom.name
+  $("romOptsPicture").onclick = () => { $("romOpts").hidden = true; openPicker(sys, rom) }
+  $("romOptsDelete").onclick = async () => {
+    if (!confirm(`Delete ${rom.name}?`)) return
+    $("romOpts").hidden = true
+    try { await api(`/api/games/${encodeURIComponent(sys.id)}/${encodeURIComponent(rom.name)}`, { method: "DELETE" })
+          toast(rom.name + " deleted"); refreshGames() }
+    catch (e) { toast("Delete failed: " + e.message) }
+  }
+  $("romOpts").hidden = false
+}
+
+let picker = null     // { sys, rom, picked }
+function openPicker(sys, rom) {
+  picker = { sys, rom, picked: "" }
+  $("pickTitle").textContent = "for " + rom.name + " · " + rom.console
+  $("pickQuery").value = rom.title
+  $("pickUse").disabled = true; $("pickUse").style.opacity = .45
+  $("picker").hidden = false
+  searchPictures()
+}
+let pickTimer = 0
+$("pickQuery").addEventListener("input", () => { clearTimeout(pickTimer); pickTimer = setTimeout(searchPictures, 300) })
+async function searchPictures(again) {
+  if (!picker) return
+  const q = $("pickQuery").value.trim()
+  const grid = $("pickGrid")
+  if (!again) grid.replaceChildren(el("p", { class: "small", text: "Searching…" }))
+  let r
+  try { r = await api(`/api/games-art-search/${encodeURIComponent(picker.sys.id)}?q=${encodeURIComponent(q)}`) }
+  catch (e) { grid.replaceChildren(el("p", { class: "small", text: "Couldn't search: " + e.message })); return }
+  if (!r.results.length && r.loading) {
+    grid.replaceChildren(el("p", { class: "small", text: "Getting the list of pictures from the internet…" }))
+    setTimeout(() => searchPictures(true), 2000)
+    return
+  }
+  if (!r.results.length) { grid.replaceChildren(el("p", { class: "small", text: "Nothing by that name. Try fewer words." })); return }
+  grid.replaceChildren(...r.results.map(m => {
+    const b = el("button", { class: "pick", onclick: () => {
+      picker.picked = m.name
+      for (const x of grid.querySelectorAll(".pick")) x.classList.toggle("on", x === b)
+      $("pickUse").disabled = false; $("pickUse").style.opacity = 1
+    } }, el("img", { src: m.url, alt: "", loading: "lazy" }), el("span", { text: m.name }))
+    return b
+  }))
+}
+async function setPicture(body, raw) {
+  const { sys, rom } = picker
+  $("picker").hidden = true
+  try {
+    await api(`/api/games-art/${encodeURIComponent(sys.id)}/${encodeURIComponent(rom.name)}`,
+      raw ? { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: raw } : { method: "POST", json: body })
+    toast(body && body.keep ? "The name tile it is" : "Picture set")
+  } catch (e) { toast("Couldn't set the picture: " + e.message) }
+  picker = null
+  refreshGames()
+  setTimeout(refreshGames, 2500)    // a picture by name downloads on the box first
+}
+$("pickUse").addEventListener("click", () => { if (picker && picker.picked) setPicture({ name: picker.picked }) })
+$("pickKeep").addEventListener("click", () => { if (picker) setPicture({ keep: true }) })
+$("pickPhoto").addEventListener("change", async e => {
+  const f = e.target.files[0]
+  e.target.value = ""
+  if (!f || !picker) return
+  if (f.size > 16 * 1024 * 1024) { toast("That photo is larger than 16 MB"); return }
+  setPicture(null, await f.arrayBuffer())
+})
+
+// ---------------------------------------------------------------- games
+// One page for all of it: setting Games up (the box installs RetroArch and
+// the chosen consoles), its progress, then adding game files (sorted to
+// their console by extension), the consoles and their games, and changing
+// or removing them.
+let games = null            // the last /api/games
+let gamesMode = ""          // "" | "choose": the console list while set up
+let gamesPicks = null       // console id -> ticked, while choosing
+let gamesTimer = 0
+const uploads = []          // [{name, system, pct, error, done}]
+const STEPS = { waiting: "Starting…", preparing: "Getting the package lists from Debian…", removing: "Removing…",
+                downloading: "Downloading from Debian…", installing: "Installing…" }
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v)
+    else if (k === "text") e.textContent = v
+    else e.setAttribute(k, v)
+  }
+  for (const k of kids) if (k != null) e.append(k)
+  return e
+}
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many)
+
+function gamesSummary(g) {
+  const st = g.setup || {}
+  if (st.state === "working") return "Setting up · " + (st.percent || 0) + "%"
+  if (!g.retroarch) return st.canSetUp ? "Not set up: tap to set up" : "Not available on this box"
+  const installed = g.consoles.filter(c => c.installed)
+  const roms = installed.reduce((n, c) => n + c.romCount, 0)
+  return plural(installed.length, "console", "consoles") + " · " + plural(roms, "game", "games")
+}
+
+async function loadGamesLine() {
+  try { games = await api("/api/games"); $("gamesLine").textContent = gamesSummary(games) }
+  catch (e) { $("gamesLine").textContent = e.message.includes("unavailable") ? "Not part of this reely" : e.message }
+}
+
+async function openGames() {
+  $("drawer").hidden = true
+  $("gamesSheet").hidden = false
+  gamesMode = ""
+  await refreshGames()
+}
+
+async function refreshGames() {
+  clearTimeout(gamesTimer)
+  if ($("gamesSheet").hidden) return
+  const was = games && games.setup && games.setup.state
+  try { games = await api("/api/games") }
+  catch (e) {
+    $("gamesBody").replaceChildren(el("p", { class: "small", text: e.message.includes("unavailable") ? "Games aren't part of this reely." : "Couldn't load Games: " + e.message }))
+    return
+  }
+  const st = games.setup || {}
+  if (was === "working" && st.state !== "working") {
+    if (st.state === "failed") toast("Setting up Games didn't work")
+    else toast(games.retroarch ? "Games is ready" : "Games removed")
+    gamesMode = ""
+  }
+  renderGames()
+  if (st.state === "working") gamesTimer = setTimeout(refreshGames, 1000)
+}
+
+function renderGames() {
+  const g = games, st = g.setup || {}, body = $("gamesBody")
+  const installed = g.consoles.filter(c => c.installed)
+  $("gamesPill").replaceChildren()
+  if (st.state === "working") $("gamesPill").append(el("span", { class: "dot" }), "Working")
+  else if (g.retroarch) $("gamesPill").append(el("span", { class: "dot" }), "Ready")
+  const parts = []
+
+  if (st.state === "failed" && st.message) parts.push(el("div", { class: "failed", text: st.message }))
+
+  if (st.state === "working") {
+    const fill = el("div"); fill.style.width = Math.max(2, st.percent || 0) + "%"
+    parts.push(el("div", { class: "card" }, el("div", { class: "progress" },
+      el("b", { text: !g.retroarch ? "Setting up Games" : st.step === "removing" ? "Removing" : "Changing consoles" }),
+      el("div", { class: "bar" }, fill),
+      el("div", { class: "row" }, el("span", { text: STEPS[st.step] || "Working…" }), el("span", { text: (st.percent || 0) + "%" })))),
+      el("p", { class: "small", text: "You can close this; the TV's Games tile shows how far it is." }))
+  } else if (!g.retroarch || gamesMode === "choose") {
+    if (!st.canSetUp) {
+      parts.push(el("p", { class: "small", style: "text-align:left",
+        text: "This box can't set Games up by itself yet. On the box, run: sudo reely-setup" }))
+    } else {
+      const managing = g.retroarch
+      if (!gamesPicks) {
+        gamesPicks = {}
+        for (const c of g.consoles) gamesPicks[c.id] = managing ? c.installed : c.suggested
+      }
+      const card = el("div", { class: "card" }, el("h3", { text: managing ? "Add or remove consoles" : "Choose consoles" }))
+      if (!managing) card.append(el("p", { class: "note",
+        text: "Play classic console games on the TV. reely installs RetroArch and one player per console from Debian; SNES and Mega Drive come from Debian's non-free section, which it switches on for you." }))
+      for (const c of g.consoles) {
+        const box = el("input", { type: "checkbox", onchange: () => { gamesPicks[c.id] = box.checked; renderGames() } })
+        box.checked = !!gamesPicks[c.id]
+        const leaving = managing && c.installed && !gamesPicks[c.id]
+        card.append(el("label", { class: "console" }, box,
+          el("span", { class: "what" }, el("b", { text: c.name }),
+            el("span", { class: leaving ? "gone" : "", text: leaving ? "Will be removed (its games stay)" : c.detail })),
+          c.nonfree ? el("span", { class: "tag", text: "non-free" }) : null))
+      }
+      parts.push(card)
+      const ids = g.consoles.filter(c => gamesPicks[c.id]).map(c => c.id)
+      const changed = g.consoles.some(c => !!gamesPicks[c.id] !== c.installed)
+      const go = el("button", { class: "wide", text: managing ? (ids.length ? "Save changes" : "Remove Games")
+                                                     : "Set up " + plural(ids.length, "console", "consoles"),
+        onclick: () => setUpGames(ids) })
+      go.disabled = managing ? !changed : ids.length === 0
+      if (go.disabled) go.style.opacity = .45
+      parts.push(go)
+      if (managing) parts.push(el("button", { class: "wide ghost", text: "Cancel", onclick: () => { gamesMode = ""; gamesPicks = null; renderGames() } }))
+    }
+  } else {
+    // Ready: add games, the consoles, change or remove.
+    const exts = {}
+    for (const sys of g.systems) for (const x of sys.extensions || []) exts[x] = sys
+    const input = el("input", { type: "file", multiple: "" })
+    input.accept = Object.keys(exts).map(x => "." + x).concat(".zip").join(",")
+    input.addEventListener("change", () => { sendGames([...input.files], exts); input.value = "" })
+    parts.push(el("label", { class: "drop" },
+      svgUpload(), el("b", { text: "Add games" }),
+      el("span", { text: "Pick game files on this phone, zipped or not. reely sorts them by console (." + Object.keys(exts).join(", .") + ")." }), input))
+
+    if (uploads.length) {
+      const card = el("div", { class: "card" }, el("h3", { text: "Just sent" }))
+      for (const u of uploads.slice(-6).reverse()) {
+        const what = el("span", { class: "what" }, el("b", { text: u.name }))
+        if (u.error) what.append(el("span", { class: "bad", text: u.error }))
+        else if (u.done) what.append(el("span", { text: u.system }))
+        else { const f = el("div"); f.style.width = u.pct + "%"; what.append(el("div", { class: "bar" }, f)) }
+        card.append(el("div", { class: "sent" }, what,
+          u.done ? svgCheck() : u.error ? null : el("small", { text: u.pct + "%" })))
+      }
+      parts.push(card)
+    }
+
+    const card = el("div", { class: "card" }, el("h3", { text: "Consoles" }))
+    for (const sys of g.systems) {
+      const roms = el("div", { class: "roms" }); roms.hidden = !openSystems.has(sys.id)
+      for (const rom of sys.roms) {
+        const thumb = el("span", { class: "thumb" + (rom.artState === "found" ? "" : " none") })
+        if (rom.artState === "found") loadThumb(thumb, sys.id, rom)
+        else thumb.append(svgPicture())
+        const note = rom.artState === "found" ? rom.title
+                   : rom.artState === "pending" ? "Looking for its picture…" : "No picture found"
+        roms.append(el("div", { class: "romrow2" }, thumb,
+          el("span", { class: "what" }, el("b", { text: rom.name }),
+            el("span", { class: rom.artState === "none" ? "warn" : "", text: note })),
+          rom.artState === "found"
+            ? el("button", { class: "more", "aria-label": "Options for " + rom.name, onclick: () => romOptions(sys, rom) }, svgDots())
+            : el("button", { class: "choose", text: "Choose", onclick: () => openPicker(sys, rom) })))
+      }
+      const short = (g.consoles.find(c => c.id === sys.id) || {}).name || sys.name
+      card.append(el("button", { class: "sysrow", "aria-expanded": String(!roms.hidden), onclick: e => {
+          roms.hidden = !roms.hidden
+          roms.hidden ? openSystems.delete(sys.id) : openSystems.add(sys.id)
+          e.currentTarget.setAttribute("aria-expanded", String(!roms.hidden)) } },
+        el("b", { text: short }), el("span", { text: plural(sys.romCount, "game", "games") })), roms)
+    }
+    card.append(el("div", { style: "padding: 8px 12px 6px" }, el("button", { class: "listbtn", style: "width:100%; text-align:center; background: var(--surface2)",
+      text: "Add or remove consoles", onclick: () => { gamesMode = "choose"; gamesPicks = null; renderGames() } })))
+    parts.push(card)
+    parts.push(el("button", { class: "listbtn bad", style: "text-align:center; background: transparent",
+      text: "Remove Games from the TV", onclick: () => {
+        if (confirm("Remove Games? Your game files and saves stay on the box.")) setUpGames([])
+      } }))
+  }
+  body.replaceChildren(...parts)
+}
+
+function svgUpload() {
+  const d = document.createElement("span")
+  d.innerHTML = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ffa43b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path></svg>'
+  return d.firstChild
+}
+function svgCheck() {
+  const d = document.createElement("span")
+  d.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffa43b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Sent"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>'
+  return d.firstChild
+}
+
+async function setUpGames(ids) {
+  try {
+    await api("/api/games/setup", { method: "POST", json: { consoles: ids } })
+    gamesPicks = null
+    toast(ids.length ? "The box is setting Games up" : "Removing Games")
+  } catch (e) { toast(e.message) }
+  refreshGames()
+}
+
+// One file after another, each with its progress.
+let sending = Promise.resolve()
+function sendGames(files, exts) {
+  for (const file of files) {
+    const ext = (file.name.split(".").pop() || "").toLowerCase()
+    const zipped = file.name.includes(".") && ext === "zip"
+    const sys = file.name.includes(".") ? exts[ext] : null
+    const u = { name: file.name, system: sys ? ((games.consoles.find(c => c.id === sys.id) || {}).name || sys.name) : "", pct: 0 }
+    uploads.push(u)
+    if (!sys && !zipped) { u.error = "No console takes ." + ext + " files"; continue }
+    if (file.size > 64 * 1024 * 1024) { u.error = "Larger than 64 MB"; continue }
+    sending = sending.then(() => new Promise(resolve => {
+      const x = new XMLHttpRequest()
+      x.open("PUT", zipped ? `/api/games-zip/${encodeURIComponent(file.name)}`
+                           : `/api/games/${encodeURIComponent(sys.id)}/${encodeURIComponent(file.name)}`)
+      for (const [k, v] of Object.entries(authHeader())) x.setRequestHeader(k, v)
+      x.setRequestHeader("Content-Type", "application/octet-stream")
+      x.upload.onprogress = e => { if (e.lengthComputable) { u.pct = Math.round(100 * e.loaded / e.total); renderGames() } }
+      x.onload = () => {
+        if (x.status === 401) { showSignIn(); u.error = "Sign in again" }
+        else if (x.status >= 200 && x.status < 300) {
+          u.done = true
+          if (zipped) {
+            // What came out of the zip: its games and their consoles, or why not.
+            let r = {}
+            try { r = JSON.parse(x.responseText) } catch (e) {}
+            const added = r.added || [], skipped = r.skipped || []
+            u.system = added.length === 1 ? added[0].name + " · " + added[0].console
+                     : added.length ? plural(added.length, "game", "games") + ": " + [...new Set(added.map(a => a.console))].join(", ")
+                     : ""
+            if (!added.length) { u.done = false; u.error = skipped.length ? skipped[0].name + ": " + skipped[0].why : "No game in it" }
+            else if (skipped.length) u.system += " · skipped " + skipped.map(s => s.name + " (" + s.why + ")").join(", ")
+          }
+        }
+        else { try { u.error = JSON.parse(x.responseText).error } catch (e) { u.error = "HTTP " + x.status } }
+        resolve()
+      }
+      x.onerror = () => { u.error = "Couldn't reach reely"; resolve() }
+      x.send(file)
+    })).then(refreshGames)
+  }
+  renderGames()
+}
+
+$("gamesEntry").addEventListener("click", openGames)
+
+// ---------------------------------------------------------------- installing (live USB stick)
+let install = null, installTimer = 0, installDisk = "", installArmed = 0
+
+const INSTALL_STEPS = { waiting: "Starting…", preparing: "Preparing the disk…", copying: "Copying reely and your settings…",
+                        "setting up": "Setting up how the box starts…" }
+
+async function loadInstallLine() {
+  try {
+    install = await api("/api/install")
+    $("installGroup").hidden = !install.live
+    if (install.live) $("installLine").textContent =
+      install.state === "working" ? "Installing · " + install.percent + "%"
+      : install.state === "done" ? "Installed: take the stick out and restart"
+      : "Running from the USB stick: tap to install"
+  } catch (e) { $("installGroup").hidden = true }
+}
+
+async function openInstall() {
+  $("drawer").hidden = true
+  $("installSheet").hidden = false
+  try { await api("/api/install/disks", { method: "POST" }) } catch (e) {}
+  refreshInstall()
+}
+
+async function refreshInstall() {
+  clearTimeout(installTimer)
+  if ($("installSheet").hidden) return
+  try { install = await api("/api/install") }
+  catch (e) { $("installBody").replaceChildren(el("p", { class: "small", text: "Couldn't reach reely: " + e.message })) }
+  if (install) renderInstall()
+  installTimer = setTimeout(refreshInstall, install && (install.state === "working" || install.disksLoading) ? 800 : 3000)
+}
+
+function renderInstall() {
+  const st = install, body = $("installBody")
+  if (!st.live) { body.replaceChildren(el("p", { class: "small", text: "reely isn't running from its USB stick: it's installed already." })); return }
+  if (st.state === "working") {
+    const fill = el("div"); fill.style.width = (st.percent || 0) + "%"
+    body.replaceChildren(el("div", { class: "card" }, el("div", { class: "progress" },
+      el("b", { text: "Installing reely" }),
+      el("div", { class: "bar" }, fill),
+      el("div", { class: "row" }, el("span", { text: INSTALL_STEPS[st.step] || "Working…" }), el("span", { text: (st.percent || 0) + "%" })))),
+      el("p", { class: "small", text: "Leave the stick in and the box on. This takes a few minutes." }))
+    return
+  }
+  if (st.state === "done") {
+    body.replaceChildren(
+      el("div", { class: "card" }, el("h3", { text: "Installed" }),
+        el("p", { class: "note", text: "reely is on the box's own disk now. Take the USB stick out, then restart: the box starts into reely by itself from now on." }),
+        st.admin && st.admin.name ? el("p", { class: "note", text: "Admin login: ssh " + st.admin.name + "@" + (st.host || "reely") + ".local" }) : null),
+      el("button", { class: "wide", text: "Restart the box", onclick: async () => {
+        try { await api("/api/install/restart", { method: "POST" }); toast("Restarting…") } catch (e) { toast(e.message) } } }))
+    return
+  }
+  const kids = []
+  if (st.state === "failed") kids.push(el("div", { class: "failed", text: (st.message || "Installing failed") + ". The box still runs from the stick as before." }))
+
+  // The disk.
+  const disks = el("div", { class: "card" }, el("h3", { text: "Install on" }))
+  if (!(st.disks || []).some(d => d.path === installDisk)) installDisk = st.disks && st.disks.length === 1 ? st.disks[0].path : ""
+  for (const d of st.disks || []) {
+    const what = d.contents === "Windows" ? "Has Windows on it" : d.contents === "reely" ? "Has reely on it"
+               : d.contents === "Linux" ? "Has Linux on it" : d.contents === "data" ? "Has data on it" : "Empty"
+    const radio = el("input", { type: "radio", name: "disk", value: d.path })
+    radio.checked = d.path === installDisk
+    radio.addEventListener("change", () => { installDisk = d.path; installArmed = 0; renderInstall() })
+    disks.append(el("label", { class: "disk" }, radio, el("span", { class: "what" },
+      el("b", { text: d.kind + " · " + d.sizeText }),
+      el("span", { class: d.contents === "empty" ? "" : "warn", text: (d.model ? d.model + " · " : "") + what }))))
+  }
+  if (!(st.disks || []).length) disks.append(el("p", { class: "note", text: st.disksLoading ? "Looking for the box's disks…"
+    : st.disksError || "No disk to install on: reely needs one of 8 GB or more. The USB stick itself is never offered." }))
+  disks.append(el("button", { class: "listbtn", text: "Look again", onclick: async () => {
+    try { await api("/api/install/disks", { method: "POST" }) } catch (e) {} ; refreshInstall() } }))
+  kids.push(disks)
+
+  // The admin login (optional).
+  const admin = el("div", { class: "card" }, el("h3", { text: "Admin login (optional)" }))
+  if (st.admin && st.admin.name) {
+    admin.append(el("p", { class: "note", text: "Set: " + st.admin.name + (st.admin.key ? ", with an SSH key" : ", with a password") + ". For SSH and sudo on the installed box." }),
+      el("button", { class: "listbtn bad", text: "Remove the admin login", onclick: async () => {
+        try { await api("/api/install/admin", { method: "POST", json: {} }) } catch (e) { toast(e.message) } ; refreshInstall() } }))
+  } else {
+    const name = el("input", { type: "text", autocomplete: "off", autocapitalize: "none", placeholder: "your name, like martijn" })
+    const pass = el("input", { type: "password", autocomplete: "new-password", placeholder: "at least 6 characters" })
+    const keyIn = el("textarea", { placeholder: "ssh-ed25519 AAAA… you@laptop", autocapitalize: "none", spellcheck: "false" })
+    const form = el("div", { style: "display:flex; flex-direction:column; gap:12px; padding: 6px 16px 14px" },
+      el("p", { class: "small", style: "text-align:left", text: "For logging in to the installed box (SSH, sudo). Without one the box works, but nobody can log in." }),
+      el("label", { class: "field" }, "Login name", name),
+      el("label", { class: "field" }, "Password", pass),
+      el("label", { class: "field" }, "SSH public key (optional)", keyIn),
+      el("button", { class: "wide ghost", text: "Use this admin login", onclick: async () => {
+        try {
+          await api("/api/install/admin", { method: "POST", json: { name: name.value.trim(), password: pass.value, key: keyIn.value.trim() } })
+          toast("Admin login set")
+        } catch (e) { toast(e.message) }
+        refreshInstall()
+      } }))
+    admin.append(form)
+  }
+  kids.push(admin)
+
+  // Go: a second tap within a few seconds confirms erasing.
+  const chosen = (st.disks || []).find(d => d.path === installDisk)
+  const armed = installArmed && Date.now() - installArmed < 6000
+  const go = el("button", { class: "wide" + (armed ? " danger" : ""),
+    text: !chosen ? "Choose a disk" : armed ? "Tap again to erase the " + chosen.kind + " and install" : "Install on the " + chosen.kind + " · " + chosen.sizeText,
+    onclick: async () => {
+      if (!chosen) return
+      if (!armed) { installArmed = Date.now(); renderInstall(); setTimeout(() => { if (installArmed && !$("installSheet").hidden) renderInstall() }, 6100); return }
+      installArmed = 0
+      try { await api("/api/install/start", { method: "POST", json: { disk: chosen.path, confirm: "erase" } }); toast("Installing") }
+      catch (e) { toast(e.message) }
+      refreshInstall()
+    } })
+  kids.push(go, el("p", { class: "small", text: "Everything on that disk is erased. Your sign-ins and settings from the stick are copied over." }))
+  // Typing in the form isn't interrupted by the next refresh.
+  const typing = body.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)
+  if (!typing) body.replaceChildren(...kids)
+}
+
+$("installEntry").addEventListener("click", openInstall)
+
+// ---------------------------------------------------------------- start
+// Scanned the TV's code ("Connect a phone"): #pair=CODE pairs this browser
+// without the password.
+async function pairFromCode() {
+  const m = /(?:^#|&)pair=([a-z0-9]{8})/.exec(location.hash)
+  if (!m) return
+  history.replaceState(null, "", location.pathname + location.search)
+  try {
+    const r = await fetch("/api/remote/pair", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: m[1], name: phoneName() }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.token) throw new Error(r.status === 401 ? "the code on the TV has changed; scan it again" : (j.error || "HTTP " + r.status))
+    token = j.token
+    store.set("localStorage", "reelyToken", token)
+    $("signin").hidden = true
+  } catch (e) { toast("Couldn't pair: " + e.message) }
+}
+pairFromCode().then(() => {
+  if (!token && !creds) { showSignIn(); return }
+  if (!store.get("localStorage", "reelyCoachSeen") && location.hash !== "#games" && location.hash !== "#install") $("coach").hidden = false
+  poll()
+  if (location.hash === "#games") openGames()
+  if (location.hash === "#install") openInstall()
+})
+</script>
+</body>
+</html>

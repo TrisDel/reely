@@ -1,0 +1,407 @@
+import QtQuick
+import QtQuick.Controls
+import Reely
+
+ApplicationWindow {
+    id: win
+    width: 1920
+    height: 1080
+    visible: true
+    // Full screen once the window has drawn its first frame: asked for any
+    // earlier, newer cage (0.2.1, wlroots 0.19) aborts. Under cage the window
+    // fills the screen either way.
+    property bool shown: false
+    visibility: Qt.platform.os === "linux" && !debugWindowed && shown ? Window.FullScreen : Window.Windowed
+    onFrameSwapped: if (!shown) Qt.callLater(() => shown = true)
+    color: Theme.background
+    title: "reely"
+    font.family: "Inter"   // falls back to the system sans if not installed
+
+    readonly property bool debugWindowed: Qt.application.arguments.indexOf("--windowed") >= 0
+
+    // Screensaver after this long without input: --screensaver=SECONDS
+    // (default 5 minutes, 0 = never).
+    readonly property int screensaverSeconds: {
+        const arg = Qt.application.arguments.find(a => a.startsWith("--screensaver="))
+        return arg ? parseInt(arg.split("=")[1]) : 300
+    }
+    property double lastActivity: Date.now()
+    // Called from C++ (RemoteInput) on every key, before the key is delivered.
+    function userActivity() {
+        lastActivity = Date.now()
+        // Safety net: if the screensaver is showing without focus, give it
+        // focus now, so this key wakes it instead of acting on the page behind.
+        if (screensaver.active && !screensaver.activeFocus)
+            screensaver.forceActiveFocus()
+    }
+
+    Binding { target: Theme; property: "s"; value: win.height / 1080 }
+
+    // ---- Navigation ------------------------------------------------------
+
+    // Opens an item the way a TV would:
+    //   Movie / Series        -> detail page
+    //   Episode               -> plays from rows like Continue Watching,
+    //                            otherwise opens its series
+    //   Library / folder      -> grid
+    function open(item, playDirect) {
+        if (!item || !item.itemId) return
+        if (item.type === "Person") {
+            stack.push(gridPage, { title: item.name, model: Library.personItems(item.itemId) })
+        } else if (item.type === "Movie" || item.type === "Series") {
+            if (playDirect && item.type === "Movie") play(item, false)
+            else showDetails(item.itemId, item)
+        } else if (item.type === "Episode") {
+            if (playDirect) play(item, false)
+            else showDetails(item.seriesId, null)
+        } else if (item.playable) {
+            play(item, false)
+        } else {
+            stack.push(gridPage, { title: item.name, model: Library.libraryItems(item.itemId) })
+        }
+    }
+
+    function showDetails(itemId, preview) {
+        if (!itemId) return
+        stack.push(detailPage, { itemId: itemId, preview: preview || ({}),
+                                 details: Library.details(itemId) })
+    }
+
+    function play(item, fromStart) {
+        if (item && item.itemId) player.playItem(item, fromStart)
+    }
+
+    // Gives focus back to whatever is in charge: an open menu, the player, or
+    // the current page. Pages remember which of their own parts had focus.
+    // (Used after overlays close. Never relies on a remembered item: it may
+    // have been replaced by a refresh meanwhile.)
+    function restoreFocus() {
+        if (actionMenu.isOpen) actionMenu.forceActiveFocus()
+        else if (player.showing) player.forceActiveFocus()
+        else if (stack.currentItem) stack.currentItem.forceActiveFocus()
+    }
+
+    // While an overlay is showing, it owns the keys. Pages may still ask for
+    // focus in the background (a page finishing its transition, a refresh,
+    // the player closing); if that happens, the overlay takes it right back.
+    function isInside(item, container) {
+        for (let i = item; i; i = i.parent)
+            if (i === container) return true
+        return false
+    }
+    onActiveFocusItemChanged: {
+        const overlay = screensaver.active ? screensaver : actionMenu.isOpen ? actionMenu : null
+        if (overlay && activeFocusItem && !isInside(activeFocusItem, overlay))
+            Qt.callLater(() => { if (overlay === screensaver ? screensaver.active : actionMenu.isOpen)
+                                     overlay.forceActiveFocus() })
+    }
+
+    function goHome() {
+        if (stack.depth > 1) stack.pop(null)
+    }
+
+    function showStart() {
+        stack.clear()
+        stack.push(appsHomePage)
+    }
+
+    // Long-press Select (or Menu / C on a keyboard) on any item.
+    // `context` is "details" when already on that item's detail page.
+    function showActions(item, context) {
+        if (!item || !item.itemId) return
+        const actions = []
+        if (item.playable) {
+            if (item.resumeSeconds > 5) {
+                actions.push({ label: qsTr("Resume from %1").arg(Theme.fmtTime(item.resumeSeconds)),
+                               run: () => play(item, false) })
+                actions.push({ label: qsTr("Play from Beginning"), run: () => play(item, true) })
+            } else {
+                actions.push({ label: qsTr("Play"), run: () => play(item, true) })
+            }
+        }
+        if (context !== "details") {
+            if (item.type === "Episode" && item.seriesId)
+                actions.push({ label: qsTr("Go to Series"), run: () => showDetails(item.seriesId, null) })
+            else if (item.type === "Movie" || item.type === "Series")
+                actions.push({ label: qsTr("Show Details"), run: () => showDetails(item.itemId, item) })
+        }
+        if (["Movie", "Series", "Season", "Episode", "Video"].indexOf(item.type) >= 0) {
+            actions.push(item.played
+                ? { label: qsTr("Mark as Unwatched"), run: () => Library.setPlayed(item.itemId, false) }
+                : { label: qsTr("Mark as Watched"), run: () => Library.setPlayed(item.itemId, true) })
+            if (Library.canFavorite)
+                actions.push(item.favorite
+                    ? { label: qsTr("Remove from Favorites"), run: () => Library.setFavorite(item.itemId, false) }
+                    : { label: qsTr("Add to Favorites"), run: () => Library.setFavorite(item.itemId, true) })
+        }
+        if (actions.length > 0)
+            actionMenu.open(item.type === "Episode" ? item.subtitle : item.name, actions)
+    }
+
+    // Long-press on the Games tile.
+    function showGamesMenu() {
+        const installed = Games.consoles.filter(c => c.installed)
+        let roms = 0
+        for (const c of installed) roms += c.romCount
+        actionMenu.open("Games · " + Theme.count(installed.length, qsTr("console"), qsTr("consoles"))
+                        + " · " + Theme.count(roms, qsTr("game"), qsTr("games")), [
+            { label: qsTr("Add or remove consoles"), run: () => stack.push(gamesSetupPage) },
+            { label: qsTr("Add games from your phone"), run: () => stack.push(gamesSetupPage, { phase: "ready" }) },
+            { label: qsTr("Remove Games"), run: () => actionMenu.open(
+                  qsTr("Remove Games? Your game files and saves stay on the box."), [
+                      { label: qsTr("Remove Games"), run: () => {
+                          if (Games.setUp([])) stack.push(gamesSetupPage, { job: "remove" })
+                      } },
+                      { label: qsTr("Cancel"), run: () => {} },
+                  ]) },
+        ])
+    }
+
+    StackView {
+        id: stack
+        anchors.fill: parent
+        focus: true
+        Component.onCompleted: win.showStart()
+
+        // Short, soft crossfades: the Apple TV way, not sliding panels.
+        pushEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.normal } }
+        pushExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.normal } }
+        popEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.normal } }
+        popExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.normal } }
+
+        // Keys no page handled.
+        Keys.onPressed: event => {
+            if (Theme.isHome(event.key)) {
+                win.goHome()
+                event.accepted = true
+            } else if (Theme.isBack(event.key) && stack.depth > 1) {
+                // On the sign-in page's later steps Back returns to its first
+                // step (the text fields keep Backspace for typing); from the
+                // first step, back to the apps.
+                const page = stack.currentItem
+                if (page && page.objectName === "login" && page.stage > 0)
+                    page.goTo(0)
+                else
+                    stack.pop()
+                event.accepted = true
+            }
+        }
+    }
+
+    Component { id: loginPage; LoginView { objectName: "login" } }
+    // Sign-in pages are all named "login": once signed in they go together.
+    Component {
+        id: addServerPage
+        AddServerView {
+            objectName: "login"
+            onJellyfinChosen: stack.push(loginPage)
+            onPlexChosen: stack.push(plexPage)
+        }
+    }
+    Component { id: plexPage; PlexSignInView { objectName: "login" } }
+    Component {
+        id: homePage
+        HomeView {
+            objectName: "home"
+            onServersRequested: serverPicker.open()
+            onSearchRequested: stack.push(searchPage)
+            onOpenItem: (item, playDirect) => win.open(item, playDirect)
+            onPlayItem: item => win.play(item, false)
+            onActionsRequested: item => win.showActions(item, "")
+        }
+    }
+    Component {
+        id: searchPage
+        SearchView {
+            onOpenItem: item => win.open(item, false)
+            onActionsRequested: item => win.showActions(item, "")
+        }
+    }
+    Component {
+        id: gridPage
+        GridPage {
+            onOpenItem: item => win.open(item, false)
+            onPlayItem: item => win.play(item, false)
+            onActionsRequested: item => win.showActions(item, "")
+        }
+    }
+    Component {
+        id: appsHomePage
+        AppsHome {
+            objectName: "apps"
+            onOpenTv: stack.push(Library.loggedIn ? homePage : addServerPage)
+            onOpenGames: stack.push(gamesPage)
+            onOpenGamesSetup: stack.push(gamesSetupPage)
+            onGamesMenuRequested: win.showGamesMenu()
+            onOpenInstall: stack.push(installPage)
+            onConnectRequested: stack.push(connectPage)
+            onOpenHighlights: sport => stack.push(highlightsPage, {
+                title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),
+                model: sport === "nba" ? Highlights.nba : Highlights.mlb
+            })
+        }
+    }
+    Component {
+        id: gamesPage
+        GamesView { }
+    }
+    Component {
+        id: gamesSetupPage
+        GamesSetupView {
+            onOpenGames: stack.replace(gamesPage)
+            onFinished: message => {
+                if (stack.currentItem && stack.currentItem.objectName === "gamesSetup") stack.pop()
+                toast.show(message)
+            }
+        }
+    }
+    Component {
+        id: connectPage
+        ConnectView { }
+    }
+    Component {
+        id: installPage
+        InstallView { }
+    }
+    Component {
+        id: highlightsPage
+        HighlightsView {
+            onPlayRequested: entry => player.playHighlight(entry)
+        }
+    }
+    Component {
+        id: detailPage
+        DetailView {
+            onOpenItem: item => win.open(item, false)
+            onPlayItem: (item, fromStart) => win.play(item, fromStart)
+            onActionsRequested: (item, context) => win.showActions(item, context)
+        }
+    }
+
+    Connections {
+        target: Library
+        function onSessionChanged() {
+            // Just signed in on the TV's login page: on to the library (back
+            // to the home it was opened from, when adding a server there).
+            // Switched servers on the home: it reloads itself.
+            // Signed out (or the server dropped the session): back to the apps.
+            const page = stack.currentItem
+            if (Library.loggedIn && page && page.objectName === "login") {
+                // Every sign-in page in a row goes (Add a server, Plex...).
+                let first = stack.depth - 1
+                while (first > 1 && stack.get(first - 1).objectName === "login") first--
+                const below = first > 0 ? stack.get(first - 1) : null
+                if (below && below.objectName === "home") stack.pop(below)
+                else stack.replace(stack.get(first), homePage)
+            } else if (Library.loggedIn && page && page.objectName === "home") {
+                // HomeView reloads
+            } else {
+                win.showStart()
+            }
+        }
+        function onErrorOccurred(message) { toast.show(message) }
+        // Chosen on the phone (its search results): open it here.
+        function onOpenRequested(itemId) {
+            if (player.showing) return
+            win.showDetails(itemId, null)
+        }
+    }
+
+    Connections {
+        target: Highlights
+        function onStreamResolveFailed(watchUrl, message) { toast.show(message) }
+    }
+
+    PlayerView {
+        id: player
+        objectName: "player"
+        anchors.fill: parent
+        onClosed: goHome => {
+            if (goHome) win.goHome()
+            if (stack.currentItem) stack.currentItem.forceActiveFocus()
+        }
+    }
+
+    ServerPicker {
+        id: serverPicker
+        anchors.fill: parent
+        z: 50
+        onClosed: win.restoreFocus()
+        // "" = which kind (Add a server); a server found on the network: its sign-in.
+        onAddRequested: (kind, address) => {
+            if (kind === "plex") stack.push(plexPage)
+            else if (kind === "jellyfin") stack.push(loginPage, { presetServer: address })
+            else stack.push(addServerPage)
+        }
+    }
+
+    ActionMenu {
+        id: actionMenu
+        anchors.fill: parent
+        z: 50
+        onClosed: win.restoreFocus()
+    }
+
+    Screensaver {
+        id: screensaver
+        objectName: "saver"
+        anchors.fill: parent
+        z: 200
+        onStopped: {
+            win.userActivity()
+            win.restoreFocus()
+        }
+    }
+
+    // The screensaver may start while browsing, or with a video paused, but
+    // never while something plays. Time spent watching doesn't count as idle.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: win.screensaverSeconds > 0
+        onTriggered: {
+            // Not over the sign-in page: its Quick Connect code must stay readable.
+            const eligible = !screensaver.active && (!player.showing || player.paused)
+                             && Installer.state !== "working"   // installing: the progress stays in view
+                             && !Games.running
+                             && !(stack.currentItem && stack.currentItem.objectName === "login")
+            if (!eligible) win.lastActivity = Date.now()
+            else if (Date.now() - win.lastActivity > win.screensaverSeconds * 1000) screensaver.start()
+        }
+    }
+
+    // Small, unobtrusive error toast.
+    Rectangle {
+        id: toast
+        function show(msg) { label.text = msg; opacity = 1; hideTimer.restart() }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 60 * Theme.s }
+        width: label.implicitWidth + 64 * Theme.s
+        height: label.implicitHeight + 32 * Theme.s
+        radius: height / 2
+        color: "#e6202329"
+        opacity: 0
+        z: 100
+        Behavior on opacity { NumberAnimation { duration: Theme.normal } }
+        Text { id: label; anchors.centerIn: parent; color: Theme.text; font.pixelSize: 24 * Theme.s }
+        Timer { id: hideTimer; interval: 4000; onTriggered: toast.opacity = 0 }
+    }
+
+    // The start-up animation, over everything until it's done (Intro.qml).
+    Loader {
+        id: intro
+        anchors.fill: parent
+        z: 1000
+        active: Box.introEnabled()
+        sourceComponent: Intro {
+            // reely's first page takes the focus as it opens: the intro keeps
+            // it, so a key skips the intro instead of acting behind it.
+            onActiveFocusChanged: if (!activeFocus && !finishing) Qt.callLater(forceActiveFocus)
+            onDone: {
+                intro.active = false
+                win.lastActivity = Date.now()
+                if (stack.currentItem)
+                    stack.currentItem.forceActiveFocus()
+            }
+        }
+    }
+}

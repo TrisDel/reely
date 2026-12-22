@@ -1,0 +1,10 @@
+#!/bin/sh
+# Removing the package (not updating it): stop reely and take it off boot.
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl stop reely.service reely-games.path reely-gamepad.socket reely-gamepad.service >/dev/null 2>&1 || true
+fi
+if [ "$1" = remove ]; then
+    systemctl disable reely.service reely-games.path reely-gamepad.socket >/dev/null 2>&1 || true
+fi
+exit 0

@@ -1,0 +1,15 @@
+# reely's boot picture: splash.png is the first frame of the intro reely plays
+# when it starts (1920x1080, the tile with its ring still dark). Shown fitted
+# to the screen like the video will be, so the hand-over doesn't jump.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+picture = Image("splash.png");
+fit = Math.Min(Window.GetWidth() / picture.GetWidth(), Window.GetHeight() / picture.GetHeight());
+shown = picture.Scale(Math.Int(picture.GetWidth() * fit), Math.Int(picture.GetHeight() * fit));
+sprite = Sprite(shown);
+sprite.SetX(Window.GetX() + Math.Int((Window.GetWidth() - shown.GetWidth()) / 2));
+sprite.SetY(Window.GetY() + Math.Int((Window.GetHeight() - shown.GetHeight()) / 2));
+
+# Nothing else: no spinner, no messages. (A disk password prompt, should one
+# ever be needed, still works through Plymouth's text fallback.)

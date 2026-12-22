@@ -1,0 +1,345 @@
+# reely — Project Handover
+
+A kiosk-style TV appliance: a Jellyfin client with NBA/MLB highlights apps and
+retro gaming (RetroArch), managed entirely from a phone browser. Qt 6 / QML /
+libmpv, Debian 13, fanless-mini-PC class hardware (J4125+ and friends).
+
+## State at handover
+
+**Mature (pre-existing core):** Jellyfin sign-in (Quick Connect), home rows,
+detail pages, playback through libmpv with VA-API hardware decode, server-side
+transcoding fallback, frame-rate matching via wlr-randr, screensaver
+(backdrops or a "Screensaver" library's clips), artwork disk cache, remote
+long-press handling.
+
+**Added in this development phase:**
+- **App launcher** (`qml/AppsHome.qml`): tvOS-style shelf, four tiles (TV,
+  NBA, MLB, Games; a fifth, Install, when running from the live stick), focus lift + shadow, app-icon artwork in `icons/`.
+- **NBA/MLB highlights** (`src/highlights/`): last-3-days game recaps from
+  configured YouTube channels via yt-dlp. Scores, OT and extra innings
+  stripped from titles; both feeds filtered to matchup-shaped titles
+  (`<key>RequireMatchup`); the NBA feed's team names match whole words on
+  both sides of "vs" (or a league tag like "NBA"); Shorts and clips under
+  `minDurationSec` excluded; grouped by US game day. Playback: yt-dlp
+  resolves stream URLs (H.264 first), mpv plays (separate audio via the
+  `audio-add` command); a newer choice cancels the lookup in flight.
+  yt-dlp is a reely-managed copy at `~/.local/share/reely/reely/yt-dlp`,
+  auto-updated every `updateMinutes` (default 15), bootstrapped on demand
+  with retry. **It needs Deno** (YouTube, since yt-dlp 2025.11): the
+  installer puts the official build in /usr/local/bin.
+- **Web management UI** (`src/web/`, `web/index.html`): http://box:8080,
+  user reely with a random password the installer writes to reely.conf
+  (page-side form; credentials in sessionStorage — Qt 6.8's
+  QHttpServerResponse has no header API, see "Sharp edges"), settings editor
+  (typed and validated, all-or-nothing; the password is never sent back),
+  Restart button (the app quits; systemd's Restart=always brings it back),
+  and **Games ROM upload/delete** (`PUT/DELETE /api/games/<system>/<file>`,
+  raw body, written with QSaveFile).
+- **Games app** (`src/games/`): systems NES/SNES/Genesis/GB+GBC/GBA; ROMs in
+  `~/games/<system>/`; systems appear only when ROMs AND their libretro core
+  exist; RetroArch runs fullscreen, Esc (or its own hotkeys) returns to reely.
+- **Games set-up** (0.10.0): `GameLibrary::setUp(ids)` writes
+  `{"id","consoles"}` (QSaveFile) to `/var/lib/reely-games/inbox/request`;
+  `reely-games.path` (PathExists) starts `reely-games.service` = the root
+  helper `deploy/reely-games-helper` (python3 -I; in the .deb at
+  /usr/libexec/reely/). The helper takes and deletes the request, accepts
+  only the five console ids, refuses a state folder others can write,
+  writes `status.json` (atomic, 0644) and `last.log`, adds
+  `reely-games.sources` (contrib non-free, mirror from `apt-cache policy`
+  o=Debian, else deb.debian.org) only on Debian when those sections aren't
+  on yet, and runs apt-get with APT::Status-Fd for the percentages. reely
+  polls status.json (400 ms) for its own id; no pickup in 20 s =
+  "installer didn't start" (REEL_GAMES_PICKUP_MS in tests). UI:
+  `qml/GamesSetupView.qml` (choose/working/ready/failed), `QrCode` item
+  (Nayuki's qrcodegen, src/third_party), `Box.webUrl()`; phone: the
+  `#gamesSheet` in web/index.html, `POST /api/games/setup`. The page link
+  `/#games` opens it (the TV's QR code). No polkit: the path unit means
+  no extra package and no D-Bus rule.
+- **Phones as controllers** (0.11.0): `src/web/PadHub` takes WebSockets on
+  `/api/pad` (upgrade verifier in WebServer; auth in `?auth=`, since browsers
+  can't set headers on a WebSocket). Per phone: helper `open <id>` /
+  `set <id> <mask>` / `close <id>` over `/run/reely-gamepad.sock`
+  (`deploy/reely-gamepad-helper`, socket-activated, uinput; REEL_GAMEPAD_FAKE
+  logs instead, REEL_GAMEPAD_LISTEN for a socket of its own). Mask bits:
+  up down left right A B X Y L R Select Start; key codes chosen so RetroArch's
+  udev driver numbers them 0-11 (it counts from BTN_MISC in code order:
+  checked in udev_joypad.c, 1.20). GameLibrary writes the "reely phone pad"
+  autoconfig into ~/.config/retroarch/reely-autoconfig/udev (system profiles
+  linked in) and sets stdin_cmd_enable: pause (GET_STATUS first, then
+  PAUSE_TOGGLE if needed), SAVE_STATE/LOAD_STATE, SHOW_MSG, QUIT (then
+  terminate after 3 s). Player numbers mirror RetroArch's port order:
+  controllers with a js handler in /proc/bus/input/devices first, then the
+  lowest free; a phone can't pick a number (RetroArch hands them out).
+  Unverified on real hardware: the uinput device itself, Debian's
+  RetroArch having stdin commands built in, and the Mega Drive's A B C =
+  RetroArch Y B A (Genesis Plus GX).
+- **Box art** (0.12.0): `src/games/BoxArt` (REEL_BOXART_URL / REEL_BOXART_DIR
+  in tests; tests point the URL at a dead port, test_games runs Python's
+  http.server as the thumbnails server). Index per libretro folder: the
+  server's HTML listing (href="...png"), cached a week in
+  ~/.cache/reely/boxart-index; one download at a time; `<rom>.none` retried
+  after 14 days, `<rom>.keep` never. Rom entries carry title, console,
+  artState, art (file URL ?v=mtime). Web: GET/POST/PUT
+  /api/games-art/<sys>/<file>, GET /api/games-art-search/<sys>?q=. GamesView
+  keeps its focus across rebuilds by recording it on key release only.
+- **Tests** (ctest): client, remoteinput, tracks, profile, segments,
+  refreshrate, highlights, games, qr, sleep, web, the Games installer
+  (deploy_games_helper: the real helper against a fake apt), the gamepad
+  helper (deploy_gamepad_helper), web's phonePlaysAlong (real helper, a
+  stand-in RetroArch, a WebSocket phone), and the deploy suites (installer +
+  update on a fake system, disk choice, the USB image booted in QEMU, label
+  `slow`). All green at 0.7.0 on Qt 6.4 and Qt 6.8.3 (see "Testing on Qt 6.8"
+  below).
+
+## Layout
+
+```
+src/core        HardwareCaps (VA-API probe), DisplayMode/RefreshRate, disk cache
+src/jellyfin    JellyfinClient singleton, models, DeviceProfile
+src/input       RemoteInput (long-press -> Menu/Home/Stop)
+src/player      MpvItem (libmpv in the scene graph), Tracks, TrackMemory
+src/highlights  HighlightCore (title/filter logic), HighlightListModel,
+                HighlightsProvider singleton (yt-dlp, resolve, auto-update)
+src/games       GameLibrary singleton (scan/import/delete/launch, registers
+                itself with WebServer when REEL_WEB is defined)
+src/web         WebServer (QHttpServer): config API, actions, games API, page
+qml/            Main, AppsHome, HomeView, DetailView, GridPage, PlayerView,
+                HighlightsView, GamesView, TrackPanel, Screensaver, AppIcon...
+web/index.html  the management page (single file, no build step)
+icons/          bundled app-icon artwork (reely/nba/mlb/games .png)
+deploy/         install.sh (Debian 13 -> appliance), update.sh,
+                reely.service, reely-firstboot.service, usb/ (USB installer)
+tests/          per-module suites; fake_jellyfin.py; deploy/ test scripts
+```
+
+## Build, run, test
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config \
+  qt6-base-dev qt6-base-private-dev qt6-declarative-dev libqt6opengl6-dev \
+  libmpv-dev qt6-httpserver-dev qt6-websockets-dev \
+  qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates \
+  qml6-module-qtquick-window qml6-module-qtquick-effects qml6-module-qtqml-workerscript
+cmake -S . -B build -DREEL_BUILD_TESTS=ON
+cmake --build build
+./build/reely --windowed      # dev on a desktop
+ctest --test-dir build --output-on-failure
+```
+
+## Deploy
+
+- **Package (the way for the user's GK41 with the panel)**:
+  `deploy/build-deb.sh` on any machine with Docker/Podman builds in a
+  `debian:trixie` container (`deploy/deb/build-inside.sh`: build deps,
+  cmake to /usr, ctest, dpkg-shlibdeps + a fixed runtime Depends list,
+  dpkg-deb). On the box `apt install ./reely_X.Y.Z_amd64.deb`; postinst runs
+  /usr/sbin/reely-setup (same script as the source install, paths set for
+  /usr/bin), never failing the package. Checked at 0.7.0 on an Ubuntu 25.04
+  stand-in (no Debian mirror from the dev sandbox): built, installed into a
+  system without dev packages, reely started, reinstall kept the password.
+  Built in a real trixie system at 0.17.0 (build-live.sh's build root), all tests passing.
+- **Existing Debian 13, building on the box**: unpack, `sudo ./deploy/install.sh` (`--check`
+  first if you like). Source goes to /opt/reely, the build happens on a
+  copy (a failed build changes nothing installed); no apt sources or
+  network settings are touched. The boot is (reely's Plymouth picture,
+  hidden boot menu: the setup's "Boot picture" step; --keep-boot skips it). Prints the web password at the end.
+- **Live stick (0.17.0)**: `deploy/live/build-live.sh` (root, on a Debian/
+  Ubuntu PC). debootstraps trixie, installs reely's .deb (built first in a
+  cached debootstrapped build root via deb/build-inside.sh, or `--deb`),
+  live-boot, plymouth(+label), firmware, VA drivers, signed shim/GRUB, grub
+  BIOS+EFI bins; the stick's own parts from deploy/live/. Image assembled
+  without mounting anything (the dev sandbox can't mount FAT or see loop
+  partitions): FAT made with mkfs.vfat -C + mcopy, GPT with sgdisk, GRUB's
+  BIOS boot.img/core.img written and patched in Python (what
+  grub-bios-setup does: kernel sector at 0x5c, diskboot block list in
+  core.img's first sector). Layout: p1 BIOS boot, p2 FAT "REELY" (EFI/BOOT
+  shim + signed grub + tiny grub.cfg searching the label; /boot/grub menu;
+  /live/{vmlinuz,initrd.img,filesystem.squashfs}), p3 "reely-data" made on
+  first boot by an init-premount script (sgdisk -e, new partition, mke2fs,
+  persistence.conf "/ union"), so live-boot keeps everything. On each new
+  box (DMI hash) reely-live.service runs `reely-setup --no-start --keep-boot
+  --offline` before reely (the stick's web login is fixed: reely/reely,
+  set at build time, the operator's choice; old
+  asound.conf/vaapi drop-in of another box dropped first).
+  Installing: reely (Installer, QML singleton + /api/install) drops requests
+  in /var/lib/reely-install/inbox; reely-install.path starts
+  reely-install-helper (root): lists disks (lsblk; never the medium's disk,
+  >= 7.5 GB), or partitions (bios/EFI 512M/root ext4 "reely-root"), rsyncs
+  the running overlay root (-aHAXx, progress), writes fstab, purges
+  live-boot and the stick's units, dpkg -i grub-efi-amd64 or grub-pc from
+  /usr/share/reely/live/debs (kept on the stick: offline), grub-install
+  (EFI: --force-extra-removable), reely-setup --offline in the target (boot
+  picture for that box's GPU), update-initramfs/update-grub, the admin user
+  (chpasswd, authorized_keys). Admin password is only ever in memory and
+  in the one request file. Tested end to end in QEMU, on real Debian 13
+  (0.17.0, built here once deb.debian.org was allowed; security updates
+  from deb.debian.org/debian-security; REEL_LIVE_CHROOT_HOOK put the
+  sandbox's proxy into the chroots): package built in trixie with all 17
+  test suites passing (Qt 6.8.2), stick boots with Secure Boot (MS keys) and
+  in BIOS mode, boot picture, data partition made and kept, Install tile,
+  install onto NVMe from the web API (and earlier from the TV, hold OK),
+  installed disk boots alone with Secure Boot, the stick's settings and web
+  password, SSH key + sudo, no live-boot or stick units left. Ubuntu 26.04
+  works as a stand-in too (REEL_LIVE_DISTRO=ubuntu, plain http mirror).
+- **USB**: `deploy/usb/build-usb.sh` (asks for your admin password; the
+  admin can't be `reely`, the app's own unprivileged account), boot
+  the box from the stick, one Enter, fully automatic; first boot installs
+  (drivers, build, retroarch + five libretro cores, yt-dlp seed).
+- **Updates**: `sudo /opt/reely/deploy/update.sh reely-X.Y.Z.tar.gz` (or a
+  `.bundle`): unpacks to a temp dir and runs that release's install.sh.
+- **With the panel on the same machine** (the user's router/NAS manager,
+  Go, its own project): checked at 0.7.0. reely touches nothing the panel
+  owns (network, nftables, dnsmasq, apt sources, boot). Interactions:
+  reely takes tty1 (`Conflicts=getty@tty1`; the panel's on-screen console
+  goes, Ctrl+Alt+F2 still works since cage runs with -s); the panel's
+  firewall decides about port 8080 (open it for the LAN on its Firewall
+  page); its Jellyfin (Media/Apps, Podman, host network, 8096) is reached
+  over loopback, and discovery asks 127.0.0.1 too since the firewall drops
+  the broadcast reply path. On a Pi (no PCI GPU, no VA-API) video is CPU-
+  decoded or transcoded by Jellyfin, whose container has no GPU either.
+- **Manage**: browser to `http://reely:8080` on the LAN.
+- Box logs: `sudo journalctl -t reely -f`. (Not `-u reely`: PAMName=login
+  moves cage and reely into a login session scope, so their lines aren't
+  filed under reely.service; SyslogIdentifier=reely labels them.)
+
+## Conventions that keep this maintainable
+
+- C++ owns data and the network; QML owns presentation. No URL building or
+  JSON parsing in QML.
+- Every external tool is replaceable per-test via env vars, the house
+  pattern: REEL_YTDLP, REEL_YTDLP_DOWNLOAD, REEL_YTDLP_RETRY_MS, REEL_GAMES_DIR,
+  REEL_LIBRETRO_DIR, REEL_RETROARCH, REEL_WLR_RANDR, REEL_HWDEC, REEL_MPV_LOG,
+  REEL_SHOW_CURSOR, REEL_CONF... Tests never touch the network or real HW.
+- reely.conf ([web]/[highlights]/[audio]/[display]/[home]) documents itself;
+  changed settings need `systemctl restart reely` (the web UI has a button).
+- Warnings are errors for first-party code (-Werror -Wshadow...).
+
+## Sharp edges (learned the hard way)
+
+1. **moc silently dies on `//` inside `R"(...)"` raw strings** — a Q_OBJECT
+   .cpp with a URL in a raw string compiles fine but produces no metaobject
+   ("undefined reference to vtable"). No raw strings with URLs in moc'd files.
+2. **Qt's HTTP-server header API exists only in fragments**: 6.8 none, 6.9
+   WellKnownHeader/setHeader, 6.10 QHttpHeaders/setHeaders. reely therefore
+   sets NO response headers; auth is page-side.
+3. **Qt 6.10's Qt6HttpServer config requires Qt6WebSockets dev package** even
+   if you never use WebSockets; both are in install.sh.
+4. **`git apply` here applies a patch atomically** — one failed hunk means
+   nothing landed. Use `--exclude` for files handled separately.
+5. **Q_ASSERT skips its argument in release builds** — never put open()/write
+   side effects inside it.
+6. **The USB image carries only committed work** when built in a git
+   checkout (build-usb.sh clones it). In an unpacked release folder it
+   takes the folder as it is.
+7. **Minimal Debian has wget but no curl** — install.sh uses wget.
+8. **The QML module URI must not equal the executable's name.** Both get
+   an entry in the build folder (`build/reely/` vs `build/reely`); with URI
+   `reely` and target `reely` the link fails ("Is a directory"). The URI is
+   `Reely`.
+9. **`QSettings::status()` reports AccessError after writes that worked**
+   (seen on Qt 6.4 and 6.8.3); don't fail on it.
+10. **yt-dlp needs a JavaScript runtime for YouTube** (2025.11+): Deno by
+    default; Node only from 22 (Debian 13 has 20); QuickJS is too slow.
+11. **A command or option must never come from settings unguarded**: feed
+    URLs are checked to be http(s) and passed after `--`.
+12. **Root never writes in ~reely**: install.sh puts reely.conf and yt-dlp
+    there via `runuser -u reely` (a planted symlink would otherwise give
+    reely root). Keep it that way when adding install steps.
+13. **An unquoted `a, b` in reely.conf is a QStringList** to QSettings, and
+    `.toString()` on it is empty: read list settings with a check for that.
+14. **apt speaks the box's language**: parse `apt-cache` output under
+    `LC_ALL=C` (a Dutch box said "Kandidaat:" and nothing got installed).
+    And never source /etc/os-release into the script's own scope: it sets
+    VERSION, NAME, ID.
+15. **Plymouth 24's script plugin crashes without plymouth-label**
+    (NULL console viewer in script_lib_sprite_refresh). Keep plymouth-label
+    wherever plymouth is installed. On Ubuntu the initramfs hook also takes
+    the theme only from the default.plymouth alternative.
+16. **cage 0.2.1 (wlroots 0.19) aborts if a client asks for fullscreen
+    before its first commit**: Main.qml goes full screen after frameSwapped.
+17. **A live system's sshd needs keys made before `sshd -t`** (host keys
+    are deleted from the image so sticks don't share them).
+18. **The TV is the way back into the web page**: hold OK on the TV tile
+    (ConnectView: address, QR, user, password; New password via
+    BoxInfo::newWebPassword, applied at once by WebServer::reloadLogin and
+    signing phones out). Whoever holds the remote is trusted.
+19. **The phone app (app/, 0.18.0)**: Expo SDK 58 + expo-router; tested
+    here with tsc, node tests of src/lib/logic.ts, an iOS bundle export,
+    an iOS prebuild (Info.plist: Local Network, Bonjour _reely._tcp,
+    camera, NSAllowsLocalNetworking), and tests/against-box.ts driving a
+    real reely (26.04 chroot + fake Jellyfin with a 2-audio-track film):
+    16 checks incl. artwork, seek, subtitles, stop, unpair; and the TV's
+    QR read off the screen (zbarimg) and paired with. Not run on a phone
+    from here: the screens themselves, the camera, Bonjour discovery and
+    the volume-button trick (VolumeManager holding the phone at 0.5) are
+    unverified until it runs on the iPhone. `expo install` needs
+    EXPO_OFFLINE=1 here (api.expo.dev is blocked); .npmrc has
+    legacy-peer-deps (react-dom's peer range vs react 19.3.0).
+
+## Testing on Qt 6.8
+
+Debian 13's Qt is 6.8.2; a dev box may have older (Ubuntu 24.04: 6.4, no
+QtHttpServer). An Ubuntu 25.04 (plucky, Qt 6.8.3) system folder made with
+`debootstrap plucky DIR http://archive.ubuntu.com/ubuntu` plus the install.sh
+package list (universe enabled) builds and runs everything, the web server
+included: `chroot DIR sh -c 'cd /src && cmake ... && ctest'` (mount proc).
+On Qt 6.4, three swaps make a check build: `REQUIRES 6.4`,
+`engine.load(QUrl("qrc:/Reely/qml/Main.qml"))` for `loadFromModule`, and the
+Wayland branch in MpvItem off; QtQuick.Effects (6.5+) needs a stand-in
+MultiEffect on QML_IMPORT_PATH.
+
+## Known limitations / sensible next steps
+
+- ROM artwork (local image beside the ROM file; scraping later); PS1 and
+  beyond; 64 MB upload cap per ROM (raise for disc systems).
+- Login is page-side basic-auth over HTTP on the LAN; the upgrade path is a
+  PIN shown on the TV. Don't expose port 8080 beyond the LAN.
+- Highlights depend on YouTube page structure and channel title formats; the
+  self-updating yt-dlp is the fix, the [highlights] keys are the knobs.
+- The rename reel -> reely (0.7.0): fresh installs only; a box running
+  `reel` keeps that user/config/service until reimaged (two services would
+  fight over tty1 - disable `reel.service` first).
+- Not done from the 0.7.0 review: a Host-header check against DNS
+  rebinding (the random password covers most of it), a body-size limit
+  before Qt buffers an upload (Qt 6.8 has none; reely.service's MemoryMax=2G
+  and OOMScoreAdjust=500 contain it), a static
+  QML-singleton-instance for GameLibrary (it's created lazily, by
+  AppsHome, so /api/games answers 503 until the launcher has shown once),
+  "Today"/"Yesterday" labels not refreshing past midnight.
+
+## Backlog (decided to do later)
+
+- **Netflix (and similar) as a launcher tile** (raised 2026-10-23). A full-
+  screen browser with Widevine, started like RetroArch for Games; Home
+  returns to reely. Findings so far:
+  - Use Debian's `firefox-esr` (140 on Debian 13; it fetches the Widevine
+    plugin itself), not Chrome (needs Google's apt source on the box).
+    Start it with `--kiosk https://www.netflix.com` and a profile of its own,
+    so Netflix stays signed in.
+  - Netflix officially supports Chrome 117+ / Firefox 129+ on Linux up to
+    1080p (help.netflix.com/node/23742), "on some computers", no support.
+    No 4K/HDR; most likely stereo only.
+  - Protected video is decoded by the browser, maybe without VA-API: test on
+    the GK41 (J4125) before building anything.
+  - The Netflix site wants a mouse: plan a touchpad mode on the phone
+    remote while the browser is open (player keys work: space, arrows).
+  - First step: a manual test on the box (stop reely, run Firefox in cage
+    on Netflix, play something, start reely again).
+- **The physical remote** (design canvas "reely remote: hardware"): layout B
+  chosen, the reely finish (graphite, orange Play/Pause, orange ring around
+  OK, "OK" on it), Mute top left, top right left free. Volume side buttons
+  are drawn, but not decided for the hardware. Next: custom PCB (XIAO
+  nRF52840, low-profile switches, one rocking clickpad), ZMK firmware,
+  case for a print service (nylon MJF or resin), about 12-14 mm thick. The
+  earlier perfboard version (~/reely-remote) is superseded.
+- **Multiple servers, later**: switching while a film plays keeps playing
+  it (reports then go to the new server); servers are per box, not per
+  person (no user switching on one server yet).
+- **"Pair a remote" in the phone remote's settings drawer**, so a Bluetooth
+  remote can be paired without `bluetoothctl` (BlueZ over D-Bus; the box's
+  controller is "media").
+
+## History
+
+Long development via a ~40-patch series; full story in `git log`. The test
+suite is the safety net — run it before every image build.

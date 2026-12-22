@@ -1,0 +1,15 @@
+#!/bin/sh
+# reely's live stick: the tools its start-up script (init-premount/reely-live)
+# needs to make the stick's data partition on the first boot.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+
+for tool in /usr/sbin/sgdisk /sbin/sgdisk /usr/sbin/mke2fs /sbin/mke2fs /usr/sbin/blkid /sbin/blkid \
+            /usr/sbin/blockdev /sbin/blockdev /usr/bin/partx /usr/sbin/partx; do
+    [ -x "$tool" ] && copy_exec "$tool" /sbin
+done
+[ -f /etc/mke2fs.conf ] && cp /etc/mke2fs.conf "$DESTDIR/etc/mke2fs.conf"
+manual_add_modules ext4
+exit 0
