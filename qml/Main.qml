@@ -139,6 +139,41 @@ ApplicationWindow {
             actionMenu.open(item.type === "Episode" ? item.subtitle : item.name, actions)
     }
 
+    // Long-press on the TV tile: connect a phone, or look for an update now.
+    function showTvMenu() {
+        if (!Updater.supported || Installer.live) {   // nothing else to offer
+            stack.push(connectPage)
+            return
+        }
+        actionMenu.open(qsTr("TV · reely %1").arg(Updater.current), [
+            { label: qsTr("Connect a phone"), run: () => stack.push(connectPage) },
+            { label: qsTr("Check for updates"), run: () => win.checkForUpdates() },
+        ])
+    }
+    property bool checkingForUpdates: false
+    function checkForUpdates() {
+        if (Updater.state === "working" || Updater.any || Updater.reboot) {   // already known: show it
+            stack.push(updatePage)
+            return
+        }
+        if (Updater.check()) {
+            checkingForUpdates = true
+            toast.show(qsTr("Looking for updates…"))
+        } else {
+            toast.show(qsTr("The updater is busy: try again in a minute."))
+        }
+    }
+    Connections {
+        target: Updater
+        function onChanged() {
+            if (!win.checkingForUpdates || Updater.state === "checking") return
+            win.checkingForUpdates = false
+            if (Updater.any || Updater.reboot) stack.push(updatePage)
+            else if (Updater.state === "failed") toast.show(qsTr("Couldn't look for updates: %1").arg(Updater.message))
+            else toast.show(qsTr("reely %1 is up to date").arg(Updater.current))
+        }
+    }
+
     // Long-press on the Games tile.
     function showGamesMenu() {
         const installed = Games.consoles.filter(c => c.installed)
@@ -235,7 +270,7 @@ ApplicationWindow {
             onOpenGamesSetup: stack.push(gamesSetupPage)
             onGamesMenuRequested: win.showGamesMenu()
             onOpenInstall: stack.push(installPage)
-            onConnectRequested: stack.push(connectPage)
+            onConnectRequested: win.showTvMenu()
             onOpenUpdate: stack.push(updatePage)
             onOpenHighlights: sport => stack.push(highlightsPage, {
                 title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),

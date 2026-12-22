@@ -108,8 +108,11 @@ With a keyboard: arrows, Enter is OK, Esc is Back, Space is Play/Pause.
 
 ## 🔄 Updates
 
-reely looks for a new version once a day. When there is one, an **Update**
-tile appears on the home screen with what's new. Press **Update now**, and
+reely looks for a new version about once a day (and a little while after
+the box starts). When there is one, an **Update** tile appears on the home
+screen with what's new. To look right away: hold **OK** on the TV tile →
+**Check for updates**, or in the app tap the box's name → **Check for
+updates**. Press **Update now**, and
 reely installs it with the system's own security updates and restarts by
 itself. You can do the same from your phone.
 

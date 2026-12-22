@@ -56,7 +56,8 @@ FocusScope {
     // line changes would put the focus back on the first tile (it did, each
     // time the highlights refreshed on returning here).
     function subFor(key) {
-        return key === "tv" ? qsTr("Movies & Shows · hold OK to connect a phone") : key === "nba" ? nbaStatus
+        return key === "tv" ? (Updater.supported && !Installer.live ? qsTr("Movies & Shows · hold OK for more")
+                                                                     : qsTr("Movies & Shows · hold OK to connect a phone")) : key === "nba" ? nbaStatus
              : key === "mlb" ? mlbStatus : key === "install" ? installStatus
              : key === "update" ? updateStatus : gamesStatus
     }

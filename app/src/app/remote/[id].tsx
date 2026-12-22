@@ -11,6 +11,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 
 import { Pad } from '@/components/Pad.tsx';
 import { BoxTabs } from '@/components/library.tsx';
+import { BoxMenu } from '@/components/BoxMenu.tsx';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
 import { api, Key } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
@@ -24,7 +25,9 @@ export default function Remote() {
   const box = get(id);
   const [focused, setFocused] = useState(true);
   const { state, setState, reach, refresh } = useRemoteState(box, focused);
-  const { status: updates, act: updateAct } = useUpdates(box, focused && reach === 'ok');
+  const { status: updates, act: updateAct, check: checkUpdates } = useUpdates(box, focused && reach === 'ok');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
   const { width } = useWindowDimensions();
   // The phone's own bars at the bottom (Android's buttons, the iPhone's home line).
   const bottomInset = 0;   // the Remote | Library tabs below take the phone's bottom bar
@@ -56,15 +59,36 @@ export default function Remote() {
     searchWasOpen.current = open;
   }, [tvSearch]);
 
+  // A short note in the middle (volume, or how a check for updates went).
+  const showNote = (text: string, ms = 1200) => {
+    setVolumeNote(text);
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setVolumeNote(null), ms);
+  };
+
   useVolumeButtons(focused && !!box && reach === 'ok', (delta) => {
     if (!box) return;
     api.volume(box, delta).then((s) => {
       setState(s);
-      setVolumeNote(s.muted ? 'Muted' : `Volume ${s.volume}`);
-      if (noteTimer.current) clearTimeout(noteTimer.current);
-      noteTimer.current = setTimeout(() => setVolumeNote(null), 1200);
+      showNote(s.muted ? 'Muted' : `Volume ${s.volume}`);
     }).catch(() => {});
   });
+
+  const lookForUpdates = async () => {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const s = await checkUpdates();
+      if (!s) showNote('The box didn’t answer. Try again in a minute.', 3000);
+      else if (s.state === 'failed') showNote(`Couldn’t look: ${s.message || 'no answer from the update servers'}`, 4000);
+      else if (!s.available && !s.others && !s.reboot) showNote(`reely ${s.current ?? ''} is up to date`, 3000);
+      // else: the update line shows what's ready
+    } catch (e) {
+      showNote(e instanceof Error ? e.message : String(e), 3000);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   if (!box) {
     return (
@@ -121,7 +145,7 @@ export default function Remote() {
     <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.navigate('/')} hitSlop={10} style={styles.boxName} accessibilityLabel="Switch box">
+          <Pressable onPress={() => setMenuOpen(true)} hitSlop={10} style={styles.boxName} accessibilityLabel="The box's menu">
             <View style={[styles.dot, { backgroundColor: reach === 'ok' ? C.ok : reach === 'connecting' ? C.dim : '#5d6168' }]} />
             <Text style={styles.title} numberOfLines={1}>{box.name}</Text>
             <MaterialIcons name="expand-more" size={22} color={C.dim} />
@@ -228,6 +252,8 @@ export default function Remote() {
           </Pressable>
         )}
       </KeyboardAvoidingView>
+      <BoxMenu box={box} version={updates?.current} open={menuOpen} onClose={() => setMenuOpen(false)}
+               onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking} />
       {!typing && <BoxTabs boxId={box.id} current="remote" style={{ marginHorizontal: -16 }} />}
     </SafeAreaView>
   );
@@ -252,8 +278,8 @@ const styles = StyleSheet.create({
   },
   npTitle: { color: C.text, fontSize: 15, fontWeight: '500' },
   npSub: { color: C.dim, fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
-  volume: { position: 'absolute', alignSelf: 'center', top: 70, backgroundColor: C.surfaceHi, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
-  volumeText: { color: C.text, fontWeight: '600' },
+  volume: { position: 'absolute', alignSelf: 'center', top: 70, maxWidth: '86%', backgroundColor: C.surfaceHi, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
+  volumeText: { color: C.text, fontWeight: '600', textAlign: 'center' },
   gone: { color: C.text, fontSize: 17, marginTop: 40, textAlign: 'center' },
   link: { color: C.accent, fontSize: 16, textAlign: 'center', marginTop: 16 },
 });

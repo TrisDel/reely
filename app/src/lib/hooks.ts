@@ -99,7 +99,27 @@ export function useUpdates(box: Box | undefined, active: boolean) {
     setNudge((n) => n + 1);
   }, [box]);
 
-  return { status, act };
+  /** Look for updates now, and wait for the answer (up to two minutes). */
+  const check = useCallback(async (): Promise<UpdateStatus | null> => {
+    if (!box) return null;
+    await api.updateAction(box, 'check');
+    setStatus((s) => (s ? { ...s, state: 'checking' } : s));
+    const end = Date.now() + 120000;
+    await new Promise((r) => setTimeout(r, 1500));
+    while (Date.now() < end) {
+      try {
+        const s = await api.update(box);
+        if (s.state !== 'checking') {
+          setStatus(s);
+          return s;
+        }
+      } catch { /* the box may be busy: again */ }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return null;
+  }, [box]);
+
+  return { status, act, check };
 }
 
 /**

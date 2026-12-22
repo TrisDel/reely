@@ -5,6 +5,17 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.20.1
+Look for an update whenever you like, from the TV or the app.
+- TV: hold OK on the TV tile for a small menu: Connect a phone, or Check
+  for updates. Something new opens the Update screen; otherwise a note
+  says it's up to date (or why it couldn't look).
+- App: tap the box name on the remote for the box's menu: which reely it
+  runs, Check for updates (the result shows as the update line, or "up to
+  date"), and Switch box.
+- The box itself looks 15 minutes to 3 hours after it starts, then about
+  once a day (a random delay, so not every box asks at once).
+
 ## 0.20.0
 Your library in the phone app: browse and search on the phone, play on the TV.
 - The app has a Library next to the Remote (a switch at the bottom):
