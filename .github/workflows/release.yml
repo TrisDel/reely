@@ -1,4 +1,6 @@
-# A release: pushing a tag like v0.19.0 builds reely's package in Debian 13,
+# A release: a new version on main (CMakeLists.txt's project VERSION, with
+# its "## X.Y.Z" in CHANGELOG.md), or a tag like v0.19.0, builds reely's
+# package in Debian 13,
 # runs all its tests, and publishes it, signed, in the apt repository the
 # boxes look in (GitHub Pages: https://trisdel.github.io/reely/apt/), plus a
 # GitHub release with the .deb attached.
@@ -9,6 +11,7 @@ name: release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -17,19 +20,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Which version this is, and whether it's out already (then: build and
+  # test only, publish nothing).
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^project(reely VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          [ -n "$version" ] || { echo "no version in CMakeLists.txt"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME, but CMakeLists.txt says $version"; exit 1
+          fi
+          grep -q "^## $version\$" CHANGELOG.md || { echo "CHANGELOG.md has no '## $version'"; exit 1; }
+          if gh release view "v$version" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "reely $version is out already: building and testing only"; publish=false
+          else
+            echo "reely $version: a new release"; publish=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
     runs-on: ubuntu-latest
     container: debian:trixie
     steps:
       - name: Tools for checking out
         run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
-      - name: The tag and the source agree
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version=$(sed -n 's/^project(reely VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, but CMakeLists.txt says $version"; exit 1; }
-          grep -q "^## $version\$" CHANGELOG.md || { echo "CHANGELOG.md has no '## $version'"; exit 1; }
       - name: Build and test the package
         env:
           REEL_SRC: ${{ github.workspace }}
@@ -43,8 +68,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -88,15 +113,16 @@ jobs:
           git config user.name "reely release"
           git config user.email "reely@users.noreply.github.com"
           git add -A
-          git commit -q -m "reely $GITHUB_REF_NAME"
+          git commit -q -m "reely ${{ needs.plan.outputs.version }}"
           git push origin HEAD:gh-pages
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=${GITHUB_REF_NAME#v}
+          version=${{ needs.plan.outputs.version }}
           python3 - "$version" > notes.md <<'PY'
           import json, sys
           print(json.load(open("site/apt/notes.json")).get(sys.argv[1], ""))
           PY
-          gh release create "$GITHUB_REF_NAME" out/reely_*.deb --title "reely $version" --notes-file notes.md
+          # Makes the tag too (on this commit) when it isn't there yet.
+          gh release create "v$version" out/reely_*.deb --target "$GITHUB_SHA" --title "reely $version" --notes-file notes.md

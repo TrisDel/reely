@@ -154,9 +154,9 @@ sudo /opt/reely/deploy/switch-to-package.sh      # --keep-build-tools keeps them
 
 Releasing (for the maintainer): set the version in CMakeLists.txt, add its
 `## X.Y.Z` section to CHANGELOG.md (the boxes show it as "what's new"),
-commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The
-release workflow builds the package in Debian 13, runs every test, signs
-the repository (repository secret `REELY_SIGNING_KEY`, the private half of
+and push to main. The release workflow sees a version that isn't out yet,
+builds the package in Debian 13, runs every test, signs the repository
+(repository secret `REELY_SIGNING_KEY`, the private half of
 deploy/apt/reely-archive-keyring.gpg), publishes it with GitHub Pages
 (branch gh-pages) and makes a GitHub release with the .deb.
 
