@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.19.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.19.1 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -98,6 +98,7 @@ qt_add_qml_module(reely
         qml/SearchView.qml
         qml/GamesSetupView.qml
         qml/InstallView.qml
+        qml/AdminLoginForm.qml
         qml/ConnectView.qml
         qml/UpdateView.qml
         qml/DetailView.qml

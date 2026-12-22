@@ -5,6 +5,20 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.19.1
+- Installing from the live stick on the TV can now set the admin login
+  (for SSH and sudo): the Admin login row under the disks. A name and a
+  password, typed with the remote's on-screen keyboard, a USB keyboard or
+  the phone (Enter goes from the name to the password, then saves). The
+  password is shown while typing, so it can be checked. An SSH key set on
+  the phone page is kept.
+- Phone app: the remote's arrows did the wrong thing on Android (a tap on
+  the right arrow went left): the arrow icons took the touch and reported
+  where in the icon it was. They no longer take touches.
+- Phone app: on Android the now-playing bar, the scan screen's Cancel and
+  the ends of lists sat under the phone's navigation buttons. Every screen
+  now leaves room for the phone's own bars.
+
 ## 0.19.0
 Updates from the TV, the phone or the web page: reely looks for a new
 version once a day and installs it when you press Update.

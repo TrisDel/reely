@@ -578,6 +578,13 @@ private slots:
         QCOMPARE(code(admin.data()), 200);
         QCOMPARE(live.adminName(), QStringLiteral("sam"));
         QVERIFY(live.adminHasKey());
+        // From the TV: same checks; the phone's SSH key stays, and an empty
+        // password for the same name keeps the one set before.
+        QVERIFY(!live.setAdminLogin(QStringLiteral("root"), QStringLiteral("secret1")).isEmpty());
+        QVERIFY(!live.setAdminLogin(QStringLiteral("sam"), QStringLiteral("123")).isEmpty());
+        QCOMPARE(live.adminName(), QStringLiteral("sam"));
+        QCOMPARE(live.setAdminLogin(QStringLiteral("sam"), QString()), QString());
+        QVERIFY(live.adminHasKey());
 
         // Installing: only confirmed, only a listed disk.
         QScopedPointer<QNetworkReply> unconfirmed(request("/api/install/start", "POST", R"({"disk":"/dev/nvme0n1"})"));

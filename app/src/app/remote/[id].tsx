@@ -6,7 +6,7 @@ import {
   Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useCallback } from 'react';
 
@@ -26,6 +26,8 @@ export default function Remote() {
   const { state, setState, reach, refresh } = useRemoteState(box, focused);
   const { status: updates, act: updateAct } = useUpdates(box, focused && reach === 'ok');
   const { width } = useWindowDimensions();
+  // The phone's own bars at the bottom (Android's buttons, the iPhone's home line).
+  const { bottom: bottomInset } = useSafeAreaInsets();
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
   const sent = useRef('');
@@ -153,7 +155,7 @@ export default function Remote() {
         )}
 
         {typing ? (
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, paddingBottom: bottomInset }}>
             <TextInput
               ref={input}
               style={styles.search}
@@ -188,7 +190,7 @@ export default function Remote() {
             )}
           </View>
         ) : (
-          <View style={{ flex: 1, justifyContent: 'center', paddingBottom: playing ? 70 : 0 }}>
+          <View style={{ flex: 1, justifyContent: 'center', paddingBottom: (playing ? 70 : 0) + bottomInset }}>
             <Pad size={padSize} onKey={(k, n) => press(k, n)} />
             <View style={styles.keys}>
               <View style={styles.keyRow}>
@@ -213,7 +215,7 @@ export default function Remote() {
         {volumeNote && <View style={styles.volume}><Text style={styles.volumeText}>{volumeNote}</Text></View>}
 
         {playing && !typing && (
-          <Pressable style={styles.np} onPress={() => router.push(`/playing/${box.id}`)} accessibilityLabel="Now playing">
+          <Pressable style={[styles.np, { bottom: 12 + bottomInset }]} onPress={() => router.push(`/playing/${box.id}`)} accessibilityLabel="Now playing">
             <Artwork box={box} artKey={playing.artwork} size={44} radius={8} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.npTitle} numberOfLines={1}>{playing.title || 'Playing'}</Text>
@@ -243,7 +245,7 @@ const styles = StyleSheet.create({
   resultName: { color: C.text, fontSize: 16 },
   resultSub: { color: C.dim, fontSize: 13, marginTop: 2 },
   np: {
-    position: 'absolute', left: 0, right: 0, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12,
+    position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 12,
     backgroundColor: '#1f232a', borderRadius: 16, padding: 10,
   },
   npTitle: { color: C.text, fontSize: 15, fontWeight: '500' },

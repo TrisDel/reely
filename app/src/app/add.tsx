@@ -1,6 +1,7 @@
 // Adding a box by hand: its address and the web page's sign-in (the TV
 // shows both: hold OK on the TV tile).
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -13,6 +14,7 @@ import { pairWithPassword } from '@/lib/pairing.ts';
 import { C } from '@/lib/theme.ts';
 
 export default function Add() {
+  const { bottom } = useSafeAreaInsets();
   const params = useLocalSearchParams<{ host?: string }>();
   const [address, setAddress] = useState(params.host ?? '');
   const [user, setUser] = useState('reely');
@@ -43,7 +45,7 @@ export default function Add() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: 20 + bottom }]} keyboardShouldPersistTaps="handled">
         <Text style={styles.text}>On the TV, hold OK on the TV tile: it shows the address and the sign-in.</Text>
         <Text style={styles.label}>Address</Text>
         <TextInput

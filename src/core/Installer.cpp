@@ -186,6 +186,12 @@ QString Installer::setAdmin(const QString &name, const QString &password, const 
     return {};
 }
 
+QString Installer::setAdminLogin(const QString &name, const QString &password)
+{
+    const bool same = !m_adminName.isEmpty() && name.trimmed() == m_adminName;
+    return setAdmin(name, password.isEmpty() && same ? m_adminPassword : password, m_adminKey);
+}
+
 void Installer::clearAdmin()
 {
     m_adminName.clear();

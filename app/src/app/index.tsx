@@ -1,6 +1,7 @@
 // The boxes: the paired ones, and reely boxes found on this network that
 // aren't paired yet. Scan the TV's code to add one, or type an address.
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -18,6 +19,7 @@ type Found = { name: string; host: string };
 let openedLastOnce = false;
 
 export default function Boxes() {
+  const { bottom } = useSafeAreaInsets();
   const { loaded, boxes, lastId, update, remove } = useBoxes();
   const [focused, setFocused] = useState(true);
   const [online, setOnline] = useState<Record<string, boolean>>({});
@@ -85,7 +87,7 @@ export default function Boxes() {
   };
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.page, { paddingBottom: 40 + bottom }]}>
       {boxes.length > 0 && <Text style={styles.section}>Your boxes</Text>}
       {boxes.map((b) => (
         <Pressable

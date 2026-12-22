@@ -20,6 +20,7 @@ export function Pad({ size, onKey }: Props) {
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
   const onKeyRef = useRef(onKey);
+
   onKeyRef.current = onKey;
 
   const flash = (zone: Direction | 'ok') => {
@@ -67,13 +68,17 @@ export function Pad({ size, onKey }: Props) {
     },
   }), [size]);
 
+  // The arrows (like OK) take no touches themselves: a touch must land on
+  // the pad, whose position tells the zone. On an arrow, Android gave the
+  // position inside the arrow, so the right arrow read as "left".
   const arrow = (dir: Direction, style: object) => (
-    <MaterialIcons
-      name={`keyboard-arrow-${dir}` as const}
-      size={size * 0.15}
-      color={lit === dir ? C.accent : C.dim}
-      style={[styles.arrow, style]}
-    />
+    <View pointerEvents="none" style={[styles.arrow, style]}>
+      <MaterialIcons
+        name={`keyboard-arrow-${dir}` as const}
+        size={size * 0.15}
+        color={lit === dir ? C.accent : C.dim}
+      />
+    </View>
   );
   const okSize = size * 0.38;
 

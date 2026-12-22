@@ -1,6 +1,7 @@
 // Scanning the TV's "Connect a phone" code: the address and a pairing code,
 // so no password is typed.
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -16,6 +17,7 @@ import { C } from '@/lib/theme.ts';
 
 export default function Scan() {
   const [permission, requestPermission] = useCameraPermissions();
+  const insets = useSafeAreaInsets();
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const handled = useRef<string | null>(null);
@@ -70,7 +72,7 @@ export default function Scan() {
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
         onBarcodeScanned={busy ? undefined : onScanned}
       />
-      <View style={styles.overlay} pointerEvents="box-none">
+      <View style={[styles.overlay, { paddingTop: 40 + insets.top, paddingBottom: 24 + insets.bottom }]} pointerEvents="box-none">
         <Text style={styles.title}>Scan the TV's code</Text>
         <View style={styles.frame} />
         <View style={styles.bottom}>
@@ -88,7 +90,7 @@ export default function Scan() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000' },
   center: { justifyContent: 'center', padding: 24, backgroundColor: C.bg },
-  overlay: { flex: 1, alignItems: 'center', justifyContent: 'space-between', paddingTop: 70, paddingBottom: 40, paddingHorizontal: 24 },
+  overlay: { flex: 1, alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24 },
   title: { color: '#fff', fontSize: 20, fontWeight: '600', textAlign: 'center', marginBottom: 12 },
   frame: { width: 240, height: 240, borderWidth: 3, borderColor: C.accent, borderRadius: 28 },
   bottom: { alignSelf: 'stretch', gap: 8 },

@@ -71,6 +71,9 @@ public:
     Q_INVOKABLE void refreshDisks();
     // "" when accepted, else why not (in words for the TV or the phone).
     Q_INVOKABLE QString setAdmin(const QString &name, const QString &password, const QString &key);
+    // From the TV: a name and password; an SSH key set on the phone page is
+    // kept, and so is the password when it's left empty for the same name.
+    Q_INVOKABLE QString setAdminLogin(const QString &name, const QString &password);
     Q_INVOKABLE void clearAdmin();
     Q_INVOKABLE bool install(const QString &diskPath);
     Q_INVOKABLE bool restart();

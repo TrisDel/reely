@@ -4,8 +4,9 @@ import Reely
 
 // Installing reely on the box, from its live USB stick: pick the disk, hold
 // OK to confirm erasing it, follow the copying, then restart without the
-// stick. The phone or laptop page (shown here with its sign-in, which only
-// this screen knows) sets the admin login and can do the same.
+// stick. The admin login (SSH) is set here too, or on the phone or laptop
+// page (shown here with its sign-in, which only this screen knows), which
+// can also add an SSH key and do all of this.
 //
 // The work is the stick's installer (Installer.install); leaving this page
 // doesn't stop it, and coming back shows how far it is.
@@ -13,17 +14,19 @@ FocusScope {
     id: root
     objectName: "install"
 
-    // "choose" | "confirm" | "working" | "done" | "failed"
+    // "choose" | "admin" | "confirm" | "working" | "done" | "failed"
     property string phase: Installer.state === "working" ? "working"
                          : Installer.state === "done" ? "done"
                          : Installer.state === "failed" ? "failed" : "choose"
     property var chosen: null            // the disk being confirmed
     property bool holdHint: false        // a short OK on "confirm": say to hold it
     property string phoneUrl: ""
+    property bool backFromAdmin: false   // back on "choose": focus where it was
 
     function leave() { if (root.StackView.view) root.StackView.view.pop() }
     function placeFocus() {
-        if (phase === "choose") diskList.forceActiveFocus()
+        if (phase === "choose") { (backFromAdmin ? adminRow : diskList).forceActiveFocus(); backFromAdmin = false }
+        else if (phase === "admin") adminForm.open()
         else if (phase === "confirm") confirmArea.forceActiveFocus()
         else if (phase === "working") workingArea.forceActiveFocus()
         else if (phase === "done") restartBtn.forceActiveFocus()
@@ -46,7 +49,7 @@ FocusScope {
 
     onPhaseChanged: {
         holdHint = false
-        if (phase === "choose") Installer.refreshDisks()
+        if (phase === "choose" && !backFromAdmin) Installer.refreshDisks()
         Qt.callLater(placeFocus)
     }
     Component.onCompleted: {
@@ -140,7 +143,7 @@ FocusScope {
                     }
                     Text {
                         width: parent.width
-                        text: qsTr("There you can set an admin login (SSH) for the installed box.")
+                        text: qsTr("There you can also add an SSH key to the admin login.")
                         color: Theme.textDim
                         font.pixelSize: 22 * Theme.s
                         wrapMode: Text.WordWrap
@@ -209,7 +212,9 @@ FocusScope {
                 }
 
                 Keys.onPressed: event => {
-                    if (Theme.isSelect(event.key) && currentIndex >= 0 && Installer.disks[currentIndex]) {
+                    if (event.key === Qt.Key_Down && currentIndex >= count - 1) {
+                        adminRow.forceActiveFocus()
+                    } else if (Theme.isSelect(event.key) && currentIndex >= 0 && Installer.disks[currentIndex]) {
                         root.chosen = Installer.disks[currentIndex]
                         root.phase = "confirm"
                     } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
@@ -231,28 +236,70 @@ FocusScope {
                 wrapMode: Text.WordWrap
             }
 
-            // The admin login, as the phone set it.
+            // The admin login: OK sets it up here (or the phone page does).
             Rectangle {
+                id: adminRow
                 width: parent.width
-                height: adminText.implicitHeight + 48 * Theme.s
-                radius: 20 * Theme.s
-                color: "transparent"
-                border.width: 2 * Theme.s
-                border.color: "#2c2f38"
+                height: Math.max(112 * Theme.s, adminColumn.implicitHeight + 44 * Theme.s)
+                radius: 24 * Theme.s
+                color: activeFocus ? "#262932" : "transparent"
+                border.width: activeFocus ? 4 * Theme.s : 2 * Theme.s
+                border.color: activeFocus ? Theme.accent : "#2c2f38"
+                Behavior on color { ColorAnimation { duration: Theme.fast } }
+                Column {
+                    id: adminColumn
+                    anchors { left: parent.left; leftMargin: 36 * Theme.s; right: adminAction.left; rightMargin: 24 * Theme.s
+                              verticalCenter: parent.verticalCenter }
+                    spacing: 4 * Theme.s
+                    Text {
+                        width: parent.width
+                        text: Installer.adminName
+                              ? qsTr("Admin login: %1").arg(Installer.adminName)
+                              : qsTr("Admin login")
+                        color: Theme.text
+                        font.pixelSize: 34 * Theme.s
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        text: Installer.adminName
+                              ? (Installer.adminHasKey ? qsTr("For SSH and sudo · with an SSH key") : qsTr("For SSH and sudo"))
+                              : qsTr("Not set · optional, to log in to the box later (SSH)")
+                        color: Theme.textDim
+                        font.pixelSize: 24 * Theme.s
+                        wrapMode: Text.WordWrap
+                    }
+                }
                 Text {
-                    id: adminText
-                    anchors { left: parent.left; right: parent.right; margins: 30 * Theme.s; verticalCenter: parent.verticalCenter }
-                    text: Installer.adminName
-                          ? qsTr("Admin login: %1%2").arg("<b><font color=\"#f2f2f4\">" + Installer.adminName + "</font></b>")
-                                                     .arg(Installer.adminHasKey ? qsTr(" (with SSH key)") : "")
-                          : qsTr("No admin login yet. Optional: without one the box works, but nobody can log in to it (SSH).")
-                    textFormat: Text.StyledText
-                    color: Theme.textDim
-                    font.pixelSize: 24 * Theme.s
-                    lineHeight: 1.3
-                    wrapMode: Text.WordWrap
+                    id: adminAction
+                    anchors { right: parent.right; rightMargin: 36 * Theme.s; verticalCenter: parent.verticalCenter }
+                    text: Installer.adminName ? qsTr("Change ›") : qsTr("Set up ›")
+                    color: adminRow.activeFocus ? Theme.text : Theme.textDim
+                    font.pixelSize: 26 * Theme.s
+                    font.weight: Font.DemiBold
+                }
+                Keys.onPressed: event => {
+                    if (Theme.isSelect(event.key)) {
+                        root.phase = "admin"
+                    } else if (event.key === Qt.Key_Up) {
+                        if (Installer.disks.length > 0) diskList.forceActiveFocus()
+                    } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                    } else return
+                    event.accepted = true
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------ admin
+    AdminLoginForm {
+        id: adminForm
+        anchors.fill: parent
+        visible: root.phase === "admin"
+        onFinished: {
+            root.backFromAdmin = true
+            root.phase = "choose"
         }
     }
 
