@@ -3,31 +3,31 @@ Hash: SHA512
 
 Architectures: amd64
 Codename: stable
-Date: Tue, 22 Dec 2026 16:42:49 +0000
+Date: Tue, 22 Dec 2026 17:24:58 +0000
 Description: reely, a TV front end for Jellyfin and Plex
 Label: reely
 Origin: reely
 Suite: stable
 MD5Sum:
- ca9a24b18fab42a8d6b7ccc1c19cade4             5172 Packages
- ad80abe9e69162a3687b69fb9950eac3             1385 Packages.gz
- 1ff0bf7191689fa494deda4dc5724a85              174 Release
+ fa3cfa272e23341190a095bd374ee77d             5172 Packages
+ 83d3f3f08a0bd954b6cf96b1005bf68a             1389 Packages.gz
+ 348cce1736959d58235612792a3317c1              174 Release
 SHA1:
- 1e647571b962c351326b184896d76e35e5601b76             5172 Packages
- 0b129446705f7df6903752a14143866e1b118c59             1385 Packages.gz
- a292394fb237b56687cae89318dd32652bbabf15              174 Release
+ c17eb98034e696719a223eff4321f03ce7c121db             5172 Packages
+ 621d2c9cf3a0b9e36af8592c292e9f86dbd4d25a             1389 Packages.gz
+ e0f87c6aa3ee37ff35cf0153320d47c08e2a4ed4              174 Release
 SHA256:
- 84505992eb9bf13e109aaf5f72f9a818535a3df835d674a80683add34a8c995e             5172 Packages
- e5828b1c9c1aedeac389a03d58008c95dc75a93db9a5422af38faee64278a8fb             1385 Packages.gz
- db605095ebecd290eed04648e223a256a7635db868b31158852215b2fc8850e0              174 Release
+ 8f1cdbb1575aac494bdd0c2783330c267555963951ce6256a5037b111fa95df8             5172 Packages
+ 39268bd7d5e7afa3fa74c9e1eca13bbda1303e598e938d1548f46546153de0f9             1389 Packages.gz
+ 528d85d869e901a9737a28555774c4a4ab982d11113c4683381dab60387c9ebd              174 Release
 SHA512:
- 17ce90e4fa4305d4fa0f4af26a4375d72b2d31843147726464560a387b405f4b8cafd74c4a089bcc4fa208b438990f2f9401ab409999ba5e21cd2d5732cfc45d             5172 Packages
- a1f4c8fca78dc826a27023ef118f4217f60992a0ae9e4d0423adc19997780eb540496457a940021679d7c7150e1344fc9fe369ccd358ed214997a63d6b66ecdb             1385 Packages.gz
- 247408c47eaed47613c7683aea562941f63ae1c5ef3577cebf943f77d3a22868bef919ba92aa3d1a1f6b5d577d6f071f9b053d59cbe478745d31af70efae73ab              174 Release
+ 3e7c2adb96f83c41de4111bbf977ebe64efd632bcd9b0bbae27f373203392c5903085123c2cc0a36e8b16c249e0732218c0c4d04d434a316ff72770b7a03f83e             5172 Packages
+ 5649ec5ca832ac62e89903a02542c973db08d7f8cb36a6cec4bea2362e44b7d1e425542d624b2101b8d5267efd458169de1e3d12b92b016b61db4826b9ebc8f1             1389 Packages.gz
+ 28eafbb7f77f4f8112e353627a8c166eda3dfb4048f702ac83bae5fc18785bc6246dcfb6d81c550114f7aeee300a00fb3a80356b6280d4508a372fbdd63ab3eb              174 Release
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQRPD2GGhtRACKiRMEx7u/2DvGy20QUCayqoiQAKCRB7u/2DvGy2
-0f9OAP9lNNd4Sjb/qLZepdDwFwJDpe0Ot+sjHDuN2kzMjqDLHQEAr+ZnaRRkQhLX
-DibemU8jfSYC0/3r2e4zlbmS4LDl3Qs=
-=vLwf
+iHUEARYKAB0WIQRPD2GGhtRACKiRMEx7u/2DvGy20QUCayqyagAKCRB7u/2DvGy2
+0YnvAQDrw1Fi7ebW3hgoTc5fatLl6JdQ4TxVx+pvm+d4Dt13pwEAwB+wr18QmDp/
+iMQPtFg23m5hFOxHM586K6c7yJEVLAU=
+=Wmgw
 -----END PGP SIGNATURE-----
