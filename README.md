@@ -100,7 +100,8 @@ With a keyboard: arrows, Enter is OK, Esc is Back, Space is Play/Pause.
   code, and your boxes are found by themselves. It has the remote, what's
   playing with its picture, audio and subtitle choices, and dragging to
   seek, plus your **library**: browse and search on the phone, and Play
-  starts it on the TV. See [app/README.md](app/README.md) to build it.
+  starts it on the TV. When a game runs, **Play along** turns the phone
+  into a controller. See [app/README.md](app/README.md) to build it.
 
 > [!NOTE]
 > The phone page is plain HTTP for your home network only. Never open port

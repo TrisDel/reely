@@ -5,6 +5,18 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## App 1.1.0 (phone app; works with reely 0.20.1 and later)
+- The gamepad: when a game runs on the TV, the remote shows it with Play
+  along. The phone turns sideways and becomes a controller: the D-pad
+  (slide your thumb, diagonals too), the console's own buttons (NES and
+  Game Boy A B; SNES A B X Y L R; Game Boy Advance A B L R; Mega Drive
+  A B C), Select and Start, several fingers at once, a short buzz on each
+  press. Pause: Resume, Save and go on, Load the save, Quit the game. The
+  screen stays on; after a Wi-Fi blip it reconnects as the same player.
+- Also in this build: the library, the box's menu (Check for updates),
+  the arrows fixed on Android, room for Android's navigation buttons.
+- Lint is part of the app now (npm run lint: ESLint 9 with Expo's config).
+
 ## 0.20.1
 Look for an update whenever you like, from the TV or the app.
 - TV: hold OK on the TV tile for a small menu: Connect a phone, or Check

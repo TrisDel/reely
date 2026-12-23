@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import {
   clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep, runtime, factsLine, endsAt, episodeLine, playLabel,
+  PAD_BIT, PAD_REACH, padLayout, padBitsAt,
 } from '../src/lib/logic.ts';
 import { baseUrl } from '../src/lib/api.ts';
 
@@ -101,4 +102,49 @@ test('library lines', () => {
   assert.equal(episodeLine({ played: false, progress: 0, runtimeSeconds: 3060, resumeSeconds: 0 }), '51m');
   assert.equal(playLabel({ type: 'Movie', resumeSeconds: 4325 }), 'Resume · 1:12:05');
   assert.equal(playLabel({ type: 'Episode', resumeSeconds: 0, season: 2, index: 4 }), 'Play S2 E4');
+});
+
+test('the gamepad: layouts per console', () => {
+  const snes = padLayout(844, 390, ['a', 'b', 'x', 'y', 'l', 'r']);
+  assert.deepEqual(snes.keys.map((k) => k.bit).sort(), ['a', 'b', 'x', 'y']);
+  assert.ok(snes.rects.some((r) => r.bit === 'l') && snes.rects.some((r) => r.bit === 'r'));
+  const nes = padLayout(844, 390, ['a', 'b']);
+  assert.deepEqual(nes.keys.map((k) => k.bit), ['b', 'a']);
+  assert.ok(!nes.rects.some((r) => r.bit === 'l'));
+  const md = padLayout(844, 390, ['y:A', 'b:B', 'a:C']);
+  assert.deepEqual(md.keys.map((k) => k.label), ['A', 'B', 'C']);
+  assert.deepEqual(md.keys.map((k) => k.bit), ['y', 'b', 'a']);
+  // Nothing overlaps (the D-pad, the face buttons, the small ones), from a
+  // small phone to a tablet.
+  const sizes = [[568, 320], [667, 375], [844, 390], [932, 430], [1024, 768], [1366, 1024]];
+  const all = sizes.flatMap(([w, h]) => [['a', 'b', 'x', 'y', 'l', 'r'], ['a', 'b'], ['a', 'b', 'l', 'r'], ['y:A', 'b:B', 'a:C']]
+    .map((b) => padLayout(w, h, b)));
+  for (const l of all) {
+    const reach = l.dpad.r * PAD_REACH;
+    for (const k of l.keys) assert.ok(Math.hypot(k.x - l.dpad.x, k.y - l.dpad.y) > reach + k.r);
+    for (const r of l.rects) {   // the nearest point of each small button is out of the D-pad's reach
+      const nx = Math.max(r.x - 10, Math.min(l.dpad.x, r.x + r.w + 10));
+      const ny = Math.max(r.y - 10, Math.min(l.dpad.y, r.y + r.h + 10));
+      assert.ok(Math.hypot(nx - l.dpad.x, ny - l.dpad.y) > reach, `${r.bit} in the D-pad's reach`);
+    }
+    for (const k of l.keys) for (const r of l.rects)
+      assert.ok(k.y + k.r < r.y - 10 || k.y - k.r > r.y + r.h + 10 || k.x + k.r < r.x - 10 || k.x - k.r > r.x + r.w + 10);
+  }
+});
+
+test('the gamepad: what a finger presses', () => {
+  const l = padLayout(844, 390, ['a', 'b', 'x', 'y', 'l', 'r']);
+  const { x, y, r } = l.dpad;
+  const bit = (b: keyof typeof PAD_BIT) => 1 << PAD_BIT[b];
+  assert.equal(padBitsAt(l, x, y - r * 0.8), bit('up'));
+  assert.equal(padBitsAt(l, x + r * 0.8, y), bit('right'));
+  assert.equal(padBitsAt(l, x - r * 0.6, y + r * 0.6), bit('left') | bit('down'));   // a diagonal
+  assert.equal(padBitsAt(l, x, y), 0);                                               // the middle
+  const a = l.keys.find((k) => k.bit === 'a')!;
+  assert.equal(padBitsAt(l, a.x + 3, a.y - 3), bit('a'));
+  const start = l.rects.find((k) => k.bit === 'start')!;
+  assert.equal(padBitsAt(l, start.x + 5, start.y + 5), bit('start'));
+  const lr = l.rects.find((k) => k.bit === 'l')!;
+  assert.equal(padBitsAt(l, lr.x + 20, lr.y + 10), bit('l'));
+  assert.equal(padBitsAt(l, 844 / 2, 60), 0);                                       // empty space
 });

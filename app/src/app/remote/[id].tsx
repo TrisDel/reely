@@ -13,7 +13,7 @@ import { Pad } from '@/components/Pad.tsx';
 import { BoxTabs } from '@/components/library.tsx';
 import { BoxMenu } from '@/components/BoxMenu.tsx';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
-import { api, Key } from '@/lib/api.ts';
+import { api, Key, CONSOLE_NAMES } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
 import { tick, useRemoteState, useUpdates, useVolumeButtons } from '@/lib/hooks.ts';
 import { clock, textChange, updateLine } from '@/lib/logic.ts';
@@ -172,6 +172,21 @@ export default function Remote() {
           </Banner>
         )}
 
+        {state?.game && !typing && (
+          <Pressable style={({ pressed }) => [styles.game, pressed && { opacity: 0.8 }]}
+                     onPress={() => router.push(`/pad/${box.id}`)} accessibilityLabel="Play along as a controller">
+            <MaterialIcons name="sports-esports" size={26} color={C.accent} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.gameTitle} numberOfLines={1}>{state.game.title || 'A game'}</Text>
+              <Text style={styles.gameSub} numberOfLines={1}>
+                {[CONSOLE_NAMES[state.game.system] ?? state.game.system,
+                  state.game.players.length === 1 ? '1 player' : `${state.game.players.length} players`].join(' · ')}
+              </Text>
+            </View>
+            <View style={styles.gameGo}><Text style={styles.gameGoText}>Play along</Text></View>
+          </Pressable>
+        )}
+
         {update && (
           <Banner tone="info" busy={update.busy}
             action={update.action ? { title: update.action.title, onPress: onUpdate } : undefined}>
@@ -278,6 +293,14 @@ const styles = StyleSheet.create({
   },
   npTitle: { color: C.text, fontSize: 15, fontWeight: '500' },
   npSub: { color: C.dim, fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
+  game: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.surface, borderRadius: 14,
+    paddingHorizontal: 14, paddingVertical: 12, marginTop: 8,
+  },
+  gameTitle: { color: C.text, fontSize: 16, fontWeight: '600' },
+  gameSub: { color: C.dim, fontSize: 13, marginTop: 1 },
+  gameGo: { backgroundColor: C.accent, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  gameGoText: { color: C.onAccent, fontWeight: '700' },
   volume: { position: 'absolute', alignSelf: 'center', top: 70, maxWidth: '86%', backgroundColor: C.surfaceHi, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
   volumeText: { color: C.text, fontWeight: '600', textAlign: 'center' },
   gone: { color: C.text, fontSize: 17, marginTop: 40, textAlign: 'center' },

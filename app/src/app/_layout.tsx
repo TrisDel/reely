@@ -14,7 +14,7 @@ export default function Layout() {
     <BoxesProvider>
       <ThemeProvider value={theme}>
         <StatusBar style="light" />
-        <Stack screenOptions={{ headerStyle: { backgroundColor: C.bg }, headerTintColor: C.text, headerShadowVisible: false }}>
+        <Stack screenOptions={{ headerStyle: { backgroundColor: C.bg }, headerTintColor: C.text, headerShadowVisible: false, orientation: 'portrait' }}>
           <Stack.Screen name="index" options={{ title: 'reely', headerLargeTitle: true }} />
           <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal', headerShown: false }} />
           <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Add a box' }} />
@@ -23,6 +23,7 @@ export default function Layout() {
           <Stack.Screen name="library/[id]/index" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen name="library/[id]/items/[parent]" options={{ headerShown: false }} />
           <Stack.Screen name="library/[id]/item/[item]" options={{ headerShown: false }} />
+          <Stack.Screen name="pad/[id]" options={{ headerShown: false, orientation: 'landscape', animation: 'fade', gestureEnabled: false }} />
         </Stack>
       </ThemeProvider>
     </BoxesProvider>

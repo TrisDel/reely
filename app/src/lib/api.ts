@@ -28,7 +28,7 @@ export type RemoteState = {
   muted: boolean;
   playing: Playing | null;
   search: SearchState | null;
-  game: unknown;
+  game: GameState | null;
 };
 
 /** A box this phone is paired with. */
@@ -37,6 +37,21 @@ export type UpdateStatus = {
   any?: boolean; reboot?: boolean; state?: '' | 'checking' | 'working' | 'done' | 'failed';
   step?: string; percent?: number; message?: string;
 };
+
+/** A game running on the box (RetroArch), and who plays it. */
+export type GameState = {
+  title: string; system: string; paused: boolean; buttons: string[];
+  players: { player: number; name: string; phone: boolean }[];
+};
+
+export const CONSOLE_NAMES: Record<string, string> = {
+  nes: 'NES', snes: 'SNES', gb: 'Game Boy', gba: 'Game Boy Advance', genesis: 'Mega Drive',
+};
+
+/** The gamepad's WebSocket (the sign-in rides in the address, as with browsers). */
+export function padSocketUrl(box: Box): string {
+  return `${baseUrl(box.host).replace(/^http/, 'ws')}/api/pad?auth=${encodeURIComponent(`Bearer ${box.token}`)}`;
+}
 
 /** An item of the library, as the box hands it out (pictures by key). */
 export type LibItem = {
