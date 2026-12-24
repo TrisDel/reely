@@ -2,7 +2,8 @@ import QtQuick
 import Reely
 
 // Audio and subtitle choice during playback, Apple TV style: a panel that
-// slides up over the video, two columns, the current track ticked.
+// slides up over the video: audio, subtitles and the sleep timer, what's
+// chosen ticked.
 //   Left/Right   switch column       Up/Down   move
 //   Select       use this track      Back      close
 FocusScope {
@@ -14,7 +15,7 @@ FocusScope {
 
     function open(column) {
         isOpen = true
-        for (const l of [audioList, subsList]) {
+        for (const l of [audioList, subsList, sleepList]) {
             l.currentIndex = Math.max(0, selectedIndex(l.model))
             l.keepId = l.count > 0 ? l.model[l.currentIndex].id : -1
         }
@@ -32,6 +33,19 @@ FocusScope {
     }
 
     readonly property var audioModel: player ? player.audioTracks : []
+    // The sleep timer (ids: minutes; -1 at the end of this).
+    readonly property var sleepModel: {
+        const mode = Power.sleepMode
+        const left = Power.sleepMinutesLeft
+        return [
+            { id: 0, label: qsTr("Off"), detail: "", selected: mode === "" },
+            { id: 30, label: qsTr("30 minutes"), detail: "", selected: false },
+            { id: 60, label: qsTr("1 hour"), detail: "", selected: false },
+            { id: 90, label: qsTr("1½ hours"), detail: "", selected: false },
+            { id: 120, label: qsTr("2 hours"), detail: "", selected: false },
+            { id: -1, label: qsTr("At the end of this"), detail: "", selected: mode === "end" },
+        ].concat(mode === "timer" ? [{ id: -2, label: qsTr("%1 min left").arg(left), detail: qsTr("Set"), selected: true }] : [])
+    }
     // "Off" first; ticked when no subtitle track is selected.
     readonly property var subsModel: {
         const subs = player ? player.subtitleTracks : []
@@ -57,21 +71,20 @@ FocusScope {
         Row {
             x: Theme.margin
             y: 90 * Theme.s
-            spacing: 80 * Theme.s
+            spacing: 64 * Theme.s
 
             Column {
                 spacing: 18 * Theme.s
                 ColumnTitle { text: qsTr("Audio"); active: audioList.activeFocus }
                 Item {
-                    width: 720 * Theme.s
+                    width: 600 * Theme.s
                     height: 372 * Theme.s
                     TrackList {
                         id: audioList
                         onCloseRequested: root.close()
                         model: root.audioModel
                         onChosen: t => root.player.pickAudioTrack(t.id)
-                        onMoveAcross: subsList.forceActiveFocus()
-                        acrossKey: Qt.Key_Right
+                        rightList: subsList
                     }
                 }
             }
@@ -79,15 +92,34 @@ FocusScope {
                 spacing: 18 * Theme.s
                 ColumnTitle { text: qsTr("Subtitles"); active: subsList.activeFocus }
                 Item {
-                    width: 720 * Theme.s
+                    width: 600 * Theme.s
                     height: 372 * Theme.s
                     TrackList {
                         id: subsList
                         onCloseRequested: root.close()
                         model: root.subsModel
                         onChosen: t => root.player.pickSubtitleTrack(t.id)
-                        onMoveAcross: audioList.forceActiveFocus()
-                        acrossKey: Qt.Key_Left
+                        leftList: audioList
+                        rightList: Updater.supported ? sleepList : null
+                    }
+                }
+            }
+            Column {
+                spacing: 18 * Theme.s
+                visible: Updater.supported   // switching off goes through the updater's helper
+                ColumnTitle { text: qsTr("Sleep timer"); active: sleepList.activeFocus }
+                Item {
+                    width: 420 * Theme.s
+                    height: 372 * Theme.s
+                    TrackList {
+                        id: sleepList
+                        onCloseRequested: root.close()
+                        model: root.sleepModel
+                        onChosen: t => {
+                            if (t.id === -1) Power.setSleepAtEnd()
+                            else if (t.id >= 0) Power.setSleepMinutes(t.id)
+                        }
+                        leftList: subsList
                     }
                 }
             }
@@ -106,9 +138,9 @@ FocusScope {
     component TrackList: ListView {
         id: lv
         signal chosen(var track)
-        signal moveAcross()
         signal closeRequested()
-        property int acrossKey: Qt.Key_Right
+        property Item leftList: null
+        property Item rightList: null
         // Choosing a track updates mpv's track list, which replaces this
         // model; stay on the same track rather than jumping to the top.
         property int keepId: -1
@@ -129,8 +161,8 @@ FocusScope {
         Keys.onPressed: event => {
             const t = model[currentIndex]
             if (Theme.isSelect(event.key) && t) { keepId = t.id; chosen(t) }
-            else if (event.key === acrossKey) moveAcross()
-            else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {}
+            else if (event.key === Qt.Key_Left) { if (leftList) leftList.forceActiveFocus() }
+            else if (event.key === Qt.Key_Right) { if (rightList) rightList.forceActiveFocus() }
             else if (Theme.isBack(event.key) || Theme.isMenu(event.key)) closeRequested()
             else return
             event.accepted = true

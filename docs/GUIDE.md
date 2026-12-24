@@ -134,6 +134,8 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `GET /api/remote/artwork` | the playing item's picture |
 | `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
 | `POST /api/power/shutdown` | switch the box off (what plays stops first; not while updating) |
+| `GET /api/power`, `POST /api/power/sleep` `{"minutes"}` or `{"end": true}`, `/idle` `{"hours"}`, `/stay` | the sleep timer, shutting down when nothing happens, and the last minute's "stay on" |
+| `GET /api/backup`, `POST /api/backup/restore` | a backup file (settings, sign-ins, saves, covers); restoring restarts reely |
 | `GET /api/library/home`, `/items/ID`, `/item/ID?season=N`, `/search?q=`, `/image/KEY` | the library, from the media server reely is signed in to (pictures by key, only ones handed out) |
 | `POST /api/library/play`, `/played`, `/favorite` | `{"id", "fromStart"}` plays it on the TV; watched, favourite (items the phone was shown) |
 

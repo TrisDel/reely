@@ -5,6 +5,33 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.22.0
+A sleep timer, switching off when nothing happens, switching on from the
+phone, and backups.
+- Sleep timer: 30 minutes, 1, 1½ or 2 hours, or at the end of what plays.
+  While watching: hold OK → the third column, Sleep timer. Also in the TV
+  tile's menu (with the time left), the app's box menu and the web page.
+- Shut down when nothing happens: never (as before), or after 2, 4 or 6
+  hours with nothing playing, no remote and no game (web page → The box).
+- Either way the TV counts down a minute first ("Shutting down in 0:58 ·
+  press any button to stay on"); the app shows it too, with Stay on.
+- Turn on from the phone (Android): when the app can't reach the box it
+  offers Turn on (Wake-on-LAN). The box switches Wake-on-LAN on for its
+  wired network card at each start (reely-wol.service, ethtool) and tells
+  the app its MAC address (/api/info "wake"). The box's BIOS must allow
+  waking from the network, once; Wi-Fi rarely wakes a box. On iPhone this
+  needs Apple's multicast entitlement first.
+- Backup and restore (web page → Backup): one file with reely's settings,
+  server sign-ins, paired phones, game saves and save states, and chosen
+  covers; restoring checks every name in it first, writes them back and
+  restarts reely. Not in it: the games themselves and screensaver videos.
+- For the app and others: GET /api/power, POST /api/power/sleep, /idle,
+  /stay; GET /api/backup, POST /api/backup/restore.
+
+## App 1.3.0
+- The box's menu: Sleep timer. The remote: Turn on when the box is off
+  (Android), and Stay on during the last minute.
+
 ## 0.21.0
 Shut down the box from the TV, the phone or the web page.
 - TV: hold OK on the TV tile → Shut down, then confirm (Cancel is

@@ -14,6 +14,7 @@ class GameLibrary;
 class Installer;
 class Updater;
 class LibraryApi;
+class Power;
 class PadHub;
 class RemoteControl;
 
@@ -56,6 +57,8 @@ public:
     // The live stick's installer (/api/install); registers itself likewise.
     static void setInstaller(Installer *installer) { s_installer = installer; }
     static Installer *installer() { return s_installer; }
+    static void setPower(Power *power) { s_power = power; }
+    static Power *power() { return s_power; }
     static void setLibrary(LibraryApi *library) { s_library = library; }
     static LibraryApi *library() { return s_library; }
     static void setUpdater(Updater *updater) { s_updater = updater; }
@@ -92,6 +95,10 @@ private:
     QHttpServerResponse setUpGames(const QHttpServerRequest &request) const;
     // Installing from the live stick (/api/install...).
     QHttpServerResponse updateAction(const QString &action) const;
+    QHttpServerResponse powerStatus() const;
+    QHttpServerResponse backup() const;
+    QHttpServerResponse restoreBackup(const QHttpServerRequest &request);
+    QHttpServerResponse powerAction(const QString &action, const QHttpServerRequest &request) const;
     // /api/library/...: answered once the media server has (a future).
     using LibraryCall = std::function<void(std::function<void(int, QJsonObject)>)>;
     QFuture<QHttpServerResponse> libraryCall(const QHttpServerRequest &request, LibraryCall call);
@@ -140,6 +147,7 @@ private:
     static GameLibrary *s_games;
     static Installer *s_installer;
     static LibraryApi *s_library;
+    static Power *s_power;
     static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;

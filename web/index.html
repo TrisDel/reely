@@ -496,8 +496,26 @@
       </div>
       <div class="group" id="powerGroup" hidden>
         <h3>The box</h3>
+        <label class="setting inline"><span>Sleep timer <span class="small" id="sleepLeft"></span></span>
+          <select id="sleepPick">
+            <option value="0">Off</option><option value="30">30 minutes</option><option value="60">1 hour</option>
+            <option value="90">1½ hours</option><option value="120">2 hours</option><option value="end">At the end of what plays</option>
+          </select></label>
+        <label class="setting inline"><span>Shut down when nothing happens</span>
+          <select id="idlePick">
+            <option value="0">Never</option><option value="2">After 2 hours</option>
+            <option value="4">After 4 hours</option><option value="6">After 6 hours</option>
+          </select></label>
+        <p class="small" style="text-align:left">"Nothing happens": nothing playing, no remote, no game. The TV counts down a minute first; any button keeps it on.</p>
         <button class="listbtn bad" id="shutDown">Shut down the box</button>
         <p class="small" style="text-align:left">Start it again with its power button.</p>
+      </div>
+      <div class="group">
+        <h3>Backup</h3>
+        <button class="listbtn" id="backupGet">Download a backup</button>
+        <button class="listbtn" id="backupPut">Restore from a backup…</button>
+        <input type="file" id="backupFile" accept=".json,application/json" hidden>
+        <p class="small" style="text-align:left">Settings, server sign-ins, paired phones, game saves and chosen covers (not the games themselves). The file holds your sign-ins: keep it somewhere safe.</p>
       </div>
       <button class="wide ghost" id="restart">Restart reely to apply changes</button>
       <p class="small" id="version"></p>
@@ -1216,6 +1234,58 @@ $("save").addEventListener("click", async () => {
     toast("Saved. Restart reely to use the new settings.")
     loadSettings()
   } catch (e) { toast("Not saved: " + e.message) }
+})
+
+// The sleep timer and "when nothing happens".
+function showPower(p) {
+  const s = p.sleep || {}
+  $("sleepPick").value = s.mode === "end" ? "end" : s.mode === "timer" ? "" : "0"
+  $("sleepLeft").textContent = s.mode === "timer" ? "· " + s.minutesLeft + " min left" : s.mode === "end" ? "· set" : ""
+  if (s.mode === "timer" && !$("sleepPick").value) $("sleepPick").selectedIndex = -1
+  $("idlePick").value = String(p.idleHours || 0)
+  if (!$("idlePick").value) $("idlePick").selectedIndex = -1   // a value set elsewhere
+}
+async function loadPower() {
+  try { showPower(await api("/api/power")) } catch (e) { /* the box line says so */ }
+}
+$("sleepPick").addEventListener("change", async () => {
+  const v = $("sleepPick").value
+  try {
+    showPower(await api("/api/power/sleep", { method: "POST", json: v === "end" ? { end: true } : { minutes: Number(v) } }))
+    toast(v === "0" ? "Sleep timer off" : "Sleep timer set")
+  } catch (e) { toast("Couldn't set it: " + e.message) }
+})
+$("idlePick").addEventListener("change", async () => {
+  try { showPower(await api("/api/power/idle", { method: "POST", json: { hours: Number($("idlePick").value) } })); toast("Saved") }
+  catch (e) { toast("Couldn't save it: " + e.message) }
+})
+
+// Backup: a file to keep; restoring it writes everything back and restarts reely.
+$("backupGet").addEventListener("click", async () => {
+  try {
+    const r = await fetch("/api/backup", { headers: authHeader() })
+    if (!r.ok) throw new Error("HTTP " + r.status)
+    const blob = await r.blob()
+    const a = el("a", { href: URL.createObjectURL(blob) })
+    a.download = "reely-backup-" + new Date().toISOString().slice(0, 10) + ".json"
+    document.body.append(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+  } catch (e) { toast("Couldn't make a backup: " + e.message) }
+})
+$("backupPut").addEventListener("click", () => $("backupFile").click())
+$("backupFile").addEventListener("change", async () => {
+  const file = $("backupFile").files[0]
+  $("backupFile").value = ""
+  if (!file) return
+  if (!confirm("Restore " + file.name + "? This box's settings and sign-ins are replaced by the ones in it, and reely restarts.")) return
+  try {
+    const r = await fetch("/api/backup/restore", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeader()), body: await file.text() })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status)
+    $("drawer").hidden = true
+    toast("Restored. reely restarts…")
+    setOnline(false)
+  } catch (e) { toast("Couldn't restore it: " + e.message) }
 })
 
 $("shutDown").addEventListener("click", async () => {
@@ -1990,6 +2060,7 @@ async function loadUpdateLine() {
     upd = await api("/api/update")
     $("updateGroup").hidden = !upd.supported
     $("powerGroup").hidden = !upd.supported
+    if (upd.supported) loadPower()
     if (!upd.supported) return
     $("updateVersion").textContent = upd.current
     $("updateLine").textContent = updateSummary(upd)

@@ -10,6 +10,7 @@
 #include <QNetworkReply>
 #include <QSignalSpy>
 #include <QSettings>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTest>
 #include <QTimer>
@@ -23,6 +24,7 @@
 #include "core/AudioLevel.h"
 #include "core/Installer.h"
 #include "core/Updater.h"
+#include "core/Power.h"
 #include "ui/BoxInfo.h"
 #include "games/GameLibrary.h"
 #include "input/RemoteControl.h"
@@ -388,6 +390,13 @@ private slots:
         QCOMPARE(i.value("app").toString(), QStringLiteral("reely"));
         QCOMPARE(i.value("api").toInt(), 1);
         QVERIFY(!i.value("name").toString().isEmpty());
+        // Waking it: where there's a default route, its card's MAC address.
+        if (i.contains("wake")) {
+            const QJsonObject w = i.value("wake").toObject();
+            QVERIFY(QRegularExpression("^([0-9a-f]{2}:){5}[0-9a-f]{2}$").match(w.value("mac").toString()).hasMatch());
+            QVERIFY(w.value("wired").isBool());
+            qInfo("wake: %s", QJsonDocument(w).toJson(QJsonDocument::Compact).constData());
+        }
 
         // No code on the TV yet: nothing pairs without the password.
         WebServer::dropPairingCode();
@@ -449,6 +458,156 @@ private slots:
         m_auth = saved;
         QSettings().remove("web/password");
         WebServer::reloadLogin();
+    }
+
+    // Power: the sleep timer, "when nothing happens", the last minute (any
+    // activity keeps the box on), and shutDownNow at zero. Short waits here.
+    void power()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QTemporaryDir dir;
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());   // its setting is saved
+        Power p;
+        p.setTimings(3, 1500);   // a 3 s last minute; an "hour" of 1.5 s
+        QSignalSpy off(&p, &Power::shutDownNow);
+
+        QScopedPointer<QNetworkReply> anon(request("/api/power", "GET", {}, false));
+        QCOMPARE(code(anon.data()), 401);
+        QScopedPointer<QNetworkReply> st(request("/api/power"));
+        QJsonObject o = json(st.data());
+        QCOMPARE(o.value("sleep").toObject().value("mode").toString(), QString());
+        QCOMPARE(o.value("idleHours").toInt(), 0);
+
+        // The sleep timer: set, shown, off.
+        QScopedPointer<QNetworkReply> set(request("/api/power/sleep", "POST", R"({"minutes":30})"));
+        o = json(set.data());
+        QCOMPARE(o.value("sleep").toObject().value("mode").toString(), QStringLiteral("timer"));
+        QCOMPARE(o.value("sleep").toObject().value("minutesLeft").toInt(), 30);
+        QScopedPointer<QNetworkReply> bad(request("/api/power/sleep", "POST", R"({"minutes":-5})"));
+        QCOMPARE(code(bad.data()), 400);
+        QScopedPointer<QNetworkReply> clear(request("/api/power/sleep", "POST", R"({"minutes":0})"));
+        QCOMPARE(json(clear.data()).value("sleep").toObject().value("mode").toString(), QString());
+
+        // At the end of what plays: the last minute starts when it ends; a
+        // button press keeps the box on (and the timer is done).
+        QScopedPointer<QNetworkReply> end(request("/api/power/sleep", "POST", R"({"end":true})"));
+        QCOMPARE(json(end.data()).value("sleep").toObject().value("mode").toString(), QStringLiteral("end"));
+        p.playbackEnded();
+        QVERIFY(p.warning());
+        QCOMPARE(p.warningReason(), QStringLiteral("sleep"));
+        QScopedPointer<QNetworkReply> stay(request("/api/power/stay", "POST"));
+        QCOMPARE(code(stay.data()), 200);
+        QVERIFY(!p.warning());
+        QCOMPARE(p.sleepMode(), QString());
+
+        // Nobody presses: switched off at zero.
+        p.setSleepAtEnd();
+        p.playbackEnded();
+        QTRY_COMPARE_WITH_TIMEOUT(off.count(), 1, 6000);
+        QVERIFY(!p.warning());
+
+        // When nothing happens: not while busy (watching), then the last minute.
+        QScopedPointer<QNetworkReply> idle(request("/api/power/idle", "POST", R"({"hours":1})"));
+        QCOMPARE(json(idle.data()).value("idleHours").toInt(), 1);
+        QCOMPARE(QSettings().value("power/idleHours").toInt(), 1);
+        QScopedPointer<QNetworkReply> badIdle(request("/api/power/idle", "POST", R"({"hours":99})"));
+        QCOMPARE(code(badIdle.data()), 400);
+        p.setBusy(true);
+        QTest::qWait(2500);
+        QVERIFY(!p.warning());
+        p.setBusy(false);
+        QTRY_VERIFY_WITH_TIMEOUT(p.warning(), 4000);
+        QCOMPARE(p.warningReason(), QStringLiteral("idle"));
+        p.activity();
+        QVERIFY(!p.warning());
+        QCOMPARE(off.count(), 1);
+        QScopedPointer<QNetworkReply> never(request("/api/power/idle", "POST", R"({"hours":0})"));
+        QCOMPARE(json(never.data()).value("idleHours").toInt(), 0);
+        QTest::qWait(2000);
+        QVERIFY(!p.warning());
+        QScopedPointer<QNetworkReply> unknown(request("/api/power/explode", "POST"));
+        QCOMPARE(code(unknown.data()), 404);
+        qunsetenv("XDG_CONFIG_HOME");
+    }
+
+    // Backup: settings, saves, states and covers in one file; restoring
+    // checks every name first (nothing outside those places), writes them
+    // back and restarts reely.
+    void backupAndRestore()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        QTemporaryDir home;
+        const QByteArray oldHome = qgetenv("HOME"), oldConfig = qgetenv("XDG_CONFIG_HOME"), oldData = qgetenv("XDG_DATA_HOME");
+        qputenv("HOME", home.path().toUtf8());
+        qputenv("XDG_CONFIG_HOME", home.filePath(".config").toUtf8());
+        qputenv("XDG_DATA_HOME", home.filePath(".local/share").toUtf8());
+        auto put = [&](const QString &rel, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(home.filePath(rel)).absolutePath());
+            QFile f(home.filePath(rel));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(data);
+        };
+        auto get = [&](const QString &rel) {
+            QFile f(home.filePath(rel));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        { QSettings s; s.setValue("test/server", "jellyfin.lan"); s.sync(); }
+        put(".config/retroarch/saves/Mario.srm", "SAVE1");
+        put(".config/retroarch/states/snes/Mario.state", "STATE1");
+        // (Qt's test mode keeps settings and data in its own folders: ask it.)
+        const QString artFile = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                                + "/reely/boxart/snes/Mario.png";
+        const QString confFile = QSettings().fileName();
+        QDir().mkpath(QFileInfo(artFile).absolutePath());
+        { QFile f(artFile); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("PNG1"); }
+        auto read = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+        put("games/snes/Mario.sfc", "ROM: not in a backup");
+
+        QScopedPointer<QNetworkReply> anon(request("/api/backup", "GET", {}, false));
+        QCOMPARE(code(anon.data()), 401);
+        QScopedPointer<QNetworkReply> dl(request("/api/backup"));
+        QCOMPARE(code(dl.data()), 200);
+        QVERIFY(dl->rawHeader("Content-Disposition").startsWith("attachment; filename=\"reely-backup-"));
+        const QByteArray file = dl->readAll();
+        const QJsonObject files = QJsonDocument::fromJson(file).object().value("files").toObject();
+        const QStringList names = files.keys();
+        QCOMPARE(QSet<QString>(names.cbegin(), names.cend()),
+                 (QSet<QString>{"settings", "saves/Mario.srm", "states/snes/Mario.state", "boxart/snes/Mario.png"}));
+        QVERIFY(QByteArray::fromBase64(files.value("settings").toString().toLatin1()).contains("jellyfin.lan"));
+
+        // On a "new box": nothing there; restore it.
+        QDir(home.filePath(".config")).removeRecursively();
+        QFile::remove(artFile);
+        QFile::remove(confFile);
+        QSignalSpy restarting(m_server, &WebServer::restartRequested);
+        QScopedPointer<QNetworkReply> back(request("/api/backup/restore", "POST", file));
+        QCOMPARE(code(back.data()), 200);
+        QCOMPARE(get(".config/retroarch/saves/Mario.srm"), QByteArray("SAVE1"));
+        QCOMPARE(get(".config/retroarch/states/snes/Mario.state"), QByteArray("STATE1"));
+        QCOMPARE(read(artFile), QByteArray("PNG1"));
+        QVERIFY(read(confFile).contains("jellyfin.lan"));
+        QVERIFY(restarting.wait(3000));
+
+        // Refused, and nothing written: not a backup, damaged, or a name
+        // outside the places a backup holds.
+        auto refused = [&](const QByteArray &body) {
+            QScopedPointer<QNetworkReply> r(request("/api/backup/restore", "POST", body));
+            return code(r.data()) == 400;
+        };
+        QVERIFY(refused("not json"));
+        QVERIFY(refused(R"({"files":{}})"));
+        QVERIFY(refused(R"({"reely-backup":1,"files":{"saves/x.srm":"U0FWRQ=="}})"));          // no settings
+        QVERIFY(refused(R"({"reely-backup":1,"files":{"settings":"eA==","saves/../../.bashrc":"eA=="}})"));
+        QVERIFY(refused(R"({"reely-backup":1,"files":{"settings":"eA==","games/snes/x.sfc":"eA=="}})"));
+        QVERIFY(refused(R"({"reely-backup":1,"files":{"settings":"eA==","saves":"eA=="}})"));
+        QVERIFY(refused(R"({"reely-backup":1,"files":{"settings":"!!!not base64"}})"));
+        QVERIFY(!QFile::exists(home.filePath(".bashrc")));
+        QVERIFY(read(confFile).contains("jellyfin.lan"));   // untouched by the refused ones
+
+        qputenv("HOME", oldHome);
+        oldConfig.isEmpty() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", oldConfig);
+        oldData.isEmpty() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", oldData);
     }
 
     // The phone app's library: signed in only; answers that come later; a

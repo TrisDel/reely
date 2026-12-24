@@ -8,6 +8,7 @@
 #include "core/DisplayMode.h"
 #include "core/Installer.h"
 #include "core/Updater.h"
+#include "core/Power.h"
 #include "input/RemoteControl.h"
 #include "library/LibraryClient.h"
 #ifdef REEL_WEB
@@ -77,12 +78,15 @@ int main(int argc, char *argv[])
     WebServer::setLibrary(&phoneLibrary);
     // On the live stick, the page installs reely on the box (registers itself).
     engine.singletonInstance<Installer *>("Reely", "Installer");
-    engine.singletonInstance<Updater *>("Reely", "Updater");
     // The management UI: a phone/browser on the LAN configures the box.
     // Does nothing when [web] enabled=false in reely.conf.
     WebServer webServer;
     QObject::connect(&webServer, &WebServer::restartRequested, &app, [] { QCoreApplication::exit(0); });
 #endif
+    // The sleep timer and "when nothing happens" end in the same shutdown.
+    auto *updater = engine.singletonInstance<Updater *>("Reely", "Updater");
+    auto *power = engine.singletonInstance<Power *>("Reely", "Power");
+    QObject::connect(power, &Power::shutDownNow, updater, [updater] { updater->shutDownBox(); });
 
     return app.exec();
 }

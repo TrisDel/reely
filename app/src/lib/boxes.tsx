@@ -10,7 +10,7 @@ const LIST_KEY = 'reely.boxes';
 const LAST_KEY = 'reely.lastBox';
 const tokenKey = (id: string) => `reely.token.${id}`;
 
-type Stored = { id: string; name: string; host: string };
+type Stored = { id: string; name: string; host: string; wake?: Box['wake'] };
 
 type BoxesValue = {
   loaded: boolean;
@@ -19,7 +19,7 @@ type BoxesValue = {
   get(id: string): Box | undefined;
   /** A newly paired box (or the same box paired again: same name and address). */
   add(box: Omit<Box, 'id'>): Promise<Box>;
-  update(id: string, change: Partial<Pick<Box, 'name' | 'host' | 'token'>>): Promise<void>;
+  update(id: string, change: Partial<Pick<Box, 'name' | 'host' | 'token' | 'wake'>>): Promise<void>;
   remove(id: string): Promise<void>;
   setLast(id: string): void;
 };
@@ -53,7 +53,7 @@ export function BoxesProvider({ children }: { children: ReactNode }) {
 
   const save = useCallback(async (next: Box[]) => {
     setBoxes(next);
-    const list: Stored[] = next.map(({ id, name, host }) => ({ id, name, host }));
+    const list: Stored[] = next.map(({ id, name, host, wake }) => ({ id, name, host, ...(wake ? { wake } : {}) }));
     await SecureStore.setItemAsync(LIST_KEY, JSON.stringify(list));
   }, []);
 

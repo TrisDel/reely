@@ -7,11 +7,14 @@
 #include "core/Installer.h"
 #include "core/Updater.h"
 #include "LibraryApi.h"
+#include "core/Power.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDirIterator>
+#include <QStandardPaths>
 #include <QRandomGenerator>
 #include <QFile>
 #include <QHttpServer>
@@ -25,6 +28,8 @@
 #include <QJsonParseError>
 #include <QPromise>
 #include <QRegularExpression>
+#include <QNetworkInterface>
+#include <QSaveFile>
 #include <QSettings>
 #include <QCoreApplication>
 #include <QSysInfo>
@@ -181,10 +186,25 @@ WebServer::WebServer(QObject *parent)
                     [this](const QHttpServerRequest &request) {
                         return authed(request, [this, &request] { return setUpGames(request); });
                     });
-    // Switch the box off (the player stops first; refused while updating).
-    m_server->route(QStringLiteral("/api/power/shutdown"), QHttpServerRequest::Method::Post,
+    // Backup: settings and sign-ins, game saves, chosen covers, as one file;
+    // restoring writes them back and restarts reely.
+    m_server->route(QStringLiteral("/api/backup"), QHttpServerRequest::Method::Get,
                     [this](const QHttpServerRequest &request) {
-                        return authed(request, [&] { return updateAction(QStringLiteral("shutdown")); });
+                        return authed(request, [&] { return backup(); });
+                    });
+    m_server->route(QStringLiteral("/api/backup/restore"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return restoreBackup(request); });
+                    });
+    // Power: the sleep timer, "when nothing happens", the last minute's
+    // "stay on", and switching the box off (what plays stops first).
+    m_server->route(QStringLiteral("/api/power"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return powerStatus(); });
+                    });
+    m_server->route(QStringLiteral("/api/power/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return powerAction(action, request); });
                     });
     // Updates: what's there, look now, install, restart the box.
     m_server->route(QStringLiteral("/api/update"), QHttpServerRequest::Method::Get,
@@ -398,6 +418,7 @@ GameLibrary *WebServer::s_games = nullptr;
 Installer *WebServer::s_installer = nullptr;
 Updater *WebServer::s_updater = nullptr;
 LibraryApi *WebServer::s_library = nullptr;
+Power *WebServer::s_power = nullptr;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -792,6 +813,165 @@ QHttpServerResponse WebServer::updateAction(const QString &action) const
     return QHttpServerResponse(QJsonObject{{"ok", true}});
 }
 
+// ---------------------------------------------------------------- backup
+
+namespace {
+
+constexpr qint64 kBackupMax = 64 * 1024 * 1024;
+
+// What a backup holds, by the name it has in the file: "settings" is
+// reely.conf; the others are folders whose files (no deeper than a few
+// levels) go in by their relative path.
+struct BackupPlace { const char *name; QString path; bool folder; };
+
+QList<BackupPlace> backupPlaces()
+{
+    const QString retro = QDir::home().filePath(QStringLiteral(".config/retroarch"));
+    return {
+        {"settings", QSettings().fileName(), false},
+        {"saves", retro + QStringLiteral("/saves"), true},
+        {"states", retro + QStringLiteral("/states"), true},
+        {"boxart", QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/boxart"), true},
+    };
+}
+
+// "saves/Super Mario World.srm": a known place and a plain relative path.
+bool backupNameOk(const QString &name, QString *place, QString *rest)
+{
+    const qsizetype slash = name.indexOf(QLatin1Char('/'));
+    *place = slash < 0 ? name : name.left(slash);
+    *rest = slash < 0 ? QString() : name.mid(slash + 1);
+    if (name.size() > 300 || name.contains(QLatin1Char('\\')) || name.contains(QChar(0)))
+        return false;
+    for (const QString &part : rest->split(QLatin1Char('/'), Qt::KeepEmptyParts))
+        if (!rest->isEmpty() && (part.isEmpty() || part == QLatin1String(".") || part == QLatin1String("..")))
+            return false;
+    for (const BackupPlace &p : backupPlaces())
+        if (*place == QLatin1String(p.name))
+            return p.folder ? !rest->isEmpty() : rest->isEmpty();
+    return false;
+}
+
+} // namespace
+
+QHttpServerResponse WebServer::backup() const
+{
+    QSettings().sync();   // what's set is in the file
+    QJsonObject files;
+    qint64 total = 0;
+    for (const BackupPlace &p : backupPlaces()) {
+        auto add = [&](const QString &name, const QString &path) {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly) || f.size() > kBackupMax - total)
+                return;
+            const QByteArray data = f.readAll();
+            total += data.size();
+            files.insert(name, QString::fromLatin1(data.toBase64()));
+        };
+        if (!p.folder) {
+            add(QString::fromLatin1(p.name), p.path);
+            continue;
+        }
+        QDirIterator it(p.path, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            add(QString::fromLatin1(p.name) + QLatin1Char('/') + QDir(p.path).relativeFilePath(path), path);
+        }
+    }
+    const QJsonObject out{
+        {"reely-backup", 1},
+        {"version", QStringLiteral(REEL_VERSION)},
+        {"created", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+        {"files", files},
+    };
+    QHttpServerResponse response("application/json", QJsonDocument(out).toJson(QJsonDocument::Compact));
+    QHttpHeaders headers = response.headers();
+    headers.replaceOrAppend(QHttpHeaders::WellKnownHeader::ContentDisposition,
+                            QByteArray("attachment; filename=\"reely-backup-")
+                                + QDate::currentDate().toString(Qt::ISODate).toLatin1() + "\".json\"");
+    headers.replaceOrAppend(QHttpHeaders::WellKnownHeader::CacheControl, "no-store");
+    response.setHeaders(std::move(headers));
+    return response;
+}
+
+// POST /api/backup/restore  (the backup file as it was downloaded)
+QHttpServerResponse WebServer::restoreBackup(const QHttpServerRequest &request)
+{
+    if (request.body().size() > kBackupMax * 4 / 3 + 65536)
+        return jsonError("that file is too large to be a reely backup", QHttpServerResponse::StatusCode::PayloadTooLarge);
+    QJsonParseError err;
+    const QJsonObject doc = QJsonDocument::fromJson(request.body(), &err).object();
+    if (err.error != QJsonParseError::NoError || doc.value(QStringLiteral("reely-backup")).toInt() != 1
+        || !doc.value(QStringLiteral("files")).isObject())
+        return jsonError("that isn't a reely backup", QHttpServerResponse::StatusCode::BadRequest);
+    const QJsonObject files = doc.value(QStringLiteral("files")).toObject();
+    if (!files.contains(QStringLiteral("settings")))
+        return jsonError("that backup has no settings in it", QHttpServerResponse::StatusCode::BadRequest);
+    // Everything checked first: a bad name changes nothing.
+    QList<QPair<QString, QByteArray>> writes;
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        QString place, rest;
+        if (!backupNameOk(it.key(), &place, &rest) || !it.value().isString())
+            return jsonError("that backup holds something reely doesn't restore", QHttpServerResponse::StatusCode::BadRequest);
+        QString path;
+        for (const BackupPlace &p : backupPlaces())
+            if (place == QLatin1String(p.name))
+                path = p.folder ? p.path + QLatin1Char('/') + rest : p.path;
+        auto data = QByteArray::fromBase64Encoding(it.value().toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+        if (!data)
+            return jsonError("that backup is damaged", QHttpServerResponse::StatusCode::BadRequest);
+        writes.append({path, *data});
+    }
+    for (const auto &[path, data] : writes) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QSaveFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit())
+            return jsonError("couldn't write it all back (disk full?)", QHttpServerResponse::StatusCode::InternalServerError);
+    }
+    qInfo("reely: restored a backup (%lld files, made by reely %s)", qlonglong(writes.size()),
+          qPrintable(doc.value(QStringLiteral("version")).toString()));
+    // The settings file changed under this process: start again with it.
+    QTimer::singleShot(800, this, [this] { emit restartRequested(); });
+    return QHttpServerResponse(QJsonObject{{"ok", true}, {"restarting", true}, {"files", int(writes.size())}});
+}
+
+QHttpServerResponse WebServer::powerStatus() const
+{
+    QJsonObject out = s_power ? QJsonObject::fromVariantMap(s_power->status()) : QJsonObject();
+    out.insert(QStringLiteral("canShutDown"), s_updater && s_updater->supported());
+    return QHttpServerResponse(out);
+}
+
+// POST /api/power/shutdown                       now (what plays stops first)
+// POST /api/power/sleep   {"minutes": 30} | {"minutes": 0} (off) | {"end": true}
+// POST /api/power/idle    {"hours": 0 | 1 … 24}
+// POST /api/power/stay                           stop the last minute's countdown
+QHttpServerResponse WebServer::powerAction(const QString &action, const QHttpServerRequest &request) const
+{
+    if (action == QLatin1String("shutdown"))
+        return updateAction(QStringLiteral("shutdown"));
+    if (!s_power)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonObject body = bodyObject(request);
+    if (action == QLatin1String("sleep")) {
+        if (body.value(QStringLiteral("end")).toBool())
+            s_power->setSleepAtEnd();
+        else if (!body.value(QStringLiteral("minutes")).isDouble()
+                 || !s_power->setSleepMinutes(body.value(QStringLiteral("minutes")).toInt()))
+            return jsonError("expected {\"minutes\": 0 … 600} or {\"end\": true}",
+                             QHttpServerResponse::StatusCode::BadRequest);
+    } else if (action == QLatin1String("idle")) {
+        if (!body.value(QStringLiteral("hours")).isDouble()
+            || !s_power->setIdleHours(body.value(QStringLiteral("hours")).toInt()))
+            return jsonError("expected {\"hours\": 0 … 24}", QHttpServerResponse::StatusCode::BadRequest);
+    } else if (action == QLatin1String("stay")) {
+        s_power->activity();
+    } else {
+        return jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound);
+    }
+    return powerStatus();
+}
+
 QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) const
 {
     if (!s_remote)
@@ -862,6 +1042,10 @@ QHttpServerResponse WebServer::remoteState() const
     // A game on the TV: what, and who plays (the phone's "Play along").
     const QJsonObject game = m_pads ? m_pads->gameState() : QJsonObject();
     state[QStringLiteral("game")] = game.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(game);
+    // The last minute before switching off: the app offers "Stay on".
+    if (s_power && s_power->warning())
+        state.insert(QStringLiteral("power"), QJsonObject{{"warningSeconds", s_power->warningSeconds()},
+                                                           {"warningReason", s_power->warningReason()}});
     return QHttpServerResponse(state);
 }
 
@@ -1081,12 +1265,47 @@ QFuture<QHttpServerResponse> WebServer::libraryAction(const QHttpServerRequest &
     });
 }
 
+namespace {
+// For Wake-on-LAN: the network card the box reaches the network with (the
+// default route's), its MAC address, and its network's broadcast address.
+// {} when unknown. "wired": false for Wi-Fi, which rarely wakes a box.
+QJsonObject wakeInfo()
+{
+    QFile routes(QStringLiteral("/proc/net/route"));
+    QString iface;
+    if (routes.open(QIODevice::ReadOnly)) {
+        routes.readLine();   // the header
+        while (!routes.atEnd()) {
+            const QList<QByteArray> f = routes.readLine().simplified().split(' ');
+            if (f.size() > 2 && f.at(1) == "00000000") {   // destination 0.0.0.0: the default route
+                iface = QString::fromLatin1(f.at(0));
+                break;
+            }
+        }
+    }
+    const QNetworkInterface nic = QNetworkInterface::interfaceFromName(iface);
+    const QString mac = nic.hardwareAddress().toLower();
+    if (!nic.isValid() || mac.size() != 17 || mac == QLatin1String("00:00:00:00:00:00"))
+        return {};
+    QString broadcast;
+    for (const QNetworkAddressEntry &e : nic.addressEntries())
+        if (e.ip().protocol() == QAbstractSocket::IPv4Protocol && !e.broadcast().isNull())
+            broadcast = e.broadcast().toString();
+    return {{"mac", mac}, {"broadcast", broadcast},
+            {"wired", !QFileInfo::exists(QStringLiteral("/sys/class/net/%1/wireless").arg(iface))}};
+}
+} // namespace
+
 QHttpServerResponse WebServer::info() const
 {
-    // Nothing secret: what a box on the network says about itself.
-    return QHttpServerResponse(QJsonObject{
+    // Nothing secret: what a box on the network says about itself (its MAC
+    // address is on the network anyway; the app needs it to switch it on).
+    QJsonObject out{
         {"app", "reely"}, {"version", QCoreApplication::applicationVersion()}, {"api", 1},
-        {"name", QSysInfo::machineHostName()}});
+        {"name", QSysInfo::machineHostName()}};
+    if (const QJsonObject wake = wakeInfo(); !wake.isEmpty())
+        out.insert(QStringLiteral("wake"), wake);
+    return QHttpServerResponse(out);
 }
 
 QString WebServer::newPairingCode()

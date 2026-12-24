@@ -394,3 +394,31 @@ MultiEffect on QML_IMPORT_PATH.
 
 Long development via a ~40-patch series; full story in `git log`. The test
 suite is the safety net — run it before every image build.
+
+## Power and backups (0.21.0, 0.22.0)
+- Shut down: Updater::shutDownBox() emits aboutToShutDown (Main.qml stops
+  the player, shows "Shutting down…"), then after 2 s sends "poweroff" to
+  reely-update-helper (systemctl --no-block poweroff). Refused while an
+  install is asked for or at work (a waiting check may be replaced).
+- src/core/Power (QML singleton): the sleep timer ("timer" with an end
+  time, or "end": Main.qml calls playbackEnded() when the player closes),
+  "when nothing happens" (power/idleHours in reely.conf; idle = no
+  activity() and not busy, busy = playing unpaused, a game, installing or
+  updating), and the 60 s warning (any key: userActivity → activity()). At
+  zero: shutDownNow → Updater::shutDownBox (main.cpp). Tests use
+  setTimings(). The remote state carries "power" during the warning.
+- Wake-on-LAN: reely-setup writes reely-wol.service (ethtool -s IFACE wol
+  g for wired, real NICs at each boot; $$ escapes in the unit). /api/info
+  "wake": the default route's NIC (/proc/net/route), MAC, broadcast,
+  wired. App: modules/reely-wake, a local Expo module, Android only
+  (Kotlin DatagramSocket broadcast, ports 9 and 7); on iOS
+  requireOptionalNativeModule gives null (needs Apple's multicast
+  entitlement; add platforms "apple" + Swift + the entitlement once
+  granted). The Kotlin hasn't been compiled here (no Android SDK): the
+  first EAS build is its compile check.
+- Backup: GET /api/backup = {"reely-backup": 1, version, created, files:
+  {name: base64}}, names "settings" (QSettings().fileName()),
+  "saves/…", "states/…" (~/.config/retroarch), "boxart/…"
+  (GenericDataLocation/reely/boxart); 64 MB at most. Restore validates
+  every name (known place, no "..", no empty parts) and the base64 before
+  writing anything (QSaveFile), then restartRequested.

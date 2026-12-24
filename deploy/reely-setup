@@ -214,6 +214,32 @@ else
     warn "no updater ($UPDATE_HELPER): update with the package by hand"
 fi
 
+# Wake-on-LAN: the wired network cards listen for the phone app's "Turn
+# on" while the box is off (each start: the setting doesn't last a boot).
+# The box's BIOS/UEFI must allow it too ("Wake on LAN", "Power on by PCI-E").
+if command -v ethtool >/dev/null 2>&1; then
+    cat > "$UNIT_DIR/reely-wol.service" <<'WOLUNIT'
+[Unit]
+Description=reely: Wake-on-LAN for the wired network cards
+After=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for d in /sys/class/net/*; do n=$${d##*/}; [ -e "$$d/device" ] && [ ! -e "$$d/wireless" ] && [ "$$(cat "$$d/type" 2>/dev/null)" = 1 ] && ethtool -s "$$n" wol g 2>/dev/null && echo "Wake-on-LAN on for $$n"; done; true'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+WOLUNIT
+    chmod 0644 "$UNIT_DIR/reely-wol.service"
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable reely-wol.service >/dev/null 2>&1 || true
+    in_chroot || systemctl start reely-wol.service || true
+    ok "Wake-on-LAN: the phone app can switch the box on (if its BIOS allows it)"
+else
+    warn "no ethtool: the phone app can't switch the box on (apt install ethtool, then run this again)"
+fi
+
 # Phones as game controllers: the gamepad helper makes virtual gamepads
 # (uinput) for reely, and only gamepads. Started by its socket, which only
 # the reely group may open.

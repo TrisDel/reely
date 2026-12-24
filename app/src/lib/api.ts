@@ -2,7 +2,12 @@
 // like the browser page). A paired phone sends its own token; pairing gets
 // that token with the code from the TV's QR code, or with the web password.
 
-export type Info = { app: 'reely'; version: string; api: number; name: string };
+export type Wake = { mac: string; broadcast: string; wired?: boolean };
+export type Info = { app: 'reely'; version: string; api: number; name: string; wake?: Wake };
+export type PowerStatus = {
+  sleep: { mode: '' | 'timer' | 'end'; minutesLeft: number }; idleHours: number;
+  warning: boolean; warningSeconds: number; warningReason: '' | 'sleep' | 'idle'; canShutDown: boolean;
+};
 
 export type Track = { id: number; label: string; detail: string; selected: boolean };
 
@@ -29,6 +34,8 @@ export type RemoteState = {
   playing: Playing | null;
   search: SearchState | null;
   game: GameState | null;
+  /** The last minute before the box switches itself off. */
+  power?: { warningSeconds: number; warningReason: 'sleep' | 'idle' };
 };
 
 /** A box this phone is paired with. */
@@ -68,7 +75,8 @@ export type LibDetails = {
 };
 export type LibSearch = { movies: LibItem[]; shows: LibItem[]; episodes: LibItem[] };
 
-export type Box = { id: string; name: string; host: string; token: string };
+/** A paired box. wake: what switches it on (Wake-on-LAN), once it was seen. */
+export type Box = { id: string; name: string; host: string; token: string; wake?: Wake };
 
 export type Key =
   | 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'play'
@@ -184,6 +192,12 @@ export const api = {
   update: (box: Box) => call<UpdateStatus>(box.host, '/api/update', { token: box.token, timeoutMs: 3000 }),
 
   shutDown: (box: Box) => call(box.host, '/api/power/shutdown', { method: 'POST', token: box.token }),
+  power: (box: Box) => call<PowerStatus>(box.host, '/api/power', { token: box.token, timeoutMs: 3000 }),
+  setSleep: (box: Box, minutes: number | 'end') =>
+    call<PowerStatus>(box.host, '/api/power/sleep', {
+      method: 'POST', token: box.token, body: minutes === 'end' ? { end: true } : { minutes },
+    }),
+  stayOn: (box: Box) => call<PowerStatus>(box.host, '/api/power/stay', { method: 'POST', token: box.token }),
 
   updateAction: (box: Box, action: 'check' | 'install' | 'restart') =>
     call(box.host, `/api/update/${action}`, { method: 'POST', token: box.token }),

@@ -30,6 +30,7 @@ ApplicationWindow {
     // Called from C++ (RemoteInput) on every key, before the key is delivered.
     function userActivity() {
         lastActivity = Date.now()
+        Power.activity()   // also: "stay on" in the last minute
         // Safety net: if the screensaver is showing without focus, give it
         // focus now, so this key wakes it instead of acting on the page behind.
         if (screensaver.active && !screensaver.activeFocus)
@@ -147,9 +148,65 @@ ApplicationWindow {
         }
         const items = [{ label: qsTr("Connect a phone"), run: () => stack.push(connectPage) }]
         if (!Installer.live) items.push({ label: qsTr("Check for updates"), run: () => win.checkForUpdates() })
+        items.push({ label: win.sleepLabel(), run: () => win.chooseSleep(false) })
         items.push({ label: qsTr("Shut down"), run: () => win.askShutDown() })
         actionMenu.open(qsTr("TV · reely %1").arg(Updater.current), items)
     }
+    // The sleep timer: its line says what's set.
+    function sleepLabel() {
+        if (Power.sleepMode === "end") return qsTr("Sleep timer · at the end of this")
+        if (Power.sleepMode === "timer") return qsTr("Sleep timer · %1 min left").arg(Power.sleepMinutesLeft)
+        return qsTr("Sleep timer")
+    }
+    function chooseSleep(playing) {
+        const pick = (label, run) => ({ label: label, run: () => { run(); toast.show(win.sleepLabel()) } })
+        const items = [
+            pick(qsTr("Off"), () => Power.clearSleep()),
+            pick(qsTr("30 minutes"), () => Power.setSleepMinutes(30)),
+            pick(qsTr("1 hour"), () => Power.setSleepMinutes(60)),
+            pick(qsTr("1½ hours"), () => Power.setSleepMinutes(90)),
+            pick(qsTr("2 hours"), () => Power.setSleepMinutes(120)),
+        ]
+        if (playing) items.push(pick(qsTr("At the end of this"), () => Power.setSleepAtEnd()))
+        actionMenu.open(win.sleepLabel(), items)
+    }
+    // Watching, playing a game or updating isn't "nothing happening".
+    Binding {
+        target: Power
+        property: "busy"
+        value: (player.showing && !player.paused) || Games.running || Installer.state === "working"
+               || Updater.state === "working"
+    }
+    // The last minute: any button keeps the box on.
+    Rectangle {
+        z: 1001
+        visible: Power.warning && !win.shuttingDown
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 * Theme.s }
+        width: warnColumn.implicitWidth + 96 * Theme.s
+        height: warnColumn.implicitHeight + 52 * Theme.s
+        radius: 28 * Theme.s
+        color: "#f2202329"
+        Column {
+            id: warnColumn
+            anchors.centerIn: parent
+            spacing: 8 * Theme.s
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("Shutting down in %1").arg("0:" + String(Power.warningSeconds).padStart(2, "0"))
+                color: Theme.text
+                font.pixelSize: 40 * Theme.s
+                font.weight: Font.DemiBold
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: (Power.warningReason === "idle" ? qsTr("Nothing has happened for a while. ") : qsTr("The sleep timer ran out. "))
+                      + qsTr("Press any button to stay on.")
+                color: Theme.textDim
+                font.pixelSize: 26 * Theme.s
+            }
+        }
+    }
+
     // Shut down asks first (Cancel is where the focus starts).
     function askShutDown() {
         actionMenu.open(qsTr("Shut down the box? Start it again with its power button."), [
@@ -386,6 +443,7 @@ ApplicationWindow {
         // plays already stops first (its place is saved as usual).
         function onPlayRequested(item, fromStart) {
             win.lastActivity = Date.now()
+            Power.activity()
             if (screensaver.active) screensaver.stop()
             if (player.showing) {
                 win.pendingPlay = { item: item, fromStart: fromStart }
@@ -412,6 +470,7 @@ ApplicationWindow {
                 win.play(next.item, next.fromStart)
                 return
             }
+            Power.playbackEnded()   // "sleep at the end of this": now
             if (goHome) win.goHome()
             if (stack.currentItem) stack.currentItem.forceActiveFocus()
         }

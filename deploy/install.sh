@@ -113,6 +113,8 @@ PKGS=(
     libmpv-dev libva-dev qt6-httpserver-dev qt6-websockets-dev
     # to run it
     cage qt6-wayland wlr-randr fonts-inter vainfo alsa-utils wget ca-certificates
+    # Wake-on-LAN: the phone app switches the box on (reely-wol.service)
+    ethtool
     # reely's picture while the box starts (the setup's "Boot picture"); the
     # label add-on too: without it Plymouth 24's script themes crash
     plymouth plymouth-label

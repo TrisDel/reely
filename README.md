@@ -177,6 +177,34 @@ explained in the [full guide](docs/GUIDE.md#settings).
 </details>
 
 <details>
+<summary><b>Switching it off, on and to sleep</b></summary>
+
+<br>
+
+- **Shut down:** hold **OK** on the TV tile → Shut down, or the app's box
+  menu, or the web page.
+- **Sleep timer:** while watching, hold **OK** → Sleep timer (30 minutes to
+  2 hours, or at the end of what plays). Also in the TV tile's menu and
+  the app.
+- **When nothing happens:** the web page → The box can switch it off after
+  2, 4 or 6 hours of nothing. Either way the TV counts down a minute
+  first; any button keeps it on.
+- **Turn on from the phone** (Android): switch on "Wake on LAN" once in the
+  box's BIOS and use a network cable; the app then offers **Turn on** when
+  the box is off.
+</details>
+
+<details>
+<summary><b>Moving to a new box</b></summary>
+
+<br>
+
+On the web page, Settings → Backup → **Download a backup**. On the new box,
+**Restore from a backup…**. Your servers, sign-ins, phones, game saves and
+settings come along. The file holds your sign-ins: keep it somewhere safe.
+</details>
+
+<details>
 <summary><b>Something doesn't work</b></summary>
 
 <br>

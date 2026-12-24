@@ -12,6 +12,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Pad } from '@/components/Pad.tsx';
 import { BoxTabs } from '@/components/library.tsx';
 import { BoxMenu } from '@/components/BoxMenu.tsx';
+import ReelyWake from '../../../modules/reely-wake';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
 import { api, Key, CONSOLE_NAMES } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
@@ -21,7 +22,7 @@ import { C } from '@/lib/theme.ts';
 
 export default function Remote() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { get, setLast } = useBoxes();
+  const { get, setLast, update: updateBox } = useBoxes();
   const box = get(id);
   const [focused, setFocused] = useState(true);
   const { state, setState, reach, refresh } = useRemoteState(box, focused);
@@ -73,6 +74,26 @@ export default function Remote() {
       showNote(s.muted ? 'Muted' : `Volume ${s.volume}`);
     }).catch(() => {});
   });
+
+  // What switches the box on again (Wake-on-LAN): kept from when it was seen.
+  useEffect(() => {
+    if (!box || reach !== 'ok') return;
+    let alive = true;
+    api.info(box.host).then((i) => {
+      if (alive && i.wake && (i.wake.mac !== box.wake?.mac || i.wake.broadcast !== box.wake?.broadcast))
+        updateBox(box.id, { wake: { mac: i.wake.mac, broadcast: i.wake.broadcast } });
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [box, reach, updateBox]);
+
+  const turnOn = () => {
+    if (!box?.wake || !ReelyWake) return;
+    tick();
+    const to = [box.wake.broadcast, '255.255.255.255'].filter(Boolean);
+    ReelyWake.wake(box.wake.mac, to)
+      .then(() => showNote('Sent. The box takes about a minute to start.', 4000))
+      .catch((e: unknown) => Alert.alert('Couldn’t send it', e instanceof Error ? e.message : String(e)));
+  };
 
   const askShutDown = () => {
     Alert.alert(`Shut down ${box?.name ?? 'the box'}?`, 'Whatever plays stops. Start it again with its power button.', [
@@ -179,7 +200,19 @@ export default function Remote() {
           </Pressable>
         </View>
 
-        {reach === 'unreachable' && <Banner>Can’t reach {box.name}. Is it on, and the phone on the same network?</Banner>}
+        {reach === 'unreachable' && (
+          <Banner action={box.wake && ReelyWake ? { title: 'Turn on', onPress: turnOn } : undefined}>
+            {box.wake && ReelyWake
+              ? `Can’t reach ${box.name}. Is it off? Turn it on from here.`
+              : `Can’t reach ${box.name}. Is it on, and the phone on the same network?`}
+          </Banner>
+        )}
+        {state?.power && (
+          <Banner action={{ title: 'Stay on', onPress: () => { tick(); api.stayOn(box).then(refresh).catch(() => {}); } }}>
+            {`Shutting down in 0:${String(state.power.warningSeconds).padStart(2, '0')}`}
+            {state.power.warningReason === 'idle' ? ' (nothing happened for a while)' : ' (the sleep timer ran out)'}
+          </Banner>
+        )}
         {reach === 'unpaired' && (
           <Banner action={{ title: 'Pair again', onPress: () => router.push('/scan') }}>
             {box.name} doesn’t know this phone any more (a new password, or it was removed).
@@ -283,7 +316,7 @@ export default function Remote() {
       </KeyboardAvoidingView>
       <BoxMenu box={box} version={updates?.current} open={menuOpen} onClose={() => setMenuOpen(false)}
                onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking}
-               onShutDown={updates?.supported ? askShutDown : undefined} />
+               onShutDown={updates?.supported ? askShutDown : undefined} onNote={(t) => showNote(t, 3000)} />
       {!typing && <BoxTabs boxId={box.id} current="remote" style={{ marginHorizontal: -16 }} />}
     </SafeAreaView>
   );
