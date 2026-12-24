@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Your own EAS project id and owner (see app.config.js)
+app.local.json
