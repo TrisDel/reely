@@ -123,7 +123,7 @@ if(REEL_HAVE_WEB)
         ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp
         ../src/input/RemoteControl.h ../src/input/RemoteControl.cpp
         ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
-        ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
+        ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/core/ScreensaverClips.h ../src/core/ScreensaverClips.cpp ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
     target_include_directories(test_web PRIVATE ../src ../src/web ../src/games)
     target_compile_definitions(test_web PRIVATE REEL_VERSION="${PROJECT_VERSION}" REEL_WEB
         REEL_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

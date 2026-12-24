@@ -51,9 +51,10 @@ share the shelf.
   [Settings](#settings).
 - **Screensaver**: after 5 minutes without input (browsing, or with a video
   paused). Backdrops from your library drift slowly with their title logos,
-  or, if your server has a library, collection or playlist named
-  **Screensaver**, clips from it play silently: add your own drone or nature
-  footage for an Apple-TV-like aerial screensaver. Long videos play about
+  or videos play silently: the ones on the box (web page → Screensaver
+  videos: a ready-made NASA set of Earth from space, or your own) and, if
+  your server has a library, collection or playlist named **Screensaver**,
+  its clips, all shuffled together. Long videos play about
   three minutes at a time from a random point, fading between segments; with
   chapters (see [Screensaver videos](#screensaver-videos)) each segment is a
   whole scene. A clock with the date sits top right. Any button wakes it
@@ -135,6 +136,8 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
 | `POST /api/power/shutdown` | switch the box off (what plays stops first; not while updating) |
 | `GET /api/power`, `POST /api/power/sleep` `{"minutes"}` or `{"end": true}`, `/idle` `{"hours"}`, `/stay` | the sleep timer, shutting down when nothing happens, and the last minute's "stay on" |
+| `GET /api/screensaver`, `POST /api/screensaver/get` `{"set"}`, `/cancel`, `/remove-set` `{"set"}`, `/remove` `{"file"}` | screensaver videos on the box: the ready-made set (downloaded by the box) and your own |
+| `POST /api/screensaver-upload?file=NAME&offset=N[&total=BYTES]`, `?file=NAME&done=1` | your own video, in pieces of up to 16 MB, in order |
 | `GET /api/backup`, `POST /api/backup/restore` | a backup file (settings, sign-ins, saves, covers); restoring restarts reely |
 | `GET /api/library/home`, `/items/ID`, `/item/ID?season=N`, `/search?q=`, `/image/KEY` | the library, from the media server reely is signed in to (pictures by key, only ones handed out) |
 | `POST /api/library/play`, `/played`, `/favorite` | `{"id", "fromStart"}` plays it on the TV; watched, favourite (items the phone was shown) |
@@ -342,7 +345,15 @@ delete a line there to forget one.
 
 ## Screensaver videos
 
-Put videos in a Jellyfin library (type "Home videos and photos"), collection
+The easiest way: on the web page, Settings → Screensaver → **Screensaver
+videos**. **Get these videos** puts 12 NASA videos of Earth from the space
+station on the box (about 1.3 GB, public domain); **Add your own videos…**
+sends any video file from your phone or computer. They live in
+`~reely/.local/share/reely/screensaver` (you may also copy files there
+yourself) and play even without a server.
+
+On the server instead (Plex or Jellyfin): put videos in a library (Jellyfin:
+type "Home videos and photos"), collection
 or playlist named **Screensaver**. A library with that name is used only by
 the screensaver; it doesn't show on the home screen.
 

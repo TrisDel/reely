@@ -20,11 +20,15 @@
 #include <QTcpSocket>
 #include <QUrlQuery>
 #include <QWebSocket>
+#include <QHttpServer>
+#include <QHttpServerRequest>
+#include <QHttpServerResponse>
 
 #include "core/AudioLevel.h"
 #include "core/Installer.h"
 #include "core/Updater.h"
 #include "core/Power.h"
+#include "core/ScreensaverClips.h"
 #include "ui/BoxInfo.h"
 #include "games/GameLibrary.h"
 #include "input/RemoteControl.h"
@@ -462,6 +466,124 @@ private slots:
 
     // Power: the sleep timer, "when nothing happens", the last minute (any
     // activity keeps the box on), and shutDownNow at zero. Short waits here.
+    // Screensaver videos on the box: the ready-made set (downloaded, a
+    // broken-off file resumed with a range request, a failing site),
+    // uploads in pieces, removing.
+    void screensaverVideos()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QTemporaryDir dir;
+        ScreensaverClips clips;
+        clips.setFolder(dir.path());
+        clips.setSpaceCheck(false); // the real set is 1.3 GB
+
+        // The video site: every file is 100 KB; ranges honoured.
+        QHttpServer site;
+        QTcpServer tcp;
+        QVERIFY(tcp.listen(QHostAddress::LocalHost));
+        QVERIFY(site.bind(&tcp));
+        const QByteArray video(100 * 1024, 'v');
+        int requests = 0, ranged = 0;
+        bool broken = false;
+        site.route(QStringLiteral("/<arg>/<arg>"), [&](const QString &, const QString &, const QHttpServerRequest &req) {
+            ++requests;
+            if (broken)
+                return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+            const QByteArray range = req.headers().value("range").toByteArray();
+            if (range.startsWith("bytes=")) {
+                ++ranged;
+                const qint64 from = range.mid(6).chopped(1).toLongLong();
+                return QHttpServerResponse("video/quicktime", video.mid(from), QHttpServerResponse::StatusCode::PartialContent);
+            }
+            return QHttpServerResponse("video/quicktime", video);
+        });
+        clips.setSourceBase(QStringLiteral("http://127.0.0.1:%1/").arg(tcp.serverPort()));
+
+        QScopedPointer<QNetworkReply> anon(request("/api/screensaver", "GET", {}, false));
+        QCOMPARE(code(anon.data()), 401);
+        QScopedPointer<QNetworkReply> st(request("/api/screensaver"));
+        QJsonObject o = json(st.data());
+        QCOMPARE(o.value("clips").toArray().size(), 0);
+        QJsonObject set = o.value("sets").toArray().first().toObject();
+        QCOMPARE(set.value("id").toString(), QStringLiteral("nasa-earth"));
+        QCOMPARE(set.value("files").toInt(), 12);
+        QCOMPARE(set.value("have").toInt(), 0);
+
+        // A file that broke off last time carries on where it stopped.
+        QFile part(dir.filePath(".nasa-earth-views.mov.part"));
+        QVERIFY(part.open(QIODevice::WriteOnly));
+        part.write(video.left(40 * 1024));
+        part.close();
+
+        QScopedPointer<QNetworkReply> get(request("/api/screensaver/get", "POST", R"({"set":"nasa-earth"})"));
+        QCOMPARE(code(get.data()), 200);
+        QTRY_VERIFY_WITH_TIMEOUT(!clips.status().value("sets").toList().first().toMap().contains("downloading"), 15000);
+        QVariantMap s = clips.status().value("sets").toList().first().toMap();
+        QCOMPARE(s.value("have").toInt(), 12);
+        QVERIFY(!s.contains("error"));
+        QCOMPARE(requests, 12);
+        QCOMPARE(ranged, 1);
+        QCOMPARE(QFileInfo(dir.filePath("nasa-earth-views.mov")).size(), video.size());
+        QVERIFY(!QFile::exists(part.fileName()));
+        const QVariantList list = clips.clips();
+        QCOMPARE(list.size(), 12);
+        QVariantMap earth;
+        for (const QVariant &c : list)
+            if (c.toMap().value("file") == QStringLiteral("nasa-earth-views.mov"))
+                earth = c.toMap();
+        QCOMPARE(earth.value("name").toString(), QStringLiteral("Earth from the space station"));
+        QCOMPARE(earth.value("seconds").toInt(), 336);
+        QVERIFY(earth.value("onBox").toBool());
+        QCOMPARE(earth.value("url").toString(), QUrl::fromLocalFile(dir.filePath("nasa-earth-views.mov")).toString());
+
+        // Removed; then the site fails: the error says so, nothing half-kept.
+        QScopedPointer<QNetworkReply> rm(request("/api/screensaver/remove-set", "POST", R"({"set":"nasa-earth"})"));
+        QCOMPARE(json(rm.data()).value("clips").toArray().size(), 0);
+        broken = true;
+        QScopedPointer<QNetworkReply> again(request("/api/screensaver/get", "POST", R"({"set":"nasa-earth"})"));
+        QTRY_VERIFY_WITH_TIMEOUT(!clips.status().value("sets").toList().first().toMap().contains("downloading"), 5000);
+        s = clips.status().value("sets").toList().first().toMap();
+        QVERIFY2(s.value("error").toString().contains("404"), qPrintable(s.value("error").toString()));
+        QCOMPARE(s.value("have").toInt(), 0);
+        QScopedPointer<QNetworkReply> unknown(request("/api/screensaver/get", "POST", R"({"set":"nope"})"));
+        QCOMPARE(code(unknown.data()), 400);
+
+        // Your own video, in pieces; out of order is refused with how far it got.
+        QScopedPointer<QNetworkReply> p1(request("/api/screensaver-upload?file=my%20flight.mp4&offset=0&total=10", "POST", "01234"));
+        QCOMPARE(code(p1.data()), 200);
+        QScopedPointer<QNetworkReply> skip(request("/api/screensaver-upload?file=my%20flight.mp4&offset=7", "POST", "789"));
+        QCOMPARE(code(skip.data()), 409);
+        QCOMPARE(json(skip.data()).value("have").toInt(), 5);
+        QScopedPointer<QNetworkReply> p2(request("/api/screensaver-upload?file=my%20flight.mp4&offset=5", "POST", "56789"));
+        QCOMPARE(json(p2.data()).value("have").toInt(), 10);
+        QVERIFY(clips.clips().isEmpty()); // not until it's whole
+        QScopedPointer<QNetworkReply> done(request("/api/screensaver-upload?file=my%20flight.mp4&done=1", "POST"));
+        QCOMPARE(json(done.data()).value("file").toString(), QStringLiteral("my flight.mp4"));
+        QFile mine(dir.filePath("my flight.mp4"));
+        QVERIFY(mine.open(QIODevice::ReadOnly));
+        QCOMPARE(mine.readAll(), QByteArray("0123456789"));
+        QCOMPARE(clips.clips().first().toMap().value("name").toString(), QStringLiteral("my flight"));
+        QCOMPARE(clips.clips().first().toMap().value("seconds").toInt(), 0);
+        // The same name again never replaces it.
+        QScopedPointer<QNetworkReply> q1(request("/api/screensaver-upload?file=my%20flight.mp4&offset=0", "POST", "x"));
+        QScopedPointer<QNetworkReply> q2(request("/api/screensaver-upload?file=my%20flight.mp4&done=1", "POST"));
+        QCOMPARE(json(q2.data()).value("file").toString(), QStringLiteral("my flight (2).mp4"));
+        // Only plain video file names.
+        for (const char *bad : {"notes.txt", ".hidden.mp4", "..%2Fescape.mp4", "a%2Fb.mp4", "nothing"}) {
+            QScopedPointer<QNetworkReply> r(request(QStringLiteral("/api/screensaver-upload?file=%1&offset=0").arg(QLatin1String(bad)), "POST", "x"));
+            QCOMPARE(code(r.data()), 400);
+        }
+        QVERIFY(!QFile::exists(dir.filePath("../escape.mp4")));
+
+        QScopedPointer<QNetworkReply> del(request("/api/screensaver/remove", "POST", R"({"file":"my flight.mp4"})"));
+        QCOMPARE(code(del.data()), 200);
+        QVERIFY(!mine.exists());
+        QScopedPointer<QNetworkReply> delBad(request("/api/screensaver/remove", "POST", R"({"file":"../../etc/passwd"})"));
+        QCOMPARE(code(delBad.data()), 400);
+        QCOMPARE(clips.clips().size(), 1);
+    }
+
     void power()
     {
         auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };

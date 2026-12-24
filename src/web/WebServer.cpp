@@ -8,6 +8,7 @@
 #include "core/Updater.h"
 #include "LibraryApi.h"
 #include "core/Power.h"
+#include "core/ScreensaverClips.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
 
@@ -205,6 +206,20 @@ WebServer::WebServer(QObject *parent)
     m_server->route(QStringLiteral("/api/power/<arg>"), QHttpServerRequest::Method::Post,
                     [this](const QString &action, const QHttpServerRequest &request) {
                         return authed(request, [&] { return powerAction(action, request); });
+                    });
+    // Screensaver videos kept on the box: the ready-made set, the viewer's
+    // own (uploaded in pieces), removing them.
+    m_server->route(QStringLiteral("/api/screensaver"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return screensaverAction(QString(), request); });
+                    });
+    m_server->route(QStringLiteral("/api/screensaver/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return screensaverAction(action, request); });
+                    });
+    m_server->route(QStringLiteral("/api/screensaver-upload"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return screensaverUpload(request); });
                     });
     // Updates: what's there, look now, install, restart the box.
     m_server->route(QStringLiteral("/api/update"), QHttpServerRequest::Method::Get,
@@ -419,6 +434,7 @@ Installer *WebServer::s_installer = nullptr;
 Updater *WebServer::s_updater = nullptr;
 LibraryApi *WebServer::s_library = nullptr;
 Power *WebServer::s_power = nullptr;
+ScreensaverClips *WebServer::s_screensaver = nullptr;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -970,6 +986,66 @@ QHttpServerResponse WebServer::powerAction(const QString &action, const QHttpSer
         return jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound);
     }
     return powerStatus();
+}
+
+// GET  /api/screensaver                       {sets, clips, freeBytes}
+// POST /api/screensaver/get         {"set": id}  download what's missing
+// POST /api/screensaver/cancel                  stop (it carries on next time)
+// POST /api/screensaver/remove-set  {"set": id}
+// POST /api/screensaver/remove      {"file": name}
+QHttpServerResponse WebServer::screensaverAction(const QString &action, const QHttpServerRequest &request) const
+{
+    if (!s_screensaver)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonObject body = bodyObject(request);
+    QString error;
+    if (action.isEmpty())
+        ;
+    else if (action == QLatin1String("get"))
+        error = s_screensaver->getSet(body.value(QStringLiteral("set")).toString());
+    else if (action == QLatin1String("cancel"))
+        s_screensaver->cancel();
+    else if (action == QLatin1String("remove-set"))
+        error = s_screensaver->removeSet(body.value(QStringLiteral("set")).toString());
+    else if (action == QLatin1String("remove"))
+        error = s_screensaver->remove(body.value(QStringLiteral("file")).toString());
+    else
+        return jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound);
+    if (!error.isEmpty())
+        return QHttpServerResponse(QJsonObject{{"error", error}}, QHttpServerResponse::StatusCode::BadRequest);
+    return QHttpServerResponse(QJsonObject::fromVariantMap(s_screensaver->status()));
+}
+
+// POST /api/screensaver-upload?file=NAME&offset=N[&total=BYTES]   a piece
+// POST /api/screensaver-upload?file=NAME&done=1                     finish
+// Pieces of at most 16 MB, in order; {"have": bytes} says how far it got.
+QHttpServerResponse WebServer::screensaverUpload(const QHttpServerRequest &request) const
+{
+    if (!s_screensaver)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QUrlQuery q = request.query();
+    const QString file = q.queryItemValue(QStringLiteral("file"), QUrl::FullyDecoded);
+    if (q.queryItemValue(QStringLiteral("done")) == QLatin1String("1")) {
+        QString saved;
+        const QString error = s_screensaver->uploadDone(file, &saved);
+        if (!error.isEmpty())
+            return QHttpServerResponse(QJsonObject{{"error", error}}, QHttpServerResponse::StatusCode::BadRequest);
+        return QHttpServerResponse(QJsonObject{{"ok", true}, {"file", saved}});
+    }
+    bool okOffset = false;
+    const qint64 offset = q.queryItemValue(QStringLiteral("offset")).toLongLong(&okOffset);
+    const qint64 total = q.queryItemValue(QStringLiteral("total")).toLongLong();
+    if (!okOffset || offset < 0)
+        return jsonError("expected ?file=…&offset=…", QHttpServerResponse::StatusCode::BadRequest);
+    if (request.body().size() > ScreensaverClips::kPieceMax)
+        return jsonError("piece too large (16 MB at most)", QHttpServerResponse::StatusCode::PayloadTooLarge);
+    qint64 have = 0;
+    const QString error = s_screensaver->uploadPiece(file, offset, total, request.body(), &have);
+    if (!error.isEmpty())
+        return QHttpServerResponse(QJsonObject{{"error", error}, {"have", have}},
+                                   have != offset ? QHttpServerResponse::StatusCode::Conflict
+                                                  : QHttpServerResponse::StatusCode::BadRequest);
+    return QHttpServerResponse(QJsonObject{{"ok", true}, {"have", have}});
 }
 
 QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) const

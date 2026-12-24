@@ -15,6 +15,7 @@ class Installer;
 class Updater;
 class LibraryApi;
 class Power;
+class ScreensaverClips;
 class PadHub;
 class RemoteControl;
 
@@ -59,6 +60,8 @@ public:
     static Installer *installer() { return s_installer; }
     static void setPower(Power *power) { s_power = power; }
     static Power *power() { return s_power; }
+    static void setScreensaver(ScreensaverClips *clips) { s_screensaver = clips; }
+    static ScreensaverClips *screensaver() { return s_screensaver; }
     static void setLibrary(LibraryApi *library) { s_library = library; }
     static LibraryApi *library() { return s_library; }
     static void setUpdater(Updater *updater) { s_updater = updater; }
@@ -99,6 +102,8 @@ private:
     QHttpServerResponse backup() const;
     QHttpServerResponse restoreBackup(const QHttpServerRequest &request);
     QHttpServerResponse powerAction(const QString &action, const QHttpServerRequest &request) const;
+    QHttpServerResponse screensaverAction(const QString &action, const QHttpServerRequest &request) const;
+    QHttpServerResponse screensaverUpload(const QHttpServerRequest &request) const;
     // /api/library/...: answered once the media server has (a future).
     using LibraryCall = std::function<void(std::function<void(int, QJsonObject)>)>;
     QFuture<QHttpServerResponse> libraryCall(const QHttpServerRequest &request, LibraryCall call);
@@ -148,6 +153,7 @@ private:
     static Installer *s_installer;
     static LibraryApi *s_library;
     static Power *s_power;
+    static ScreensaverClips *s_screensaver;
     static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;

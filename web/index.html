@@ -489,6 +489,13 @@
         </button>
       </div>
       <div class="group">
+        <h3>Screensaver</h3>
+        <button class="gamesentry" id="saverEntry">
+          <span class="what"><b>Screensaver videos</b><span id="saverLine">Loading…</span></span>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </button>
+      </div>
+      <div class="group">
         <h3>This phone</h3>
         <button class="listbtn" id="showCoach">How to use the pad</button>
         <button class="listbtn bad" id="forget">Forget this phone (sign out)</button>
@@ -533,6 +540,17 @@
       <button class="round" data-close="gamesSheet" aria-label="Close Games"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
     </div>
     <div class="sheetbody" id="gamesBody"><p class="small">Loading…</p></div>
+  </section>
+</div>
+
+<!-- Screensaver videos on the box -->
+<div id="saverSheet" class="overlay" hidden>
+  <button class="scrim" data-close="saverSheet" aria-label="Close"></button>
+  <section class="sheet" aria-label="Screensaver videos" style="height: 92%">
+    <div class="sheethead"><h2>Screensaver videos</h2>
+      <button class="round" data-close="saverSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody" id="saverBody"><p class="small">Loading…</p></div>
+    <input type="file" id="saverFile" accept="video/*,.mkv,.mov,.ts,.m2ts" multiple hidden>
   </section>
 </div>
 
@@ -1034,6 +1052,7 @@ $("cog").addEventListener("click", () => {
   setTimeout(() => { if (!$("drawer").hidden) loadServers(false) }, 2500)
   loadSettings()
   loadGamesLine()
+  loadSaverLine()
   loadInstallLine()
   loadUpdateLine()
 })
@@ -1918,6 +1937,137 @@ function sendGames(files, exts) {
 }
 
 $("gamesEntry").addEventListener("click", openGames)
+
+// ---------------------------------------------------------------- screensaver videos on the box
+// The ready-made NASA set (the box downloads it), your own videos (sent in
+// pieces of 8 MB, so any size works), and removing them. The screensaver
+// shuffles these together with a "Screensaver" library on the server.
+let saver = null, saverTimer = 0
+const saverUploads = []            // [{name, pct, done, error}]
+let saverSending = Promise.resolve()
+
+function gb(bytes) {
+  return bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(1) + " GB" : Math.max(1, Math.round(bytes / 1024 ** 2)) + " MB"
+}
+function saverSummary(s) {
+  const n = s.clips.length
+  const busy = s.sets.find(x => x.downloading)
+  if (busy) return "Downloading " + busy.name + " · " + busy.downloading.percent + "%"
+  return n ? plural(n, "video", "videos") + " on the box" : "None on the box yet"
+}
+async function loadSaverLine() {
+  try { saver = await api("/api/screensaver"); $("saverLine").textContent = saverSummary(saver) }
+  catch (e) { $("saverLine").textContent = e.message.includes("unknown") ? "Not part of this reely" : e.message }
+}
+async function refreshSaver() {
+  clearTimeout(saverTimer)
+  try { saver = await api("/api/screensaver") } catch (e) {
+    $("saverBody").replaceChildren(el("div", { class: "failed", text: "Couldn't load them: " + e.message })); return
+  }
+  renderSaver()
+  if (!$("saverSheet").hidden && (saver.sets.some(x => x.downloading) || saverUploads.some(u => !u.done && !u.error)))
+    saverTimer = setTimeout(refreshSaver, 1500)
+}
+async function saverDo(action, json) {
+  try { saver = await api("/api/screensaver/" + action, { method: "POST", json: json || {} }); renderSaver(); refreshSaver() }
+  catch (e) { toast(e.message) }
+}
+function renderSaver() {
+  const s = saver, parts = []
+  parts.push(el("p", { class: "small", style: "text-align:left",
+    text: "These live on the box. The screensaver plays them in a shuffled order, round after round, together with a \"Screensaver\" library on your Plex or Jellyfin server if you have one. No sound." }))
+  for (const set of s.sets) {
+    const card = el("div", { class: "card" }, el("h3", { text: "Ready-made" }))
+    card.append(el("div", { class: "disk" }, el("span", { class: "what" },
+      el("b", { text: set.name }),
+      el("span", { text: set.files + " videos · about " + gb(set.bytes) + " · " + set.credit }))))
+    card.append(el("p", { class: "note", text: set.about }))
+    if (set.downloading) {
+      const d = set.downloading, fill = el("div"); fill.style.width = Math.max(2, d.percent) + "%"
+      card.append(el("div", { class: "progress" },
+        el("div", { class: "bar" }, fill),
+        el("div", { class: "row" }, el("span", { text: "Video " + d.file + " of " + d.files + " · " + gb(d.bytes) + " of " + gb(d.total) }),
+          el("span", { text: d.percent + "%" }))),
+        el("p", { class: "note", text: "The box downloads them by itself; you can close this. The screensaver uses each one as soon as it's in." }),
+        el("div", { style: "padding: 0 16px 10px" }, el("button", { class: "listbtn", style: "width:100%", text: "Stop", onclick: () => saverDo("cancel") })))
+    } else {
+      if (set.error) card.append(el("div", { style: "padding: 0 16px 10px" }, el("div", { class: "failed", text: "Stopped: " + set.error })))
+      const all = set.have === set.files
+      const row = el("div", { style: "padding: 0 16px 10px; display:flex; flex-direction:column; gap:8px" })
+      if (!all) row.append(el("button", { class: "wide", text: set.have || set.error ? "Get the rest (" + (set.files - set.have) + ")" : "Get these videos",
+        onclick: () => saverDo("get", { set: set.id }) }))
+      else row.append(el("p", { class: "small", style: "text-align:left", text: "All " + set.files + " are on the box." }))
+      if (set.have) row.append(el("button", { class: "listbtn bad", style: "width:100%", text: set.have === set.files ? "Remove them from the box" : "Remove the " + plural(set.have, "one", "ones") + " on the box",
+        onclick: () => { if (confirm("Remove the " + set.name + " videos from the box?")) saverDo("remove-set", { set: set.id }) } }))
+      card.append(row)
+    }
+    parts.push(card)
+  }
+  const own = s.clips.filter(c => !c.set)
+  const mine = el("div", { class: "card" }, el("h3", { text: "Your own" }))
+  if (!own.length && !saverUploads.length)
+    mine.append(el("p", { class: "note", text: "Drone flights, holiday timelapses, an aquarium: any video file. Long ones play a few minutes at a time from a random point." }))
+  for (const c of own)
+    mine.append(el("div", { class: "sent" }, el("span", { class: "what" }, el("b", { text: c.name }), el("span", { text: gb(c.bytes) })),
+      el("button", { class: "tag", style: "background:transparent; min-height:36px", text: "Remove",
+        onclick: () => { if (confirm("Remove " + c.file + " from the box?")) saverDo("remove", { file: c.file }) } })))
+  for (const u of saverUploads.filter(u => !u.done)) {
+    const fill = el("div"); fill.style.width = Math.max(2, u.pct) + "%"
+    mine.append(el("div", { class: "sent" }, el("span", { class: "what" }, el("b", { text: u.name }),
+      u.error ? el("span", { class: "bad", text: u.error }) : el("div", { class: "bar" }, fill)),
+      el("small", { text: u.error ? "" : u.pct + "%" })))
+  }
+  mine.append(el("div", { style: "padding: 6px 16px 10px" },
+    el("button", { class: "listbtn", style: "width:100%", text: "Add your own videos…", onclick: () => $("saverFile").click() })))
+  parts.push(mine)
+  parts.push(el("p", { class: "small", text: gb(s.freeBytes) + " free on the box" }))
+  $("saverBody").replaceChildren(...parts)
+  $("saverLine").textContent = saverSummary(s)
+}
+function sendSaverFile(file, u) {
+  const PIECE = 8 * 1024 * 1024
+  const piece = (offset) => new Promise((resolve, reject) => {
+    const last = offset + PIECE >= file.size
+    const x = new XMLHttpRequest()
+    const q = "file=" + encodeURIComponent(file.name) + "&offset=" + offset + (offset === 0 ? "&total=" + file.size : "")
+    x.open("POST", "/api/screensaver-upload?" + q)
+    for (const [k, v] of Object.entries(authHeader())) x.setRequestHeader(k, v)
+    x.setRequestHeader("Content-Type", "application/octet-stream")
+    x.upload.onprogress = e => { u.pct = Math.min(99, Math.round(100 * (offset + e.loaded) / file.size)); renderSaver() }
+    x.onload = () => {
+      let j = {}; try { j = JSON.parse(x.responseText) } catch (e) { /* not JSON */ }
+      if (x.status === 401) { showSignIn(); reject(new Error("Sign in again")) }
+      else if (x.status >= 200 && x.status < 300) resolve(last ? -1 : j.have)
+      else reject(new Error(j.error || "HTTP " + x.status))
+    }
+    x.onerror = () => reject(new Error("The connection dropped"))
+    x.send(file.slice(offset, offset + PIECE))
+  })
+  return (async () => {
+    let offset = 0
+    while (offset >= 0) offset = await piece(offset)
+    await api("/api/screensaver-upload?file=" + encodeURIComponent(file.name) + "&done=1", { method: "POST" })
+  })()
+}
+$("saverFile").addEventListener("change", () => {
+  const files = [...$("saverFile").files]
+  $("saverFile").value = ""
+  for (const file of files) {
+    const u = { name: file.name, pct: 0 }
+    saverUploads.push(u)
+    if (file.size + 512 * 1024 ** 2 > saver.freeBytes) { u.error = "Not enough space on the box"; continue }
+    saverSending = saverSending.then(() => sendSaverFile(file, u))
+      .then(() => { u.done = true; toast(file.name + " is on the box") })
+      .catch(e => { u.error = e.message })
+      .then(refreshSaver)
+  }
+  renderSaver()
+})
+$("saverEntry").addEventListener("click", () => {
+  $("drawer").hidden = true
+  $("saverSheet").hidden = false
+  refreshSaver()
+})
 
 // ---------------------------------------------------------------- installing (live USB stick)
 let install = null, installTimer = 0, installDisk = "", installArmed = 0

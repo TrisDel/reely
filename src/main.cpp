@@ -9,6 +9,7 @@
 #include "core/Installer.h"
 #include "core/Updater.h"
 #include "core/Power.h"
+#include "core/ScreensaverClips.h"
 #include "input/RemoteControl.h"
 #include "library/LibraryClient.h"
 #ifdef REEL_WEB
@@ -87,6 +88,8 @@ int main(int argc, char *argv[])
     auto *updater = engine.singletonInstance<Updater *>("Reely", "Updater");
     auto *power = engine.singletonInstance<Power *>("Reely", "Power");
     QObject::connect(power, &Power::shutDownNow, updater, [updater] { updater->shutDownBox(); });
+    // Made now, so the web page can manage screensaver videos straight away.
+    engine.singletonInstance<ScreensaverClips *>("Reely", "ScreensaverClips");
 
     return app.exec();
 }

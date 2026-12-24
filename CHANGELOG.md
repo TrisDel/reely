@@ -5,6 +5,27 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.23.0
+Screensaver videos on the box itself.
+- Web page → Settings → Screensaver → **Screensaver videos**. **Get these
+  videos** downloads a ready-made set: 12 NASA videos of Earth from the
+  space station (two longer views, ten time-lapses: the southern lights,
+  storms, the planet at night), about 1.3 GB, 720p H.264, public domain
+  (NASA Johnson Space Center on the Internet Archive). The box downloads
+  them by itself; if the connection drops, the next try carries on where
+  it stopped.
+- **Add your own videos…** sends any video file from the phone or a
+  computer to the box (in pieces, so size doesn't matter); Remove takes
+  one off again.
+- The screensaver shuffles the box's videos together with a "Screensaver"
+  library on the server (Plex or Jellyfin), round after round, and plays
+  them even when no server is signed in. Long videos of your own play a
+  few minutes at a time from a random point, like the server's.
+- The videos are in `~reely/.local/share/reely/screensaver` (not in
+  backups).
+- For the app and others: GET /api/screensaver, POST /api/screensaver/get,
+  /cancel, /remove-set, /remove, /api/screensaver-upload.
+
 ## 0.22.0
 A sleep timer, switching off when nothing happens, switching on from the
 phone, and backups.

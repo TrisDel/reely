@@ -7,10 +7,11 @@ import "segments.js" as Segments
 // press does nothing else.
 //
 // Two modes:
-//  * Videos: if the server has a library, collection or playlist named
-//    "Screensaver", random clips from it play silently (drone footage,
-//    nature, city timelapses... your own Apple TV aerials). Long videos
-//    play a few minutes at a time from a random scene.
+//  * Videos: clips kept on the box (ScreensaverClips: the NASA set from the
+//    web page, or your own uploads) and, if the server (Plex or Jellyfin)
+//    has a library, collection or playlist named "Screensaver", its clips
+//    too, all shuffled together and played silently, round after round.
+//    Long videos play a few minutes at a time from a random scene.
 //  * Backdrops: otherwise, artwork from your library drifts slowly in
 //    changing directions, with the title's logo fading in and out.
 // The time sits quietly in the corner in both.
@@ -20,12 +21,14 @@ FocusScope {
     property bool active: false
     property var photos: null      // ItemListModel: random items with backdrops
     property var videos: null      // ItemListModel: clips from "Screensaver"
+    property var localClips: []    // clips on the box: [{url, name, seconds, onBox}]
     property bool videosFailed: false // every clip failed to play: show backdrops
-    readonly property bool videoMode: videos !== null && !videos.loading && videos.count > 0 && !videosFailed
+    readonly property bool serverVideos: videos !== null && !videos.loading && videos.count > 0
+    readonly property bool videoMode: (localClips.length > 0 || serverVideos) && !videosFailed
     // Known whether there are videos (or the server took too long to say):
     // until then only black and the clock, so no backdrop flashes first.
     property bool videosTimedOut: false
-    readonly property bool decided: (videos !== null && !videos.loading) || videosTimedOut
+    readonly property bool decided: localClips.length > 0 || (videos !== null && !videos.loading) || videosTimedOut
     // Shuffled play orders, used up one by one and reshuffled each round.
     property var videoOrder: []
     property var photoOrder: []
@@ -39,6 +42,11 @@ FocusScope {
         if (isVideo) { videoOrder = order; lastVideo = i } else { photoOrder = order; lastPhoto = i }
         return model.get(Math.min(i, model.count - 1))
     }
+    // All the clips as one list: the box's first, then the server's (once
+    // it has answered; the next round's shuffle takes them in).
+    function poolCount() { return localClips.length + (serverVideos ? videos.count : 0) }
+    function poolAt(i) { return i < localClips.length ? localClips[i] : videos.get(i - localClips.length) }
+    readonly property var pool: ({ get: i => poolAt(i), get count() { return poolCount() } })
 
     signal stopped()
 
@@ -49,6 +57,7 @@ FocusScope {
         // away (videosTimedOut = decided).
         photos = Library.loggedIn ? Library.screensaverItems() : null
         videos = Library.loggedIn ? Library.screensaverVideos() : null
+        localClips = ScreensaverClips.clips()
         videosFailed = false
         videosTimedOut = !Library.loggedIn
         decideTimer.restart()
@@ -211,17 +220,45 @@ FocusScope {
             property bool leaving: false // fading out towards the next segment
             property bool playing: false // the current segment has started
             property int failures: 0     // in a row; all failing -> backdrops
+            property bool planned: true  // false: a clip on the box whose length isn't known yet
 
             function next() {
                 finishTranscode()
-                if (!root.active || !root.videos || root.videos.count === 0) return
-                entry = root.take(root.videos, true)
+                if (!root.active || root.poolCount() === 0) return
+                entry = root.take(root.pool, true)
                 leaving = false
                 playing = false
                 opacity = 0
                 watchdog.restart()
-                Library.prepareScreensaverClip(entry.itemId)
+                if (entry.onBox) {
+                    // On the box: straight to the file. Its length is known
+                    // for the ready-made set; for your own videos the plan
+                    // waits until the file is open (planNow).
+                    info = { method: "DirectPlay" }
+                    planned = entry.seconds > 0
+                    const p = Segments.plan(entry.seconds, [], Math.random)
+                    endAt = p.end
+                    console.info("reely: screensaver clip", entry.name, "(on the box) from", p.start, "to", p.end || "end")
+                    clip.play(entry.url, "", p.start, [])
+                } else {
+                    planned = true
+                    Library.prepareScreensaverClip(entry.itemId)
+                }
             }
+            // A long video of your own: a random few minutes of it, like
+            // the server's; the jump happens before the fade-in.
+            function planNow() {
+                if (planned) return
+                planned = true
+                if (duration > Segments.SHORT) {
+                    const p = Segments.plan(duration, [], Math.random)
+                    endAt = p.end
+                    if (p.start > 0) seekTo(p.start)
+                }
+                if (playing) opacity = 1
+            }
+            onDurationChanged: if (!planned && duration > 0) planNow()
+            Timer { id: planTimer; interval: 1200; onTriggered: clip.planNow() }
             function finishTranscode() {
                 if (info && info.method === "Transcode" && info.playSessionId)
                     Library.stopTranscode(info.playSessionId)
@@ -230,7 +267,7 @@ FocusScope {
             function failed(why) {
                 console.warn("reely: screensaver clip failed:", why)
                 failures++
-                if (failures >= Math.min(3, root.videos.count)) {
+                if (failures >= Math.min(3, root.poolCount())) {
                     root.videosFailed = true // the Loader goes; backdrops take over
                     return
                 }
@@ -263,7 +300,11 @@ FocusScope {
                 if (!leaving && until > 0 && position >= until - fadeMs / 1000)
                     leave()
             }
-            onStarted: { playing = true; failures = 0; watchdog.restart(); opacity = 1 }
+            onStarted: {
+                playing = true; failures = 0; watchdog.restart()
+                if (planned) opacity = 1
+                else planTimer.restart() // the length should be known by now; if not, play it as it is
+            }
             // Ends we caused (stopping for the next segment, or a file that
             // reaches its end while we already fade out) are ignored.
             onEnded: (lastPosition, reachedEnd) => {

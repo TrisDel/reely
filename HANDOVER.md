@@ -422,3 +422,29 @@ suite is the safety net — run it before every image build.
   (GenericDataLocation/reely/boxart); 64 MB at most. Restore validates
   every name (known place, no "..", no empty parts) and the base64 before
   writing anything (QSaveFile), then restartRequested.
+
+## Screensaver videos on the box (0.23.0)
+- src/core/ScreensaverClips (QML singleton, made in main.cpp so the web
+  page has it at once): the folder GenericDataLocation/reely/screensaver;
+  clips() = [{url (file://), file, name, seconds, bytes, set, onBox}]
+  (names and lengths of the ready-made set from its table; others: file
+  name, seconds 0).
+- The ready-made set "nasa-earth": 12 files from archive.org/download/…
+  (NASA JSC items marked Public Domain Mark 1.0, checked on each item's
+  page: ISSVideoResourceEarthViews720p, ISSVideoResourceExteriorViews720p,
+  Time-lapseAstronautPhotographyOfEarth; the .mov originals, 720p H.264).
+  Downloaded one after another into ".NAME.part" (QNetworkAccessManager,
+  written as it arrives, 60 s transfer timeout), resumed with a Range
+  request (200 = start over, 416 = already whole), renamed when done. A
+  space check (sizes from the table + 512 MB spare) comes first.
+- Uploads: POST /api/screensaver-upload?file&offset[&total] appends to
+  ".NAME.upload" (pieces ≤ 16 MB, in order: 409 with "have" otherwise);
+  &done=1 renames it, never over another file ("name (2).mp4"). Names:
+  plain, no folders, not hidden, a video suffix (fileNameOk).
+- Screensaver.qml: localClips (from clips() at each start) + the server's
+  ItemListModel as one pool (poolCount/poolAt, box first); videoMode no
+  longer needs a server. A box clip plays its file directly ({method:
+  "DirectPlay"}); with seconds 0 the segment plan waits for mpv's duration
+  (planNow, or 1.2 s after start), seeking before the fade-in.
+- Test: test_web screensaverVideos (a local QHttpServer as the video site:
+  resume, 404, uploads, names, removal).
