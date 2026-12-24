@@ -181,6 +181,11 @@ WebServer::WebServer(QObject *parent)
                     [this](const QHttpServerRequest &request) {
                         return authed(request, [this, &request] { return setUpGames(request); });
                     });
+    // Switch the box off (the player stops first; refused while updating).
+    m_server->route(QStringLiteral("/api/power/shutdown"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return updateAction(QStringLiteral("shutdown")); });
+                    });
     // Updates: what's there, look now, install, restart the box.
     m_server->route(QStringLiteral("/api/update"), QHttpServerRequest::Method::Get,
                     [this](const QHttpServerRequest &request) {
@@ -778,6 +783,8 @@ QHttpServerResponse WebServer::updateAction(const QString &action) const
         ok = s_updater->install();
     else if (action == QLatin1String("restart"))
         ok = s_updater->restartBox();
+    else if (action == QLatin1String("shutdown"))
+        ok = s_updater->shutDownBox();
     else
         return jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound);
     if (!ok)

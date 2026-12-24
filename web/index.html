@@ -494,6 +494,11 @@
         <button class="listbtn bad" id="forget">Forget this phone (sign out)</button>
         <p class="small" style="text-align:left" id="phoneNote"></p>
       </div>
+      <div class="group" id="powerGroup" hidden>
+        <h3>The box</h3>
+        <button class="listbtn bad" id="shutDown">Shut down the box</button>
+        <p class="small" style="text-align:left">Start it again with its power button.</p>
+      </div>
       <button class="wide ghost" id="restart">Restart reely to apply changes</button>
       <p class="small" id="version"></p>
     </div>
@@ -1211,6 +1216,14 @@ $("save").addEventListener("click", async () => {
     toast("Saved. Restart reely to use the new settings.")
     loadSettings()
   } catch (e) { toast("Not saved: " + e.message) }
+})
+
+$("shutDown").addEventListener("click", async () => {
+  if (!confirm("Shut down the box? Whatever plays stops. Start it again with its power button.")) return
+  try {
+    await api("/api/power/shutdown", { method: "POST" })
+    toast("Shutting down…")
+  } catch (e) { toast("Couldn't shut down: " + e.message) }
 })
 
 $("restart").addEventListener("click", async () => {
@@ -1976,6 +1989,7 @@ async function loadUpdateLine() {
   try {
     upd = await api("/api/update")
     $("updateGroup").hidden = !upd.supported
+    $("powerGroup").hidden = !upd.supported
     if (!upd.supported) return
     $("updateVersion").textContent = upd.current
     $("updateLine").textContent = updateSummary(upd)

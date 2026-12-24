@@ -5,6 +5,20 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.21.0
+Shut down the box from the TV, the phone or the web page.
+- TV: hold OK on the TV tile → Shut down, then confirm (Cancel is
+  selected first). Also on the live stick.
+- App (1.2.0): the box's menu → Shut down, with a confirm.
+- Web page: Settings → The box → Shut down the box.
+- Whatever plays stops first, so its place is saved on the server; the
+  TV says "Shutting down…", and two seconds later the box switches off
+  (through the updater's root helper: POST /api/power/shutdown). Not while
+  updates are being installed.
+
+## App 1.2.0
+- The box's menu has Shut down (needs reely 0.21.0).
+
 ## App 1.1.0 (phone app; works with reely 0.20.1 and later)
 - The gamepad: when a game runs on the TV, the remote shows it with Play
   along. The phone turns sideways and becomes a controller: the D-pad

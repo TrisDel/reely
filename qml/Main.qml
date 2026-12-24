@@ -141,13 +141,22 @@ ApplicationWindow {
 
     // Long-press on the TV tile: connect a phone, or look for an update now.
     function showTvMenu() {
-        if (!Updater.supported || Installer.live) {   // nothing else to offer
+        if (!Updater.supported) {   // nothing else to offer
             stack.push(connectPage)
             return
         }
-        actionMenu.open(qsTr("TV · reely %1").arg(Updater.current), [
-            { label: qsTr("Connect a phone"), run: () => stack.push(connectPage) },
-            { label: qsTr("Check for updates"), run: () => win.checkForUpdates() },
+        const items = [{ label: qsTr("Connect a phone"), run: () => stack.push(connectPage) }]
+        if (!Installer.live) items.push({ label: qsTr("Check for updates"), run: () => win.checkForUpdates() })
+        items.push({ label: qsTr("Shut down"), run: () => win.askShutDown() })
+        actionMenu.open(qsTr("TV · reely %1").arg(Updater.current), items)
+    }
+    // Shut down asks first (Cancel is where the focus starts).
+    function askShutDown() {
+        actionMenu.open(qsTr("Shut down the box? Start it again with its power button."), [
+            { label: qsTr("Cancel"), run: () => {} },
+            { label: qsTr("Shut down"), run: () => {
+                if (!Updater.shutDownBox()) toast.show(qsTr("Not now: updates are being installed."))
+            } },
         ])
     }
     property bool checkingForUpdates: false
@@ -162,6 +171,33 @@ ApplicationWindow {
         } else {
             toast.show(qsTr("The updater is busy: try again in a minute."))
         }
+    }
+    // Shutting down (from here, the phone or the web page): stop what plays
+    // (its place is saved), and say so.
+    property bool shuttingDown: false
+    Connections {
+        target: Updater
+        function onAboutToShutDown() {
+            win.shuttingDown = true
+            if (player.showing) player.stop()
+        }
+        function onShutDownFailed() {
+            win.shuttingDown = false
+            toast.show(qsTr("Couldn't shut down: the updater didn't take it."))
+        }
+    }
+    Rectangle {
+        anchors.fill: parent
+        z: 1000
+        visible: win.shuttingDown
+        color: "black"
+        Text {
+            anchors.centerIn: parent
+            text: qsTr("Shutting down…")
+            color: "#9a9ca3"
+            font.pixelSize: 40 * Theme.s
+        }
+        MouseArea { anchors.fill: parent }   // nothing behind it reacts any more
     }
     Connections {
         target: Updater

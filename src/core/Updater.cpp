@@ -140,9 +140,12 @@ void Updater::read()
     }
 }
 
-bool Updater::send(const QString &action)
+bool Updater::send(const QString &action, bool overCheck)
 {
-    if (!m_supported || !m_pendingId.isEmpty() || state() == QLatin1String("working"))
+    // overCheck: may replace a check that is waiting (the helper takes them
+    // one after the other), never an install.
+    const bool waiting = !m_pendingId.isEmpty() && !(overCheck && m_pendingAction == QLatin1String("check"));
+    if (!m_supported || waiting || (state() == QLatin1String("working") && m_pendingAction != QLatin1String("check")))
         return false;
     const QString id = QString::number(QRandomGenerator::global()->generate64(), 16);
     QSaveFile file(updateDir().filePath(QStringLiteral("inbox/request")));
@@ -174,6 +177,27 @@ bool Updater::install()
 }
 
 bool Updater::restartBox() { return send(QStringLiteral("reboot")); }
+
+bool Updater::shutDownBox()
+{
+    // Installing: asked for (and not yet answered), or at work on it.
+    const bool installing = m_pendingAction == QLatin1String("install")
+        || (m_pendingId.isEmpty() && m_status.value(QStringLiteral("state")).toString() == QLatin1String("working")
+            && m_status.value(QStringLiteral("action")).toString() == QLatin1String("install"));
+    if (!m_supported || installing || m_shuttingDown)
+        return false;
+    m_shuttingDown = true;
+    qInfo("reely: shutting the box down");
+    emit aboutToShutDown();
+    QTimer::singleShot(2000, this, [this] {
+        if (!send(QStringLiteral("poweroff"), true)) {
+            m_shuttingDown = false;
+            qWarning("reely: couldn't ask the updater to shut down");
+            emit shutDownFailed();
+        }
+    });
+    return true;
+}
 
 void Updater::dismissJustUpdated()
 {

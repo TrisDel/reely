@@ -63,16 +63,23 @@ public:
     Q_INVOKABLE bool check();
     Q_INVOKABLE bool install();
     Q_INVOKABLE bool restartBox();
+    // Switch the box off (through the updater's helper, as root). Says so
+    // first (aboutToShutDown: the player stops, so its place is saved),
+    // then asks two seconds later. Refused while updates install.
+    Q_INVOKABLE bool shutDownBox();
     Q_INVOKABLE void dismissJustUpdated();
 
 signals:
     void changed();
+    void aboutToShutDown();
+    void shutDownFailed();
 
 private:
-    bool send(const QString &action);
+    bool send(const QString &action, bool overCheck = false);
     void read();
 
     bool m_supported = false;
+    bool m_shuttingDown = false;
     QVariantMap m_status;
     QString m_pendingId;
     QString m_pendingAction;

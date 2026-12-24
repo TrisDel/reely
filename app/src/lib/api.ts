@@ -183,6 +183,8 @@ export const api = {
   /** Updates for the box (reely and Debian's). */
   update: (box: Box) => call<UpdateStatus>(box.host, '/api/update', { token: box.token, timeoutMs: 3000 }),
 
+  shutDown: (box: Box) => call(box.host, '/api/power/shutdown', { method: 'POST', token: box.token }),
+
   updateAction: (box: Box, action: 'check' | 'install' | 'restart') =>
     call(box.host, `/api/update/${action}`, { method: 'POST', token: box.token }),
 

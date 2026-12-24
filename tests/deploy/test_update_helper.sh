@@ -135,6 +135,12 @@ case "$(field message)" in *"Failed to fetch"*) pass "saying it couldn't fetch" 
 run '{"id":"r1","action":"reboot"}'
 grep -q "systemctl --no-block reboot" "$T/calls" && pass "restart asks systemd" || failt "no reboot"
 
+# ---- Shut down
+: > "$T/calls"
+run '{"id":"p1","action":"poweroff"}'
+grep -q "systemctl --no-block poweroff" "$T/calls" && pass "shut down asks systemd" || failt "no poweroff"
+is step shutting-down "and says so"
+
 # ---- Requests it refuses
 cp "$T/state/status.json" "$T/before.json"
 for bad in '{"id":"../x","action":"check"}' '{"id":"b","action":"install-everything"}' 'nope' \

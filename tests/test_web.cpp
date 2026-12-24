@@ -609,6 +609,9 @@ private slots:
         QCOMPARE(o.value("step").toString(), QStringLiteral("installing"));
         QScopedPointer<QNetworkReply> busy(request("/api/update/install", "POST"));
         QCOMPARE(code(busy.data()), 409);
+        // No shutting down while updates install.
+        QScopedPointer<QNetworkReply> offNow(request("/api/power/shutdown", "POST"));
+        QCOMPARE(code(offNow.data()), 409);
         answer({{"id", asked.value("id")}, {"action", "install"}, {"state", "done"}, {"step", "installed"},
                 {"percent", 100}, {"current", "0.19.0"}, {"available", ""}, {"others", 0}, {"reboot", true},
                 {"installedAt", QDateTime::currentSecsSinceEpoch()}});
@@ -626,6 +629,28 @@ private slots:
         QVERIFY(req.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(req.readAll()).object().value("action").toString(), QStringLiteral("reboot"));
         req.close();
+
+        // Shut down: said at once (the player stops), asked two seconds later.
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        const QString restartId = QJsonDocument::fromJson(req.readAll()).object().value("id").toString();
+        req.close();
+        QFile::remove(dir.filePath("inbox/request"));
+        answer({{"id", restartId}, {"action", "reboot"}, {"state", "done"}, {"step", "restarting"}, {"current", "0.19.0"}});
+        QTRY_VERIFY_WITH_TIMEOUT(up.state() != QLatin1String("working"), 3000);
+        QSignalSpy aboutToGo(&up, &Updater::aboutToShutDown);
+        QScopedPointer<QNetworkReply> anonOff(request("/api/power/shutdown", "POST", {}, false));
+        QCOMPARE(code(anonOff.data()), 401);
+        QCOMPARE(aboutToGo.count(), 0);
+        QScopedPointer<QNetworkReply> off(request("/api/power/shutdown", "POST"));
+        QCOMPARE(code(off.data()), 200);
+        QCOMPARE(aboutToGo.count(), 1);
+        QVERIFY(!QFile::exists(dir.filePath("inbox/request")));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(dir.filePath("inbox/request")), 4000);
+        QVERIFY(req.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(req.readAll()).object().value("action").toString(), QStringLiteral("poweroff"));
+        req.close();
+        QScopedPointer<QNetworkReply> twiceOff(request("/api/power/shutdown", "POST"));
+        QCOMPARE(code(twiceOff.data()), 409);   // once is enough
 
         // An updater that never picks the request up: said, not stuck.
         QFile::remove(dir.filePath("inbox/request"));

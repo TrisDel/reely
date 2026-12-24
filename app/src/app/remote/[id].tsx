@@ -74,6 +74,20 @@ export default function Remote() {
     }).catch(() => {});
   });
 
+  const askShutDown = () => {
+    Alert.alert(`Shut down ${box?.name ?? 'the box'}?`, 'Whatever plays stops. Start it again with its power button.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Shut down', style: 'destructive', onPress: () => {
+          if (!box) return;
+          api.shutDown(box)
+            .then(() => showNote('Shutting down…', 3000))
+            .catch((e) => Alert.alert('Couldn’t shut down', e instanceof Error ? e.message : String(e)));
+        },
+      },
+    ]);
+  };
+
   const lookForUpdates = async () => {
     if (checking) return;
     setChecking(true);
@@ -268,7 +282,8 @@ export default function Remote() {
         )}
       </KeyboardAvoidingView>
       <BoxMenu box={box} version={updates?.current} open={menuOpen} onClose={() => setMenuOpen(false)}
-               onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking} />
+               onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking}
+               onShutDown={updates?.supported ? askShutDown : undefined} />
       {!typing && <BoxTabs boxId={box.id} current="remote" style={{ marginHorizontal: -16 }} />}
     </SafeAreaView>
   );

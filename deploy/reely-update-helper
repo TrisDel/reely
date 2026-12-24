@@ -11,7 +11,7 @@ would), and restart the box (after a new kernel). Which packages and from
 where is decided by apt's sources, never by the request.
 
 Requests, written by reely (anything else is refused):
-    {"id": "...", "action": "check" | "install" | "reboot"}
+    {"id": "...", "action": "check" | "install" | "reboot" | "poweroff"}
 
 Status, /var/lib/reely-update/status.json (readable by reely):
 {"id", "action", "state": working|done|failed, "step", "percent", "message",
@@ -121,7 +121,7 @@ def take_request():
     rid, action = req.get("id"), req.get("action")
     if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid):
         return None
-    if action not in ("check", "install", "reboot"):
+    if action not in ("check", "install", "reboot", "poweroff"):
         return None
     return {"id": rid, "action": action}
 
@@ -319,6 +319,10 @@ def main():
         if req["action"] == "reboot":
             status.set(state="done", step="restarting", percent=100, force=True)
             subprocess.run([SYSTEMCTL, "--no-block", "reboot"], env=ENV)
+            return 0
+        if req["action"] == "poweroff":
+            status.set(state="done", step="shutting-down", percent=100, force=True)
+            subprocess.run([SYSTEMCTL, "--no-block", "poweroff"], env=ENV)
             return 0
         with open(LOG, "w") as log:
             os.chmod(LOG, 0o644)

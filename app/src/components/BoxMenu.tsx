@@ -9,15 +9,16 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { Box } from '@/lib/api.ts';
 import { C } from '@/lib/theme.ts';
 
-export function BoxMenu({ box, version, open, onClose, onCheck, checking }: {
+export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShutDown }: {
   box: Box; version?: string; open: boolean; onClose: () => void; onCheck?: () => void; checking?: boolean;
+  onShutDown?: () => void;
 }) {
   const { top } = useSafeAreaInsets();
-  const row = (label: string, icon: keyof typeof MaterialIcons.glyphMap, onPress: () => void, accent = false) => (
+  const row = (label: string, icon: keyof typeof MaterialIcons.glyphMap, onPress: () => void, accent = false, danger = false) => (
     <Pressable style={({ pressed }) => [styles.row, pressed && { backgroundColor: C.surfaceHi }]}
                onPress={() => { onClose(); onPress(); }}>
-      <MaterialIcons name={icon} size={20} color={accent ? C.accent : C.dim} />
-      <Text style={[styles.rowText, accent && { color: C.accent }]}>{label}</Text>
+      <MaterialIcons name={icon} size={20} color={accent ? C.accent : danger ? C.warn : C.dim} />
+      <Text style={[styles.rowText, accent && { color: C.accent }, danger && { color: C.warn }]}>{label}</Text>
     </Pressable>
   );
   return (
@@ -31,6 +32,7 @@ export function BoxMenu({ box, version, open, onClose, onCheck, checking }: {
             </Text>
           </View>
           {onCheck && row(checking ? 'Looking for updates…' : 'Check for updates', 'system-update', onCheck, true)}
+          {onShutDown && row('Shut down', 'power-settings-new', onShutDown, false, true)}
           {row('Switch box', 'swap-horiz', () => router.navigate('/'))}
         </View>
       </Pressable>
