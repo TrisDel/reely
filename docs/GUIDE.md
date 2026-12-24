@@ -52,7 +52,7 @@ share the shelf.
 - **Screensaver**: after 5 minutes without input (browsing, or with a video
   paused). Backdrops from your library drift slowly with their title logos,
   or videos play silently: the ones on the box (web page → Screensaver
-  videos: a ready-made NASA set of Earth from space, or your own) and, if
+  videos: Apple TV's own aerials, or your own) and, if
   your server has a library, collection or playlist named **Screensaver**,
   its clips, all shuffled together. Long videos play about
   three minutes at a time from a random point, fading between segments; with
@@ -136,7 +136,7 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
 | `POST /api/power/shutdown` | switch the box off (what plays stops first; not while updating) |
 | `GET /api/power`, `POST /api/power/sleep` `{"minutes"}` or `{"end": true}`, `/idle` `{"hours"}`, `/stay` | the sleep timer, shutting down when nothing happens, and the last minute's "stay on" |
-| `GET /api/screensaver`, `POST /api/screensaver/get` `{"set"}`, `/cancel`, `/remove-set` `{"set"}`, `/remove` `{"file"}` | screensaver videos on the box: the ready-made set (downloaded by the box) and your own |
+| `GET /api/screensaver`, `POST /api/screensaver/get` `{"groups", "each"}`, `/refresh`, `/cancel`, `/remove-set` `{"set", "groups"}`, `/remove` `{"file"}` | screensaver videos on the box: Apple's aerials (downloaded by the box) and your own |
 | `POST /api/screensaver-upload?file=NAME&offset=N[&total=BYTES]`, `?file=NAME&done=1` | your own video, in pieces of up to 16 MB, in order |
 | `GET /api/backup`, `POST /api/backup/restore` | a backup file (settings, sign-ins, saves, covers); restoring restarts reely |
 | `GET /api/library/home`, `/items/ID`, `/item/ID?season=N`, `/search?q=`, `/image/KEY` | the library, from the media server reely is signed in to (pictures by key, only ones handed out) |
@@ -346,9 +346,11 @@ delete a line there to forget one.
 ## Screensaver videos
 
 The easiest way: on the web page, Settings → Screensaver → **Screensaver
-videos**. **Get these videos** puts 12 NASA videos of Earth from the space
-station on the box (about 1.3 GB, public domain); **Add your own videos…**
-sends any video file from your phone or computer. They live in
+videos**. Under "From Apple", tick groups of Apple TV's own aerials
+(cities, nature and coasts, under the sea, Earth from space), choose 5 or
+15 of each or all, and **Get them**: the box reads Apple's current list and
+downloads the 1080p H.264 films from Apple (a few hundred MB each).
+**Add your own videos…** sends any video file from your phone or computer. They live in
 `~reely/.local/share/reely/screensaver` (you may also copy files there
 yourself) and play even without a server.
 

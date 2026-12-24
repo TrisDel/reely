@@ -199,11 +199,12 @@ explained in the [full guide](docs/GUIDE.md#settings).
 
 <br>
 
-On the phone page, ⚙️ → Screensaver → **Screensaver videos**. **Get these
-videos** puts 12 NASA videos of Earth from the space station on the box
-(about 1.3 GB, free to use); **Add your own videos…** sends your own. The
-screensaver shuffles them, together with a library called "Screensaver" on
-your Plex or Jellyfin server if you have one.
+On the phone page, ⚙️ → Screensaver → **Screensaver videos**. Tick the
+kinds of Apple TV aerials you like (cities, nature and coasts, under the
+sea, Earth from space), choose how many, and the box downloads them from
+Apple. **Add your own videos…** sends your own. The screensaver shuffles
+them, together with a library called "Screensaver" on your Plex or
+Jellyfin server if you have one.
 </details>
 
 <details>

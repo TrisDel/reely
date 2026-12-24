@@ -989,9 +989,10 @@ QHttpServerResponse WebServer::powerAction(const QString &action, const QHttpSer
 }
 
 // GET  /api/screensaver                       {sets, clips, freeBytes}
-// POST /api/screensaver/get         {"set": id}  download what's missing
+// POST /api/screensaver/get         {"groups": ["cities", …], "each": 5}  Apple's aerials (each 0 = all)
+// POST /api/screensaver/refresh                 read Apple's list again
 // POST /api/screensaver/cancel                  stop (it carries on next time)
-// POST /api/screensaver/remove-set  {"set": id}
+// POST /api/screensaver/remove-set  {"set": "apple" [, "groups": […]] | "nasa-earth"}
 // POST /api/screensaver/remove      {"file": name}
 QHttpServerResponse WebServer::screensaverAction(const QString &action, const QHttpServerRequest &request) const
 {
@@ -1002,11 +1003,15 @@ QHttpServerResponse WebServer::screensaverAction(const QString &action, const QH
     if (action.isEmpty())
         ;
     else if (action == QLatin1String("get"))
-        error = s_screensaver->getSet(body.value(QStringLiteral("set")).toString());
+        error = s_screensaver->getAerials(body.value(QStringLiteral("groups")).toVariant().toStringList(),
+                                          qBound(0, body.value(QStringLiteral("each")).toInt(), 1000));
+    else if (action == QLatin1String("refresh"))
+        s_screensaver->refreshCatalogue(true);
     else if (action == QLatin1String("cancel"))
         s_screensaver->cancel();
     else if (action == QLatin1String("remove-set"))
-        error = s_screensaver->removeSet(body.value(QStringLiteral("set")).toString());
+        error = s_screensaver->removeSet(body.value(QStringLiteral("set")).toString(),
+                                         body.value(QStringLiteral("groups")).toVariant().toStringList());
     else if (action == QLatin1String("remove"))
         error = s_screensaver->remove(body.value(QStringLiteral("file")).toString());
     else

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QFile>
 #include <QObject>
 #include <QPointer>
@@ -14,9 +15,12 @@ class QNetworkReply;
 // server's "Screensaver" library, Plex or Jellyfin, or on their own.
 //
 // They come from two places:
-//  * a ready-made set: NASA footage of Earth from the space station
-//    (public domain), downloaded by the box itself, resuming where it
-//    stopped if the connection drops;
+//  * Apple TV's own aerials: the box reads Apple's current catalogue (the
+//    one Apple TVs use), sorts the videos into groups (cities, nature and
+//    coasts, under the sea, Earth from space) and downloads the groups you
+//    tick, in 1080p H.264, straight from Apple. They're Apple's videos:
+//    fetched for this box, the way the Aerial screensaver for Mac does;
+//    reely doesn't carry or pass them on. Resumes where it stopped.
 //  * the viewer's own files, uploaded from the web page in pieces
 //    (any size; nothing is held in memory).
 // QML singleton "ScreensaverClips"; also behind /api/screensaver.
@@ -32,23 +36,29 @@ public:
 
     // The folder (made on first use). Tests point it elsewhere.
     QString folder() const;
-    void setFolder(const QString &folder) { m_folder = folder; }
-    // Where the set's files are fetched from (tests: a local server).
-    void setSourceBase(const QString &base) { m_sourceBase = base; }
+    void setFolder(const QString &folder);
+    // Tests: where the catalogue comes from, and which certificate the
+    // video site's chain must contain (SHA-256, hex) for it to be trusted.
+    void setCatalogueUrls(const QStringList &urls) { m_catalogueUrls = urls; }
+    void setPinnedCa(const QByteArray &sha256Hex) { m_pinnedCa = sha256Hex; }
     void setSpaceCheck(bool on) { m_spaceCheck = on; }
 
-    // What the screensaver plays: [{url, file, name, seconds}] (seconds 0 =
-    // unknown; the screensaver finds out once the file is open).
+    // What the screensaver plays: [{url, file, name, seconds, bytes, set,
+    // onBox}] (seconds 0 = unknown; the screensaver finds out once the file
+    // is open).
     Q_INVOKABLE QVariantList clips() const;
 
-    // For the web page: {sets: [...], clips: [...], freeBytes}.
-    QVariantMap status() const;
+    // For the web page: {sets: [...], clips: [...], freeBytes}. Asks Apple
+    // for its catalogue first when there's none yet or it's a week old.
+    QVariantMap status();
+    void refreshCatalogue(bool force = false);
 
-    // The ready-made set: download what's missing / stop / delete it.
-    // Return an error for the page, or an empty string.
-    QString getSet(const QString &id);
+    // Download the ticked groups (each: how many per group should be on the
+    // box, spread over different places; 0 = all) / stop / delete. Return an
+    // error for the page, or an empty string.
+    QString getAerials(const QStringList &groups, int each = 0);
     void cancel();
-    QString removeSet(const QString &id);
+    QString removeSet(const QString &id, const QStringList &groups = {});
     // One video (a file name from clips()).
     QString remove(const QString &file);
 
@@ -60,40 +70,57 @@ public:
     QString uploadDone(const QString &file, QString *savedAs);
 
     static bool fileNameOk(const QString &file);
+    // The parts the box needs from Apple's catalogue (a tar with
+    // entries.json inside): [{id, name, group, time, url}] or empty.
+    static QVariantList parseCatalogue(const QByteArray &tar);
+    static QString groupOf(const QString &scene, const QString &label, const QString &url);
     static constexpr qint64 kPieceMax = 16 * 1024 * 1024;
 
 signals:
     void changed();
 
 private:
-    struct SetFile { const char *file; const char *source; const char *name; qint64 bytes; int seconds; };
-    struct Set { const char *id; const char *name; const char *about; const char *credit; QList<SetFile> files; };
-    static const QList<Set> &sets();
-    static const Set *findSet(const QString &id);
-    static const SetFile *findSetFile(const QString &file);
+    struct Aerial { QString id, name, group, time, url, file; qint64 bytes = -1; };
+    struct Job { QString file, url, name; qint64 bytes = 0; };
 
+    void loadCache();
+    void saveCache() const;
+    void fetchCatalogue(int index);
+    void sizeNext();
     void startNext();
     void finishCurrent();
     void fail(const QString &why);
+    void trustApple(QNetworkReply *reply) const;
+    QNetworkAccessManager *net();
     QString path(const QString &file) const;
+    QString nameOf(const QString &file) const;
 
     QString m_folder;
-    QString m_sourceBase;
+    QStringList m_catalogueUrls;
+    QByteArray m_pinnedCa;
     bool m_spaceCheck = true;
     QNetworkAccessManager *m_net = nullptr;
+
+    // Apple's catalogue (also kept on disk, so names survive without it).
+    QList<Aerial> m_aerials;
+    QDateTime m_catalogueAt;
+    bool m_catalogueLoading = false;
+    QString m_catalogueError;
+    int m_sizing = 0;            // size checks under way
+    QList<int> m_sizeQueue;      // indexes into m_aerials
+
+    // The download in progress.
     QPointer<QNetworkReply> m_reply;
     QFile m_part;
-    // The download in progress: which set, what's left, how far.
-    QString m_setId;
-    QList<const SetFile *> m_queue;
-    const SetFile *m_current = nullptr;
+    bool m_downloading = false;
+    QList<Job> m_queue;
+    Job m_current;
     qint64 m_bytesDone = 0;    // finished files of this run
-    qint64 m_bytesTotal = 0;   // everything this run fetches
+    qint64 m_bytesTotal = 0;   // everything this run fetches (estimated)
     qint64 m_currentStart = 0; // the part file's size when this request began
     qint64 m_received = 0;
     qint64 m_lastNote = 0;
     int m_filesDone = 0;
     int m_filesTotal = 0;
     QString m_error;
-    QString m_errorSet;
 };

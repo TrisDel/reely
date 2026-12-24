@@ -1939,7 +1939,7 @@ function sendGames(files, exts) {
 $("gamesEntry").addEventListener("click", openGames)
 
 // ---------------------------------------------------------------- screensaver videos on the box
-// The ready-made NASA set (the box downloads it), your own videos (sent in
+// Apple TV aerials (the box downloads them), your own videos (sent in
 // pieces of 8 MB, so any size works), and removing them. The screensaver
 // shuffles these together with a "Screensaver" library on the server.
 let saver = null, saverTimer = 0
@@ -1952,7 +1952,7 @@ function gb(bytes) {
 function saverSummary(s) {
   const n = s.clips.length
   const busy = s.sets.find(x => x.downloading)
-  if (busy) return "Downloading " + busy.name + " · " + busy.downloading.percent + "%"
+  if (busy) return "Downloading aerials · " + busy.downloading.percent + "%"
   return n ? plural(n, "video", "videos") + " on the box" : "None on the box yet"
 }
 async function loadSaverLine() {
@@ -1965,44 +1965,89 @@ async function refreshSaver() {
     $("saverBody").replaceChildren(el("div", { class: "failed", text: "Couldn't load them: " + e.message })); return
   }
   renderSaver()
-  if (!$("saverSheet").hidden && (saver.sets.some(x => x.downloading) || saverUploads.some(u => !u.done && !u.error)))
-    saverTimer = setTimeout(refreshSaver, 1500)
+  const busy = saver.sets.some(x => x.downloading || x.loading) || saverUploads.some(u => !u.done && !u.error)
+  const sizing = saver.sets.some(x => (x.groups || []).some(g => !g.sized))
+  if (!$("saverSheet").hidden && (busy || sizing)) saverTimer = setTimeout(refreshSaver, busy ? 1500 : 4000)
 }
 async function saverDo(action, json) {
   try { saver = await api("/api/screensaver/" + action, { method: "POST", json: json || {} }); renderSaver(); refreshSaver() }
   catch (e) { toast(e.message) }
 }
+// Apple's aerials: tick groups, get them; progress while the box downloads.
+const saverPicks = {}
+let saverEach = 5     // how many of each group: 5, 15 or 0 (all)
+function saverAppleCard(set) {
+  const card = el("div", { class: "card" }, el("h3", { text: "From Apple" }))
+  card.append(el("div", { class: "disk" }, el("span", { class: "what" },
+    el("b", { text: set.name }), el("span", { text: set.credit }))))
+  card.append(el("p", { class: "note", text: set.about }))
+  const pad = el("div", { style: "padding: 0 16px 12px; display:flex; flex-direction:column; gap:8px" })
+  if (set.loading) {
+    card.append(el("p", { class: "note", text: "Reading Apple's list…" }))
+    return card
+  }
+  if (!set.groups.length) {
+    if (set.error) pad.append(el("div", { class: "failed", text: set.error }))
+    pad.append(el("button", { class: "listbtn", style: "width:100%", text: "Try again", onclick: () => saverDo("refresh") }))
+    card.append(pad)
+    return card
+  }
+  const d = set.downloading
+  if (d) {
+    const fill = el("div"); fill.style.width = Math.max(2, d.percent) + "%"
+    card.append(el("div", { class: "progress" },
+      el("b", { text: d.name }),
+      el("div", { class: "bar" }, fill),
+      el("div", { class: "row" }, el("span", { text: "Video " + d.file + " of " + d.files + " · " + gb(d.bytes) + " of about " + gb(d.total) }),
+        el("span", { text: d.percent + "%" }))),
+      el("p", { class: "note", text: "The box downloads them by itself; you can close this. Each one joins the screensaver as soon as it's in." }),
+      el("div", { style: "padding: 0 16px 12px" }, el("button", { class: "listbtn", style: "width:100%", text: "Stop", onclick: () => saverDo("cancel") })))
+    return card
+  }
+  let missing = 0, ticked = 0
+  for (const g of set.groups) {
+    if (saverPicks[g.id] === undefined) saverPicks[g.id] = g.id !== "space"
+    const target = saverEach ? Math.min(saverEach, g.count) : g.count
+    const all = g.have >= target
+    const box = el("input", { type: "checkbox", onchange: () => { saverPicks[g.id] = box.checked; renderSaver() } })
+    box.checked = all || !!saverPicks[g.id]
+    box.disabled = all
+    const line = plural(g.count, "video", "videos") + (g.have ? " · " + g.have + " on the box" : "")
+    card.append(el("label", { class: "console" }, box,
+      el("span", { class: "what" }, el("b", { text: g.name }), el("span", { text: line })),
+      g.have ? el("button", { class: "tag", style: "background:transparent; min-height:36px", text: "Remove",
+        onclick: e => { e.preventDefault(); if (confirm("Remove the " + g.name.toLowerCase() + " aerials from the box?")) saverDo("remove-set", { set: "apple", groups: [g.id] }) } }) : null))
+    if (!all && saverPicks[g.id]) { ticked++; missing += g.bytes / g.count * (target - g.have) }
+  }
+  const each = el("select", { onchange: () => { saverEach = Number(each.value); renderSaver() } },
+    el("option", { value: "5", text: "5 of each" }), el("option", { value: "15", text: "15 of each" }),
+    el("option", { value: "0", text: "All" }))
+  each.value = String(saverEach)
+  card.append(el("label", { class: "setting inline", style: "padding: 4px 16px 10px" }, el("span", { text: "How many" }), each))
+  if (set.error) pad.append(el("div", { class: "failed", text: "Stopped: " + set.error }))
+  const picked = set.groups.filter(g => saverPicks[g.id] && g.have < (saverEach ? Math.min(saverEach, g.count) : g.count)).map(g => g.id)
+  const go = el("button", { class: "wide", text: ticked ? "Get them · about " + gb(missing) : "Tick what you'd like",
+    onclick: () => saverDo("get", { groups: picked, each: saverEach }) })
+  go.disabled = !ticked
+  pad.append(go)
+  if (missing + 512 * 1024 ** 2 > saver.freeBytes && ticked)
+    pad.append(el("p", { class: "small", style: "text-align:left; color: var(--bad)", text: "That's more than the box has free (" + gb(saver.freeBytes) + "). Tick fewer groups." }))
+  card.append(pad)
+  return card
+}
+// The NASA set of 0.23.0: no longer offered; removable while it's there.
+function saverOldCard(set) {
+  return el("div", { class: "card" }, el("div", { class: "disk" }, el("span", { class: "what" },
+    el("b", { text: set.name }), el("span", { text: set.have + " on the box" }))),
+    el("div", { style: "padding: 0 16px 12px" }, el("button", { class: "listbtn bad", style: "width:100%", text: "Remove them from the box",
+      onclick: () => { if (confirm("Remove the NASA videos from the box?")) saverDo("remove-set", { set: set.id }) } })))
+}
 function renderSaver() {
   const s = saver, parts = []
   parts.push(el("p", { class: "small", style: "text-align:left",
     text: "These live on the box. The screensaver plays them in a shuffled order, round after round, together with a \"Screensaver\" library on your Plex or Jellyfin server if you have one. No sound." }))
-  for (const set of s.sets) {
-    const card = el("div", { class: "card" }, el("h3", { text: "Ready-made" }))
-    card.append(el("div", { class: "disk" }, el("span", { class: "what" },
-      el("b", { text: set.name }),
-      el("span", { text: set.files + " videos · about " + gb(set.bytes) + " · " + set.credit }))))
-    card.append(el("p", { class: "note", text: set.about }))
-    if (set.downloading) {
-      const d = set.downloading, fill = el("div"); fill.style.width = Math.max(2, d.percent) + "%"
-      card.append(el("div", { class: "progress" },
-        el("div", { class: "bar" }, fill),
-        el("div", { class: "row" }, el("span", { text: "Video " + d.file + " of " + d.files + " · " + gb(d.bytes) + " of " + gb(d.total) }),
-          el("span", { text: d.percent + "%" }))),
-        el("p", { class: "note", text: "The box downloads them by itself; you can close this. The screensaver uses each one as soon as it's in." }),
-        el("div", { style: "padding: 0 16px 10px" }, el("button", { class: "listbtn", style: "width:100%", text: "Stop", onclick: () => saverDo("cancel") })))
-    } else {
-      if (set.error) card.append(el("div", { style: "padding: 0 16px 10px" }, el("div", { class: "failed", text: "Stopped: " + set.error })))
-      const all = set.have === set.files
-      const row = el("div", { style: "padding: 0 16px 10px; display:flex; flex-direction:column; gap:8px" })
-      if (!all) row.append(el("button", { class: "wide", text: set.have || set.error ? "Get the rest (" + (set.files - set.have) + ")" : "Get these videos",
-        onclick: () => saverDo("get", { set: set.id }) }))
-      else row.append(el("p", { class: "small", style: "text-align:left", text: "All " + set.files + " are on the box." }))
-      if (set.have) row.append(el("button", { class: "listbtn bad", style: "width:100%", text: set.have === set.files ? "Remove them from the box" : "Remove the " + plural(set.have, "one", "ones") + " on the box",
-        onclick: () => { if (confirm("Remove the " + set.name + " videos from the box?")) saverDo("remove-set", { set: set.id }) } }))
-      card.append(row)
-    }
-    parts.push(card)
-  }
+
+  for (const set of s.sets) parts.push(set.retired ? saverOldCard(set) : saverAppleCard(set))
   const own = s.clips.filter(c => !c.set)
   const mine = el("div", { class: "card" }, el("h3", { text: "Your own" }))
   if (!own.length && !saverUploads.length)

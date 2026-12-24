@@ -5,6 +5,26 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.24.0
+Apple TV's own aerials for the screensaver, instead of the NASA set.
+- Web page → Settings → Screensaver → **Screensaver videos** → From Apple:
+  tick Cities, Nature and coasts, Under the sea and/or Earth from space,
+  choose how many (5 or 15 of each, or all), and **Get them**. The box
+  reads Apple's current list (the one Apple TVs use, about 140 films) and
+  downloads the 1080p H.264 versions straight from Apple: long, slow,
+  steady shots that any box plays smoothly. "5 of each" means five
+  different places. Each film joins the screensaver as soon as it's in;
+  Remove takes a group off again.
+- These are Apple's films: the box fetches them for itself, the way the
+  Aerial screensaver for Mac does; reely doesn't include or pass them on.
+- Apple's server uses Apple's own root certificate, which Debian doesn't
+  carry: reely accepts exactly a chain with Apple's "Server
+  Authentication CA" in it (pinned), nothing else.
+- The NASA set is no longer offered; if it's on your box, the sheet shows
+  it with a Remove button.
+- API: POST /api/screensaver/get {"groups": [...], "each": 5},
+  /api/screensaver/refresh; remove-set {"set": "apple", "groups": [...]}.
+
 ## 0.23.0
 Screensaver videos on the box itself.
 - Web page → Settings → Screensaver → **Screensaver videos**. **Get these

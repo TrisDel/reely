@@ -7,7 +7,7 @@ import "segments.js" as Segments
 // press does nothing else.
 //
 // Two modes:
-//  * Videos: clips kept on the box (ScreensaverClips: the NASA set from the
+//  * Videos: clips kept on the box (ScreensaverClips: Apple TV aerials from the
 //    web page, or your own uploads) and, if the server (Plex or Jellyfin)
 //    has a library, collection or playlist named "Screensaver", its clips
 //    too, all shuffled together and played silently, round after round.

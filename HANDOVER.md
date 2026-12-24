@@ -448,3 +448,23 @@ suite is the safety net — run it before every image build.
   (planNow, or 1.2 s after start), seeking before the fade-in.
 - Test: test_web screensaverVideos (a local QHttpServer as the video site:
   resume, 404, uploads, names, removal).
+
+## Apple's aerials (0.24.0, replacing the NASA set)
+- Catalogue: Apple's tvOS 26 resources tar (two URLs, tried in order;
+  feeds listed at gist.github.com/theothernt/57a51cade0c12c407f48a5121e0939d5),
+  ≤ 16 MB, entries.json found by name inside (tarMember, plain ustar).
+  Per asset: id, accessibilityLabel, timeOfDay, scene (tvOS 26: "space"
+  on space shots), url-1080-H264 (the only tier used: AVC plays on every
+  box). Cached in the folder as .apple-aerials.json (names survive
+  offline), refreshed after a week; sizes by HEAD, 4 at a time.
+- Groups (groupOf): scene first, else comp_GMT/_ISS_ in the URL = space,
+  name keywords for sea creatures and cities, the rest nature. Files:
+  apple-<id hex, 12>.mov. get {"groups", "each"}: per group, places not
+  on the box yet first, up to "each" in total on the box (0 = all).
+- TLS: sylvan.apple.com chains to "Apple Root CA" (not in Debian).
+  trustApple() ignores only missing-root errors, and only when the chain
+  holds "Apple Server Authentication CA" (SHA-256 efd0c335…caceb, valid
+  to 2029-03-08: after that, pin its successor). Test: test_web
+  screensaverVideos makes a root → intermediate → leaf chain with openssl
+  and checks both the pinned and a wrong pin.
+- The NASA files stay nameable and removable (kNasaFiles), not offered.

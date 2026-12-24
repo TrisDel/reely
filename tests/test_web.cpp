@@ -21,6 +21,11 @@
 #include <QUrlQuery>
 #include <QWebSocket>
 #include <QHttpServer>
+#include <QSslServer>
+#include <QSslKey>
+#include <QSslCertificate>
+#include <QSslConfiguration>
+#include <QCryptographicHash>
 #include <QHttpServerRequest>
 #include <QHttpServerResponse>
 
@@ -136,6 +141,13 @@ class TestWeb : public QObject
         if (!spy.wait(3000))
             qFatal("server didn't answer");   // [[noreturn]]: OK in a returning helper
         return reply;
+    }
+
+    static void removeEverything(const QString &folder)
+    {
+        QDir d(folder);
+        for (const QString &f : d.entryList(QDir::Files | QDir::Hidden))
+            d.remove(f);
     }
 
 private slots:
@@ -466,30 +478,86 @@ private slots:
 
     // Power: the sleep timer, "when nothing happens", the last minute (any
     // activity keeps the box on), and shutDownNow at zero. Short waits here.
-    // Screensaver videos on the box: the ready-made set (downloaded, a
-    // broken-off file resumed with a range request, a failing site),
-    // uploads in pieces, removing.
+    // Screensaver videos on the box: Apple's aerials (the catalogue read
+    // from a tar over HTTPS whose chain ends in a pinned intermediate, the
+    // groups, downloads, a broken-off file resumed, a wrong pin refused),
+    // the old NASA set, uploads in pieces, removing.
     void screensaverVideos()
     {
         auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
         auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
-        QTemporaryDir dir;
-        ScreensaverClips clips;
-        clips.setFolder(dir.path());
-        clips.setSpaceCheck(false); // the real set is 1.3 GB
+        if (QStandardPaths::findExecutable("openssl").isEmpty())
+            QSKIP("needs openssl to make test certificates");
+        QTemporaryDir certs, dir;
+        auto ssl = [&](const QStringList &args) {
+            QProcess p;
+            p.setWorkingDirectory(certs.path());
+            p.start("openssl", args);
+            QVERIFY(p.waitForFinished(20000));
+            QVERIFY2(p.exitCode() == 0, p.readAllStandardError().constData());
+        };
+        QFile ext(certs.filePath("ext.cnf"));
+        QVERIFY(ext.open(QIODevice::WriteOnly));
+        ext.write("[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=keyCertSign,cRLSign\n"
+                  "[leaf]\nbasicConstraints=CA:FALSE\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n");
+        ext.close();
+        ssl({"req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "root.key", "-out", "root.pem",
+             "-days", "2", "-subj", "/CN=Test Root", "-addext", "basicConstraints=critical,CA:TRUE"});
+        ssl({"req", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.csr", "-subj", "/CN=Test Intermediate"});
+        ssl({"x509", "-req", "-in", "ca.csr", "-CA", "root.pem", "-CAkey", "root.key", "-CAcreateserial",
+             "-out", "ca.pem", "-days", "2", "-extfile", "ext.cnf", "-extensions", "ca"});
+        ssl({"req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=127.0.0.1"});
+        ssl({"x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+             "-out", "leaf.pem", "-days", "2", "-extfile", "ext.cnf", "-extensions", "leaf"});
+        auto cert = [&](const char *f) { return QSslCertificate::fromPath(certs.filePath(f)).value(0); };
+        QFile keyFile(certs.filePath("leaf.key"));
+        QVERIFY(keyFile.open(QIODevice::ReadOnly));
+        QSslConfiguration conf = QSslConfiguration::defaultConfiguration();
+        conf.setLocalCertificateChain({cert("leaf.pem"), cert("ca.pem")});
+        conf.setPrivateKey(QSslKey(&keyFile, QSsl::Rsa));
+        const QByteArray pin = cert("ca.pem").digest(QCryptographicHash::Sha256).toHex();
 
-        // The video site: every file is 100 KB; ranges honoured.
-        QHttpServer site;
-        QTcpServer tcp;
+        // Apple's side: the catalogue tar and the videos (100 KB each; ranges honoured).
+        QHttpServer site; // before the socket server it takes over (destroyed after it)
+        QSslServer tcp;
+        tcp.setSslConfiguration(conf);
         QVERIFY(tcp.listen(QHostAddress::LocalHost));
+        const QString base = QStringLiteral("https://127.0.0.1:%1").arg(tcp.serverPort());
+        auto asset = [&](const char *id, const char *label, const char *file, const char *scene = nullptr) {
+            QJsonObject a{{"id", id}, {"accessibilityLabel", label}, {"timeOfDay", "day"}};
+            if (file)
+                a.insert("url-1080-H264", base + "/v/" + file);
+            a.insert("url-4K-SDR", base + "/v/4k.mov");
+            if (scene)
+                a.insert("scene", scene);
+            return a;
+        };
+        const QByteArray entries = QJsonDocument(QJsonObject{{"assets", QJsonArray{
+            asset("AAAA1111-0000", "Dubai", "dubai.mov"),
+            asset("BBBB2222-0000", "Palau Jellies", "jellies.mov"),
+            asset("CCCC3333-0000", "Korea and Japan Night", "comp_GMT026_night.mov"),
+            asset("DDDD4444-0000", "Antarctica", "antarctica.mov", "space"),
+            asset("EEEE5555-0000", "Yosemite", "yosemite.mov"),
+            asset("FFFF6666-0000", "HEVC only", nullptr),            // no 1080p H.264: left out
+            asset("AAAA1111-0000", "Dubai again", "dubai2.mov"),     // the same id twice: once
+        }}}).toJson();
+        QByteArray tar(512, '\0');
+        memcpy(tar.data(), "resources/entries.json", 22);
+        const QByteArray size = QByteArray::number(entries.size(), 8).rightJustified(11, '0');
+        memcpy(tar.data() + 124, size.constData(), 11);
+        tar[156] = '0';
+        tar += entries + QByteArray((512 - entries.size() % 512) % 512, '\0') + QByteArray(1024, '\0');
+
         QVERIFY(site.bind(&tcp));
         const QByteArray video(100 * 1024, 'v');
-        int requests = 0, ranged = 0;
-        bool broken = false;
-        site.route(QStringLiteral("/<arg>/<arg>"), [&](const QString &, const QString &, const QHttpServerRequest &req) {
-            ++requests;
-            if (broken)
-                return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+        int ranged = 0;
+        QStringList fetched;
+        site.route(QStringLiteral("/resources.tar"), QHttpServerRequest::Method::Get, [&] {
+            return QHttpServerResponse("application/x-tar", tar);
+        });
+        site.route(QStringLiteral("/v/<arg>"), QHttpServerRequest::Method::Get,
+                   [&](const QString &file, const QHttpServerRequest &req) {
+            fetched << file;
             const QByteArray range = req.headers().value("range").toByteArray();
             if (range.startsWith("bytes=")) {
                 ++ranged;
@@ -498,56 +566,83 @@ private slots:
             }
             return QHttpServerResponse("video/quicktime", video);
         });
-        clips.setSourceBase(QStringLiteral("http://127.0.0.1:%1/").arg(tcp.serverPort()));
+
+        ScreensaverClips clips;
+        clips.setFolder(dir.path());
+        clips.setSpaceCheck(false);
+        clips.setCatalogueUrls({base + "/missing.tar", base + "/resources.tar"}); // the first fails: the next is tried
+        clips.setPinnedCa(pin);
 
         QScopedPointer<QNetworkReply> anon(request("/api/screensaver", "GET", {}, false));
         QCOMPARE(code(anon.data()), 401);
         QScopedPointer<QNetworkReply> st(request("/api/screensaver"));
-        QJsonObject o = json(st.data());
-        QCOMPARE(o.value("clips").toArray().size(), 0);
-        QJsonObject set = o.value("sets").toArray().first().toObject();
-        QCOMPARE(set.value("id").toString(), QStringLiteral("nasa-earth"));
-        QCOMPARE(set.value("files").toInt(), 12);
-        QCOMPARE(set.value("have").toInt(), 0);
+        QCOMPARE(code(st.data()), 200);
+        auto apple = [&] { return clips.status().value("sets").toList().first().toMap(); };
+        QTRY_VERIFY_WITH_TIMEOUT(!apple().value("groups").toList().isEmpty(), 15000);
+        QMap<QString, int> counts;
+        for (const QVariant &g : apple().value("groups").toList())
+            counts[g.toMap().value("id").toString()] = g.toMap().value("count").toInt();
+        QCOMPARE(counts, (QMap<QString, int>{{"cities", 1}, {"nature", 1}, {"sea", 1}, {"space", 2}}));
+        QVERIFY(QFile::exists(dir.filePath(".apple-aerials.json")));
 
-        // A file that broke off last time carries on where it stopped.
-        QFile part(dir.filePath(".nasa-earth-views.mov.part"));
+        // Cities and the sea; the Yosemite file broke off last time.
+        QFile part(dir.filePath(".apple-eeee55550000.mov.part"));
         QVERIFY(part.open(QIODevice::WriteOnly));
         part.write(video.left(40 * 1024));
         part.close();
-
-        QScopedPointer<QNetworkReply> get(request("/api/screensaver/get", "POST", R"({"set":"nasa-earth"})"));
+        QScopedPointer<QNetworkReply> get(request("/api/screensaver/get", "POST", R"({"groups":["cities","sea","nature"]})"));
         QCOMPARE(code(get.data()), 200);
-        QTRY_VERIFY_WITH_TIMEOUT(!clips.status().value("sets").toList().first().toMap().contains("downloading"), 15000);
-        QVariantMap s = clips.status().value("sets").toList().first().toMap();
-        QCOMPARE(s.value("have").toInt(), 12);
-        QVERIFY(!s.contains("error"));
-        QCOMPARE(requests, 12);
+        QTRY_VERIFY_WITH_TIMEOUT(!apple().contains("downloading"), 15000);
+        QVERIFY2(!apple().contains("error"), qPrintable(apple().value("error").toString()));
+        QCOMPARE(QSet<QString>(fetched.cbegin(), fetched.cend()), (QSet<QString>{"dubai.mov", "jellies.mov", "yosemite.mov"}));
         QCOMPARE(ranged, 1);
-        QCOMPARE(QFileInfo(dir.filePath("nasa-earth-views.mov")).size(), video.size());
-        QVERIFY(!QFile::exists(part.fileName()));
-        const QVariantList list = clips.clips();
-        QCOMPARE(list.size(), 12);
-        QVariantMap earth;
-        for (const QVariant &c : list)
-            if (c.toMap().value("file") == QStringLiteral("nasa-earth-views.mov"))
-                earth = c.toMap();
-        QCOMPARE(earth.value("name").toString(), QStringLiteral("Earth from the space station"));
-        QCOMPARE(earth.value("seconds").toInt(), 336);
-        QVERIFY(earth.value("onBox").toBool());
-        QCOMPARE(earth.value("url").toString(), QUrl::fromLocalFile(dir.filePath("nasa-earth-views.mov")).toString());
+        QCOMPARE(QFileInfo(dir.filePath("apple-eeee55550000.mov")).size(), video.size());
+        QStringList names;
+        for (const QVariant &c : clips.clips())
+            names << c.toMap().value("name").toString();
+        names.sort();
+        QCOMPARE(names, (QStringList{"Dubai", "Palau Jellies", "Yosemite"}));
+        QCOMPARE(clips.clips().first().toMap().value("set").toString(), QStringLiteral("apple"));
+        QScopedPointer<QNetworkReply> bad(request("/api/screensaver/get", "POST", R"({"groups":["nope"]})"));
+        QCOMPARE(code(bad.data()), 400);
 
-        // Removed; then the site fails: the error says so, nothing half-kept.
-        QScopedPointer<QNetworkReply> rm(request("/api/screensaver/remove-set", "POST", R"({"set":"nasa-earth"})"));
-        QCOMPARE(json(rm.data()).value("clips").toArray().size(), 0);
-        broken = true;
-        QScopedPointer<QNetworkReply> again(request("/api/screensaver/get", "POST", R"({"set":"nasa-earth"})"));
-        QTRY_VERIFY_WITH_TIMEOUT(!clips.status().value("sets").toList().first().toMap().contains("downloading"), 5000);
-        s = clips.status().value("sets").toList().first().toMap();
-        QVERIFY2(s.value("error").toString().contains("404"), qPrintable(s.value("error").toString()));
-        QCOMPARE(s.value("have").toInt(), 0);
-        QScopedPointer<QNetworkReply> unknown(request("/api/screensaver/get", "POST", R"({"set":"nope"})"));
-        QCOMPARE(code(unknown.data()), 400);
+        // "A few of each": only as many as asked.
+        fetched.clear();
+        QScopedPointer<QNetworkReply> few(request("/api/screensaver/get", "POST", R"({"groups":["space"],"each":1})"));
+        QCOMPARE(code(few.data()), 200);
+        QTRY_VERIFY_WITH_TIMEOUT(!apple().contains("downloading"), 15000);
+        QCOMPARE(fetched.size(), 1);
+        QCOMPARE(clips.clips().size(), 4);
+
+        // A chain without the pinned certificate is refused.
+        QTemporaryDir other;
+        ScreensaverClips strict;
+        strict.setFolder(other.path());
+        strict.setCatalogueUrls({base + "/resources.tar"});
+        strict.setPinnedCa(QByteArray(64, '0'));
+        WebServer::setScreensaver(&clips); // the web page stays with the first
+        strict.refreshCatalogue(true);
+        QTRY_VERIFY_WITH_TIMEOUT(strict.status().value("sets").toList().first().toMap().contains("error"), 15000);
+        QVERIFY(strict.status().value("sets").toList().first().toMap().value("groups").toList().isEmpty());
+
+        // Removing a group.
+        QScopedPointer<QNetworkReply> rm(request("/api/screensaver/remove-set", "POST", R"({"set":"apple","groups":["cities"]})"));
+        QCOMPARE(code(rm.data()), 200);
+        QVERIFY(!QFile::exists(dir.filePath("apple-aaaa11110000.mov")));
+        QCOMPARE(clips.clips().size(), 3);
+
+        // The old NASA set: shown while it's there, removable.
+        QFile nasa(dir.filePath("nasa-hurricane-irene.mov"));
+        QVERIFY(nasa.open(QIODevice::WriteOnly));
+        nasa.write("x");
+        nasa.close();
+        const QVariantMap old = clips.status().value("sets").toList().value(1).toMap();
+        QVERIFY(old.value("retired").toBool());
+        QCOMPARE(old.value("have").toInt(), 1);
+        QScopedPointer<QNetworkReply> rmOld(request("/api/screensaver/remove-set", "POST", R"({"set":"nasa-earth"})"));
+        QVERIFY(!nasa.exists());
+        QCOMPARE(clips.status().value("sets").toList().size(), 1);
+        removeEverything(dir.path());
 
         // Your own video, in pieces; out of order is refused with how far it got.
         QScopedPointer<QNetworkReply> p1(request("/api/screensaver-upload?file=my%20flight.mp4&offset=0&total=10", "POST", "01234"));
@@ -564,14 +659,14 @@ private slots:
         QVERIFY(mine.open(QIODevice::ReadOnly));
         QCOMPARE(mine.readAll(), QByteArray("0123456789"));
         QCOMPARE(clips.clips().first().toMap().value("name").toString(), QStringLiteral("my flight"));
-        QCOMPARE(clips.clips().first().toMap().value("seconds").toInt(), 0);
+        QCOMPARE(clips.clips().first().toMap().value("set").toString(), QString());
         // The same name again never replaces it.
         QScopedPointer<QNetworkReply> q1(request("/api/screensaver-upload?file=my%20flight.mp4&offset=0", "POST", "x"));
         QScopedPointer<QNetworkReply> q2(request("/api/screensaver-upload?file=my%20flight.mp4&done=1", "POST"));
         QCOMPARE(json(q2.data()).value("file").toString(), QStringLiteral("my flight (2).mp4"));
         // Only plain video file names.
-        for (const char *bad : {"notes.txt", ".hidden.mp4", "..%2Fescape.mp4", "a%2Fb.mp4", "nothing"}) {
-            QScopedPointer<QNetworkReply> r(request(QStringLiteral("/api/screensaver-upload?file=%1&offset=0").arg(QLatin1String(bad)), "POST", "x"));
+        for (const char *badName : {"notes.txt", ".hidden.mp4", "..%2Fescape.mp4", "a%2Fb.mp4", "nothing"}) {
+            QScopedPointer<QNetworkReply> r(request(QStringLiteral("/api/screensaver-upload?file=%1&offset=0").arg(QLatin1String(badName)), "POST", "x"));
             QCOMPARE(code(r.data()), 400);
         }
         QVERIFY(!QFile::exists(dir.filePath("../escape.mp4")));
@@ -582,6 +677,22 @@ private slots:
         QScopedPointer<QNetworkReply> delBad(request("/api/screensaver/remove", "POST", R"({"file":"../../etc/passwd"})"));
         QCOMPARE(code(delBad.data()), 400);
         QCOMPARE(clips.clips().size(), 1);
+    }
+
+    // Sorting Apple's aerials into groups.
+    void aerialGroups()
+    {
+        QCOMPARE(ScreensaverClips::groupOf("", "Hong Kong", "x"), QStringLiteral("cities"));
+        QCOMPARE(ScreensaverClips::groupOf("", "Alaskan Jellies", "x"), QStringLiteral("sea"));
+        QCOMPARE(ScreensaverClips::groupOf("", "California Dolphins", "x"), QStringLiteral("sea"));
+        QCOMPARE(ScreensaverClips::groupOf("", "Caribbean", "https://a/comp_GMT329_x.mov"), QStringLiteral("space"));
+        QCOMPARE(ScreensaverClips::groupOf("", "Caribbean", "https://a/comp_A105_x.mov"), QStringLiteral("nature"));
+        QCOMPARE(ScreensaverClips::groupOf("", "Monument Valley, Utah", "x"), QStringLiteral("nature"));
+        QCOMPARE(ScreensaverClips::groupOf("", "New York Night", "x"), QStringLiteral("cities"));
+        QCOMPARE(ScreensaverClips::groupOf("space", "Antarctica", "x"), QStringLiteral("space"));
+        QCOMPARE(ScreensaverClips::groupOf("city", "Somewhere", "x"), QStringLiteral("cities"));
+        QCOMPARE(ScreensaverClips::groupOf("underwater", "Somewhere", "x"), QStringLiteral("sea"));
+        QCOMPARE(ScreensaverClips::groupOf("landscape", "Somewhere", "x"), QStringLiteral("nature"));
     }
 
     void power()
