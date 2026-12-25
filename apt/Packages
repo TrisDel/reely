@@ -1,32 +1,5 @@
 Package: reely
 Architecture: amd64
-Version: 0.26.4
-Priority: optional
-Section: video
-Maintainer: reely <reely@localhost>
-Installed-Size: 9816
-Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.0), libmpv2 (>= 0.29), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.2.0), libqt6httpserver6 (>= 6.8.2), libqt6network6 (>= 6.8.2), libqt6opengl6 (>= 6.1.2), libqt6qml6 (>= 6.6.0), libqt6quick6 (>= 6.6.0), libqt6websockets6 (>= 6.6.0), libstdc++6 (>= 11), libva-drm2 (>= 1.1.0), libva2 (>= 2.2.0), cage, qt6-wayland, qml6-module-qtquick, qml6-module-qtquick-controls,
- qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtquick-effects,
- qml6-module-qtqml-workerscript, qml6-module-qtqml, qml6-module-qtqml-models,
- wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, passwd, adduser, ethtool
-Recommends: intel-media-va-driver-non-free | intel-media-va-driver | mesa-va-drivers, vainfo,
- firmware-sof-signed, plymouth, plymouth-label
-Suggests: retroarch, libretro-nestopia, libretro-snes9x, libretro-genesisplusgx,
- libretro-gambatte, libretro-mgba
-Filename: ./reely_0.26.4_amd64.deb
-Size: 5046880
-MD5sum: 556734616da2216b2d6f952766e7c5c3
-SHA1: 9f6fd48b7aeee6eb0245fecb16e64cba1546c11c
-SHA256: face1c4a545e419da999235062fd9eebba240f389966c249c561fbc92690a0b1
-SHA512: 16b53248848ed03a31c085a87f3973a3d04b98680f7828533903f1675376d06a05662d53bad2ea1e9df97e5fa9b7332c3a58d15b23329c3aa14f3f66c0e6ff69
-Description: TV front end for Jellyfin, with NBA/MLB highlights
- Full-screen on the TV at boot (cage), driven by a remote. Plays your
- Jellyfin library with hardware video decoding, NBA and MLB game recaps
- from YouTube, and (with RetroArch) retro games. Managed from a phone
- browser on port 8080.
-
-Package: reely
-Architecture: amd64
 Version: 0.27.0
 Priority: optional
 Section: video
@@ -73,6 +46,33 @@ MD5sum: 66b21248deb81a451173f419798047da
 SHA1: 58d539f022ad73a7765bd3a51d33bed99640aa16
 SHA256: bbd9f88a60a2412c2691e4ce988a3753d894a66af5ab7bbb216200367d27b90e
 SHA512: 485b72ba4ae3f8c1678116fcc542ac7172db6dac8ce054cc207beb529bc5abe591f20446560e9dcfc9929b6b6ffd3474bb47566a332e72c8542172b1cce153c4
+Description: TV front end for Jellyfin, with NBA/MLB highlights
+ Full-screen on the TV at boot (cage), driven by a remote. Plays your
+ Jellyfin library with hardware video decoding, NBA and MLB game recaps
+ from YouTube, and (with RetroArch) retro games. Managed from a phone
+ browser on port 8080.
+
+Package: reely
+Architecture: amd64
+Version: 0.29.0
+Priority: optional
+Section: video
+Maintainer: reely <reely@localhost>
+Installed-Size: 10644
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 4.0), libmpv2 (>= 0.30.0), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.2.0), libqt6httpserver6 (>= 6.8.2), libqt6network6 (>= 6.8.2), libqt6opengl6 (>= 6.1.2), libqt6qml6 (>= 6.6.0), libqt6quick6 (>= 6.6.0), libqt6websockets6 (>= 6.6.0), libstdc++6 (>= 11), libva-drm2 (>= 1.1.0), libva2 (>= 2.2.0), cage, qt6-wayland, qml6-module-qtquick, qml6-module-qtquick-controls,
+ qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtquick-effects,
+ qml6-module-qtqml-workerscript, qml6-module-qtqml, qml6-module-qtqml-models,
+ wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, passwd, adduser, ethtool
+Recommends: intel-media-va-driver-non-free | intel-media-va-driver | mesa-va-drivers, vainfo,
+ firmware-sof-signed, plymouth, plymouth-label
+Suggests: retroarch, libretro-nestopia, libretro-snes9x, libretro-genesisplusgx,
+ libretro-gambatte, libretro-mgba
+Filename: ./reely_0.29.0_amd64.deb
+Size: 5069448
+MD5sum: 9aa11420023c72606b53cc574e522a4f
+SHA1: 44d54a391cac976297e3ef538e6a1325e3586c9b
+SHA256: f89a000bca63b38d857a1c0da8b4e1ade88a112137bd0328a85756a8f2fbcb8e
+SHA512: 1e84e871e7aeddcc1121b7141811dfaa2f39a3e4ef2dc603c7c346ca48d6246483324d959678cd35e48387a90c37f7a185ca6c783480222307d73916c1679365
 Description: TV front end for Jellyfin, with NBA/MLB highlights
  Full-screen on the TV at boot (cage), driven by a remote. Plays your
  Jellyfin library with hardware video decoding, NBA and MLB game recaps
