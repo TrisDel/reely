@@ -24,6 +24,8 @@ Prints "PORT n" first; then one line per request worth checking.
 import argparse
 import json
 import math
+import os
+import re
 import struct
 import sys
 import zlib
@@ -34,6 +36,7 @@ USER_TOKEN = "plexuser1"
 KIDS_TOKEN = "plexkids2"
 SERVER_TOKEN = "srvtok9"
 MACHINE = "machine-sam"
+HLS = None
 MEDIA = None   # --media FILE: every film and episode plays this file
 def _png(rgb=(58, 61, 69)):
     """A one-pixel picture: what the photo scaler answers with."""
@@ -156,12 +159,14 @@ class Handler(BaseHTTPRequestHandler):
     def log(self, line):
         print(line, flush=True)
 
-    def reply(self, code, body=b"", ctype="application/json"):
+    def reply(self, code, body=b"", ctype="application/json", more=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for name, value in (more or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -245,7 +250,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.mc(Metadata=[brief(ITEMS[k]) for k in ("3111", "3121", "3132")])
         if path.startswith("/library/parts/") and MEDIA:
             with open(MEDIA, "rb") as f:
-                return self.reply(200, f.read(), "video/mp4")
+                data = f.read()
+            part = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+            if not part:
+                return self.reply(200, data, "video/mp4", {"Accept-Ranges": "bytes"})
+            first, last = int(part[1]), min(int(part[2] or len(data) - 1), len(data) - 1)
+            return self.reply(206, data[first:last + 1], "video/mp4", {
+                "Accept-Ranges": "bytes", "Content-Range": f"bytes {first}-{last}/{len(data)}"})
         if path == "/library/sections":
             return self.mc(Directory=SECTIONS)
         if path.startswith("/library/sections/") and path.endswith("/all"):
@@ -301,6 +312,18 @@ class Handler(BaseHTTPRequestHandler):
             if q.get("state") == "stopped":
                 ITEMS[q["ratingKey"]]["viewOffset"] = int(q.get("time", 0))
             return self.reply(200, b"")
+        # What a browser gets (HLS), as Plex lays it out: a first playlist that
+        # names a second one in a folder of its own.
+        if path == "/video/:/transcode/universal/start.m3u8" and HLS:
+            self.log(f"START {q.get('path')} {q.get('offset')}")
+            return self.reply(200, b"#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=2000000,RESOLUTION=640x360\n"
+                                   b"session/one/base/index.m3u8\n", "application/vnd.apple.mpegurl")
+        if path.startswith("/video/:/transcode/universal/session/one/base/") and HLS:
+            name = os.path.join(HLS, os.path.basename(path))
+            if not os.path.exists(name):
+                return self.reply(404)
+            with open(name, "rb") as f:
+                return self.reply(200, f.read(), "application/vnd.apple.mpegurl" if name.endswith("m3u8") else "video/mp2t")
         if path == "/video/:/transcode/universal/stop":
             self.log(f"STOPTRANSCODE {q.get('session')}")
             return self.reply(200, b"")
@@ -318,9 +341,11 @@ def main():
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--home", action="store_true")
     ap.add_argument("--media")
+    ap.add_argument("--hls", help="a folder with index.m3u8 and its pieces, for watching in a browser")
     args = ap.parse_args()
-    global MEDIA
+    global MEDIA, HLS
     MEDIA = args.media
+    HLS = args.hls
     Handler.home = args.home
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     Handler.port = server.server_address[1]

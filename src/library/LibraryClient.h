@@ -104,6 +104,9 @@ public:
     const HardwareCaps &hardwareCaps() const { return m_caps; }
     const PlaybackSettings &playbackSettings() const { return m_playback; }
     Backend *backend() const { return m_backend; }
+    // Another one for the server in use, with a playback session of its own
+    // (watching on a phone while the TV plays something else). The caller's.
+    Backend *separateBackend();
     // Any signed-in server's (the music player may use another one).
     Backend *backendFor(const QString &accountId) const { return m_backends.value(accountId); }
     QString activeId() const { return m_activeId; }

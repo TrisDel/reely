@@ -11,6 +11,7 @@
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
 #include "videos/VideoHub.h"
+#include "WebWatch.h"
 #include "search/Finder.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
@@ -60,28 +61,29 @@ struct ConfigKey {
     const char *section;
     const char *key;
     Kind kind;
+    const char *standard = "";   // what it is until somebody sets it (as the code that reads it has it)
     int min = 0;    // Int only
     int max = 0;
 };
 constexpr ConfigKey kConfigKeys[] = {
     {"audio", "device", Kind::AudioDevice},
-    {"audio", "delayMs", Kind::Int, -2000, 2000},
+    {"audio", "delayMs", Kind::Int, "0", -2000, 2000},
     {"audio", "passthrough", Kind::Codecs},
-    {"audio", "maxChannels", Kind::Int, 0, 8},
-    {"home", "recentlyAdded", Kind::Bool},
-    {"display", "matchFrameRate", Kind::Bool},
-    {"display", "switchDelayMs", Kind::Int, 0, 10000},
-    {"display", "intro", Kind::Bool},
-    {"highlights", "nbaUrl", Kind::Url},
-    {"highlights", "mlbUrl", Kind::Url},
-    {"highlights", "days", Kind::Int, 1, 14},
-    {"highlights", "updateMinutes", Kind::Int, 0, 1440},
-    {"highlights", "minDurationSec", Kind::Int, 0, 3600},
-    {"highlights", "nbaRequireMatchup", Kind::Bool},
-    {"highlights", "mlbRequireMatchup", Kind::Bool},
-    {"web", "enabled", Kind::Bool},
-    {"web", "port", Kind::Int, 1024, 65535},   // reely isn't root: no ports below 1024
-    {"web", "user", Kind::User},
+    {"audio", "maxChannels", Kind::Int, "0", 0, 8},
+    {"home", "recentlyAdded", Kind::Bool, "false"},
+    {"display", "matchFrameRate", Kind::Bool, "true"},
+    {"display", "switchDelayMs", Kind::Int, "2000", 0, 10000},
+    {"display", "intro", Kind::Bool, "true"},
+    {"highlights", "nbaUrl", Kind::Url, "https://www.youtube.com/@TheGametimeHighlights/videos"},
+    {"highlights", "mlbUrl", Kind::Url, "https://www.youtube.com/@MLB/videos"},
+    {"highlights", "days", Kind::Int, "3", 1, 14},
+    {"highlights", "updateMinutes", Kind::Int, "15", 0, 1440},
+    {"highlights", "minDurationSec", Kind::Int, "180", 0, 3600},
+    {"highlights", "nbaRequireMatchup", Kind::Bool, "true"},
+    {"highlights", "mlbRequireMatchup", Kind::Bool, "true"},
+    {"web", "enabled", Kind::Bool, "true"},
+    {"web", "port", Kind::Int, "8080", 1024, 65535},   // reely isn't root: no ports below 1024
+    {"web", "user", Kind::User, "reely"},
     {"web", "password", Kind::Password},
 };
 
@@ -425,6 +427,7 @@ WebServer::WebServer(QObject *parent)
                     [this](const QString &action, const QHttpServerRequest &request) {
                         return libraryAction(request, action);
                     });
+    addWatchRoutes();
     // Who this is, without signing in: the phone app's list of boxes.
     m_server->route(QStringLiteral("/api/info"), QHttpServerRequest::Method::Get, [this] { return info(); });
     m_server->route(QStringLiteral("/api/remote/pair"), QHttpServerRequest::Method::Post,
@@ -605,7 +608,7 @@ QHttpServerResponse WebServer::getConfig() const
     QJsonObject kinds;   // how the page shows each value
     for (const ConfigKey &k : kConfigKeys) {
         QJsonObject kindSection = kinds[QString::fromLatin1(k.section)].toObject();
-        QJsonObject kind{{"kind", kindName(k.kind)}};
+        QJsonObject kind{{"kind", kindName(k.kind)}, {"standard", QString::fromLatin1(k.standard)}};
         if (k.kind == Kind::Int) {
             kind[QStringLiteral("min")] = k.min;
             kind[QStringLiteral("max")] = k.max;
@@ -619,7 +622,9 @@ QHttpServerResponse WebServer::getConfig() const
         const QVariant v = s.value(fullKey(k));
         const QString text = v.typeId() == QMetaType::QStringList
             ? v.toStringList().join(QLatin1Char(',')) : v.toString();
-        section[QString::fromLatin1(k.key)] = k.kind == Kind::Password ? QString() : text;
+        // Never set: what it is then, not an empty field.
+        section[QString::fromLatin1(k.key)] = k.kind == Kind::Password ? QString()
+            : text.isEmpty() ? QString::fromLatin1(k.standard) : text;
         grouped[QString::fromLatin1(k.section)] = section;
     }
     return QHttpServerResponse(QJsonObject{{"values", grouped}, {"kinds", kinds}});
@@ -844,8 +849,8 @@ QHttpServerResponse WebServer::putConfig(const QHttpServerRequest &request) cons
             const QString value = normalized(*k, keys.value(key));
             if (value.isNull())
                 invalid << name;
-            else
-                writes << qMakePair(name, value);
+            else       // what it is by itself needs no setting
+                writes << qMakePair(name, value == QLatin1String(k->standard) ? QStringLiteral("") : value);
         }
     }
     if (!rejected.isEmpty() || !invalid.isEmpty())
@@ -1362,6 +1367,8 @@ QHttpServerResponse WebServer::remoteState() const
             {"duration", player->property("duration").toDouble()},
             {"paused", player->property("paused").toBool()},
             {"music", player->property("isMusic").toBool()},   // songs: previous and next
+            {"canWatch", !player->property("itemId").toString().isEmpty()},     // here instead (POST /api/watch)
+            {"webPage", player->property("webPage").toString()},                 // or on YouTube
             // A key for the picture (/api/remote/artwork): changes with it.
             {"artwork", art.isEmpty() ? QString()
                                       : QString::fromLatin1(QCryptographicHash::hash(art.toUtf8(), QCryptographicHash::Sha1).toHex().left(12))},
@@ -1507,6 +1514,60 @@ QHttpServerResponse WebServer::remoteVolume(const QHttpServerRequest &request) c
 // {"action": "pause" | "play" | "toggle" | "stop"}, for music also "next" | "previous"
 // {"action": "seek", "delta": seconds} or {"action": "seek", "position": seconds}
 // {"action": "audio" | "subtitles", "id": n}   (subtitles 0 = off)
+// Watching in a browser. Starting takes a sign-in; the rest goes by the
+// session's id (see WebWatch).
+void WebServer::addWatchRoutes()
+{
+    using Request = QHttpServerRequest;
+    m_watch = new WebWatch(this);
+    connect(m_watch, &WebWatch::used, this, [] { if (s_power) s_power->activity(); });
+    m_server->route(QStringLiteral("/api/watch"), Request::Method::Post, [this](const Request &r) { return startWatching(r); });
+    m_server->route(QStringLiteral("/watch/hls.js"), Request::Method::Get, [] {
+        QFile f(QStringLiteral(":/web/hls.js"));
+        if (!f.open(QIODevice::ReadOnly))
+            return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+        QHttpServerResponse r("text/javascript; charset=utf-8", f.readAll());
+        QHttpHeaders h = r.headers();
+        h.append(QHttpHeaders::WellKnownHeader::CacheControl, "max-age=86400");
+        r.setHeaders(std::move(h));
+        return r;
+    });
+    m_server->route(QStringLiteral("/watch/<arg>"), Request::Method::Get, [this](const QString &id) { return m_watch->page(id); });
+    m_server->route(QStringLiteral("/w/<arg>/info"), Request::Method::Get, [this](const QString &id) { return m_watch->info(s_library, id); });
+    m_server->route(QStringLiteral("/w/<arg>/index.m3u8"), Request::Method::Get, [this](const QString &id) { return m_watch->playlist(id); });
+    m_server->route(QStringLiteral("/w/<arg>/p/<arg>"), Request::Method::Get,
+                    [this](const QString &id, const QString &key) { return m_watch->piece(id, key); });
+    m_server->route(QStringLiteral("/w/<arg>/subtitles/<arg>"), Request::Method::Get,
+                    [this](const QString &id, int n) { return m_watch->subtitles(id, n); });
+    m_server->route(QStringLiteral("/w/<arg>/<arg>"), Request::Method::Post,
+                    [this](const QString &id, const QString &action, const Request &r) {
+                        if (!s_library)
+                            return ready(QHttpServerResponse(QHttpServerResponse::StatusCode::ServiceUnavailable));
+                        if (action == QLatin1String("tv") && m_pads && !m_pads->gameState().isEmpty())
+                            return ready(jsonError("a game is on: leave it first", QHttpServerResponse::StatusCode::Conflict));
+                        return m_watch->act(s_library, id, action, bodyObject(r));
+                    });
+}
+
+// POST /api/watch {"id", "position"?}: {session, url}
+//      {"takeOver": true}: what the TV plays, from this second on; the TV stops.
+QFuture<QHttpServerResponse> WebServer::startWatching(const QHttpServerRequest &request)
+{
+    if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
+        return ready(QHttpServerResponse(QStringLiteral("Sign in required"), QHttpServerResponse::StatusCode::Unauthorized));
+    QJsonObject wish = bodyObject(request);
+    if (wish.value(QStringLiteral("takeOver")).toBool()) {
+        const QObject *player = NowPlaying::player();
+        const QString id = player && player->property("active").toBool() ? player->property("itemId").toString() : QString();
+        if (id.isEmpty())
+            return ready(jsonError("the TV isn't playing a film or show now", QHttpServerResponse::StatusCode::Conflict));
+        wish = {{"id", id}, {"position", player->property("position").toDouble()}};
+        if (s_remote)
+            s_remote->press(QStringLiteral("stop"));       // it keeps its place, as always
+    }
+    return m_watch->start(s_library, wish);
+}
+
 QHttpServerResponse WebServer::remotePlayer(const QHttpServerRequest &request) const
 {
     QObject *player = NowPlaying::player();

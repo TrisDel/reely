@@ -638,6 +638,60 @@ void PlexBackend::setPlaying(const QString &id, const QVariantMap &info)
                  info.value("duration").toDouble()};
 }
 
+void PlexBackend::webInfo(const QString &id, const QVariantMap &wish, std::function<void(QVariantMap)> done)
+{
+    const QString server = m_account.url, deviceId = m_client->deviceId();
+    const QString want = wish.value(QStringLiteral("audio")).toString();
+    container(QStringLiteral("/library/metadata/%1").arg(id), {}, [this, id, server, deviceId, want, done](const QJsonObject &mc) {
+        const QJsonObject m = mc.value("Metadata").toArray().first().toObject();
+        const QJsonObject media = m.value("Media").toArray().first().toObject();
+        const QJsonObject part = media.value("Part").toArray().first().toObject();
+        if (part.isEmpty()) {
+            done({{"error", tr("Plex didn't answer")}});
+            return;
+        }
+        QVariantList audio, subs;
+        for (const QJsonValue &v : part.value("Stream").toArray()) {
+            const QJsonObject s = v.toObject();
+            const int type = s.value("streamType").toInt();
+            const QString sid = s.value("id").toVariant().toString(), codec = s.value("codec").toString().toLower();
+            QString label = s.value("displayTitle").toString();
+            if (label.isEmpty())
+                label = s.value("title").toString(languageOf(s));
+            if (type == 2)
+                audio << QVariantMap{{"id", sid}, {"label", label}, {"selected", want.isEmpty() ? s.value("selected").toBool() : sid == want}};
+            else if (type == 3 && !s.value("key").toString().isEmpty() && (codec == QLatin1String("srt") || codec == QLatin1String("vtt")))
+                subs << QVariantMap{{"label", label}, {"lang", languageOf(s)}, {"url", server + s.value("key").toString()}};
+        }
+        const QString session = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QUrlQuery q;
+        for (const auto &[key, value] : std::initializer_list<std::pair<const char *, QString>>{
+                 {"path", QString::fromLatin1(QUrl::toPercentEncoding(QStringLiteral("/library/metadata/%1").arg(id)))},
+                 {"mediaIndex", "0"}, {"partIndex", "0"}, {"protocol", "hls"}, {"fastSeek", "1"}, {"directPlay", "0"},
+                 {"directStream", "1"}, {"directStreamAudio", "1"}, {"videoQuality", "100"}, {"maxVideoBitrate", "20000"},
+                 {"videoResolution", "1920x1080"}, {"subtitles", "none"}, {"session", session},
+                 {"X-Plex-Session-Identifier", session}, {"X-Plex-Client-Identifier", deviceId}, {"X-Plex-Product", "reely"},
+                 {"X-Plex-Platform", "Chrome"}})
+            q.addQueryItem(QString::fromLatin1(key), value);
+        QUrl u(server + QStringLiteral("/video/:/transcode/universal/start.m3u8"));
+        u.setQuery(q);
+        const QVariantMap info{{"url", u.toString(QUrl::FullyEncoded)}, {"method", "Transcode"}, {"playSessionId", session},
+                               {"duration", media.value("duration").toDouble(m.value("duration").toDouble()) / kMs},
+                               {"audio", audio}, {"subtitles", subs}};
+        const QString partId = part.value("id").toVariant().toString();
+        if (want.isEmpty() || partId.isEmpty()) {
+            done(info);
+            return;
+        }
+        // Plex keeps the chosen sound with the film, as its own apps do.
+        QUrlQuery pick;
+        pick.addQueryItem("audioStreamID", want);
+        pick.addQueryItem("allParts", "1");
+        call("PUT", url(QStringLiteral("/library/parts/%1").arg(partId), pick), headers(), QByteArray(),
+             [done, info](const Reply &) { done(info); }, /*quiet=*/true);
+    });
+}
+
 void PlexBackend::stopTranscode(const QString &session)
 {
     if (session.isEmpty())

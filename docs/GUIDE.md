@@ -164,6 +164,7 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `GET /api/search`, `/in/APP?q=`, `/image/KEY`; `POST /open` `{"id"}`, `/all` `{"app","text"}` | searching everything: the apps that can, what one of them finds, opening it (or the app's own search) on the TV |
 | `GET /api/library/home`, `/items/ID`, `/item/ID?season=N`, `/search?q=`, `/image/KEY` | the library, from the media server reely is signed in to (pictures by key, only ones handed out) |
 | `POST /api/library/play`, `/played`, `/favorite` | `{"id", "fromStart"}` plays it on the TV; watched, favourite (items the phone was shown) |
+| `POST /api/watch` | `{"id", "position"}` or `{"takeOver": true}` (what the TV plays, which stops): a page to watch it on in a browser, `{"session", "url": "/watch/SESSION"}`. The page and what it plays (`/w/SESSION/…`) need no sign-in: that address, 128 random bits, is the key, until 15 minutes after it was last used |
 
 ## Updates
 

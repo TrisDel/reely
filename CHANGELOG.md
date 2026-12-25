@@ -5,6 +5,20 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.35.0
+- Watch on your phone or laptop. The web page has a Watch button: Continue
+  watching, Next up and the libraries, with search. "Watch here" plays it in
+  the browser, "Play on the TV" on the TV. While the TV plays, "Continue on
+  this phone" (or "Continue here") moves it over at the same second, and
+  "Back to the TV" moves it back. The player has subtitles, audio, the next
+  episode and full screen, and the place you left off is kept for the TV. At
+  home, on the same network; subtitles that are pictures (PGS, VobSub) aren't
+  there in the browser. A YouTube video goes on at YouTube.
+- Settings on the web page show what each setting is, instead of "default".
+  Speakers is a list (stereo, 5.1, 7.1).
+- Phone app 1.7.0: "Watch here" with a film or episode, "Continue on this
+  phone" while the TV plays.
+
 ## 0.34.0
 - A controller on a cable is a remote for all of reely now, not only for
   games: the directions, Cross or A for OK, Circle or B for Back, hold for

@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QString>
+#include <QVariantMap>
 #include <functional>
 
 // The library, for the phone app (/api/library/...): browse, search, open
@@ -36,6 +37,26 @@ public:
 
     // Play on the TV (an item listed before); false when unknown.
     virtual bool play(const QString &id, bool fromStart) = 0;
+    // The same, from this second on.
+    virtual bool playAt(const QString &id, double seconds) { Q_UNUSED(id) Q_UNUSED(seconds) return false; }
+
+    // Watching in a browser (WebWatch). open: {key, url, headers ("Name:
+    // value" lines), title, subtitle, itemId, position, duration, audio,
+    // subtitles, hasNext} or {error}; wish: {position (else where it was
+    // left), audio}. report: "progress" or "stopped" (that ends it).
+    // next: the id of the episode after the one that was watched, or "".
+    using WatchReply = std::function<void(QVariantMap)>;
+    virtual void watchOpen(const QString &id, const QVariantMap &wish, WatchReply reply)
+    {
+        Q_UNUSED(id) Q_UNUSED(wish)
+        reply({{"error", "not available"}});
+    }
+    virtual void watchReport(const QString &key, const QString &what, double position, bool paused)
+    {
+        Q_UNUSED(key) Q_UNUSED(what) Q_UNUSED(position) Q_UNUSED(paused)
+    }
+    virtual void watchNext(const QString &key, std::function<void(QString id)> reply) { Q_UNUSED(key) reply({}); }
+
     virtual bool setPlayed(const QString &id, bool played) = 0;
     virtual bool setFavorite(const QString &id, bool favorite) = 0;
 };

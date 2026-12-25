@@ -18,6 +18,8 @@ export type Playing = {
   paused: boolean;
   /** Songs: previous and next make sense. */
   music?: boolean;
+  /** It can go on in this phone's browser (reely 0.35 and later). */
+  canWatch?: boolean;
   /** A key for the picture (changes with it), "" when there is none. */
   artwork: string;
   audio: Track[];
@@ -227,6 +229,18 @@ export const api = {
     call<LibSearch>(box.host, `/api/library/search?q=${encodeURIComponent(text)}`, { token: box.token, timeoutMs: 22000 }),
   playOnTv: (box: Box, id: string, fromStart = false) =>
     call(box.host, '/api/library/play', { method: 'POST', token: box.token, body: { id, fromStart } }),
+  /** Watching on this phone: the address of a page for its browser. The page
+   *  needs no sign-in: its address, made for this once, is the key. */
+  watchHere: async (box: Box, what: { id: string; position?: number } | { takeOver: true }) => {
+    try {
+      const r = await call<{ url: string }>(box.host, '/api/watch', { method: 'POST', token: box.token, body: what, timeoutMs: 22000 });
+      return `${baseUrl(box.host)}${r.url}#app`;
+    } catch (e) {
+      if (e instanceof ReelyError && e.status === 404 && e.message.startsWith('HTTP'))
+        throw new ReelyError('Update the box first: watching on the phone needs reely 0.35.', 404);
+      throw e;
+    }
+  },
   setPlayed: (box: Box, id: string, played: boolean) =>
     call(box.host, '/api/library/played', { method: 'POST', token: box.token, body: { id, played } }),
   setFavorite: (box: Box, id: string, favorite: boolean) =>

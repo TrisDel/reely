@@ -418,6 +418,67 @@ void JellyfinBackend::setPlaying(const QString &id, const QVariantMap &info)
                  info.value("method").toString()};
 }
 
+void JellyfinBackend::webInfo(const QString &itemId, const QVariantMap &wish, std::function<void(QVariantMap)> done)
+{
+    const auto atMost = [](const char *property, const char *value) {
+        return QJsonObject{{"Condition", "LessThanEqual"}, {"Property", property}, {"Value", value}, {"IsRequired", false}};
+    };
+    QJsonObject body{
+        {"DeviceProfile", QJsonObject{
+            {"Name", "reely in a browser"},
+            {"MaxStreamingBitrate", 20'000'000},
+            {"DirectPlayProfiles", QJsonArray{}},
+            {"TranscodingProfiles", QJsonArray{QJsonObject{
+                {"Type", "Video"}, {"Container", "ts"}, {"Protocol", "hls"}, {"Context", "Streaming"},
+                {"VideoCodec", "h264"}, {"AudioCodec", "aac"}, {"MaxAudioChannels", "2"},
+                {"MinSegments", 1}, {"BreakOnNonKeyFrames", true}}}},
+            {"CodecProfiles", QJsonArray{QJsonObject{{"Type", "Video"}, {"Codec", "h264"},
+                {"Conditions", QJsonArray{atMost("VideoLevel", "51"), atMost("VideoBitDepth", "8"), atMost("Width", "1920")}}}}},
+            {"SubtitleProfiles", QJsonArray{QJsonObject{{"Format", "vtt"}, {"Method", "External"}}}},
+        }},
+        {"MaxStreamingBitrate", 20'000'000},
+        {"EnableDirectPlay", false}, {"EnableDirectStream", false}, {"EnableTranscoding", true},
+        {"AllowVideoStreamCopy", true}, {"AllowAudioStreamCopy", true}, {"SubtitleStreamIndex", -1},
+    };
+    if (const QString audio = wish.value(QStringLiteral("audio")).toString(); !audio.isEmpty())
+        body.insert(QStringLiteral("AudioStreamIndex"), audio.toInt());
+    const QString server = m_account.url;
+    call("POST", url(QStringLiteral("/Items/%1/PlaybackInfo").arg(itemId), userQuery()), headers(),
+         QJsonDocument(body).toJson(QJsonDocument::Compact), [server, itemId, done](const Reply &reply) {
+        const QJsonObject r = reply.ok ? QJsonDocument::fromJson(reply.body).object() : QJsonObject();
+        const QJsonObject src = r.value("MediaSources").toArray().first().toObject();
+        const QString path = src.value("TranscodingUrl").toString();
+        if (path.isEmpty()) {
+            done({{"error", reply.ok ? tr("Jellyfin can't convert this one for a browser") : tr("Jellyfin didn't answer")}});
+            return;
+        }
+        const QString source = src.value("Id").toString(itemId);
+        const int audioNow = src.value("DefaultAudioStreamIndex").toInt(-1);
+        QVariantList audio, subs;
+        for (const QJsonValue &v : src.value("MediaStreams").toArray()) {
+            const QJsonObject s = v.toObject();
+            const QString type = s.value("Type").toString();
+            const int index = s.value("Index").toInt();
+            QString label = s.value("DisplayTitle").toString();
+            if (label.isEmpty())
+                label = s.value("Title").toString(s.value("Language").toString());
+            if (type == QLatin1String("Audio")) {
+                audio << QVariantMap{{"id", QString::number(index)}, {"label", label}, {"selected", index == audioNow}};
+            } else if (type == QLatin1String("Subtitle") && s.value("IsTextSubtitleStream").toBool(s.value("IsExternal").toBool())) {
+                // Pictures of text (Blu-ray's) can't be shown over a browser's video.
+                QString at = s.value("DeliveryUrl").toString();
+                if (at.isEmpty())
+                    at = QStringLiteral("/Videos/%1/%2/Subtitles/%3/0/Stream.vtt").arg(itemId, source).arg(index);
+                subs << QVariantMap{{"label", label}, {"lang", s.value("Language").toString()},
+                                    {"url", at.startsWith(QLatin1String("http")) ? at : server + at}};
+            }
+        }
+        done({{"url", server + path}, {"method", "Transcode"}, {"playSessionId", r.value("PlaySessionId").toString()},
+              {"mediaSourceId", source}, {"duration", src.value("RunTimeTicks").toDouble() / 1e7},
+              {"audio", audio}, {"subtitles", subs}});
+    }, /*quiet=*/true);
+}
+
 void JellyfinBackend::stopTranscode(const QString &playSessionId)
 {
     if (playSessionId.isEmpty())

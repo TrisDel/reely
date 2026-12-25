@@ -37,6 +37,7 @@ public:
     static QVariantMap preferencesFrom(const QJsonObject &user);
 
     void playbackInfo(const QString &id, bool forceTranscode, std::function<void(QVariantMap)> done) override;
+    void webInfo(const QString &id, const QVariantMap &wish, std::function<void(QVariantMap)> done) override;
     void stopTranscode(const QString &playSessionId) override;
     QString streamHeaders() const override;
     QString directUrl(const QString &id) const override;

@@ -44,6 +44,9 @@ class MpvItem : public QQuickFramebufferObject
     Q_PROPERTY(QString title MEMBER m_title NOTIFY titleChanged)
     // Its picture (a poster, or a highlight's thumbnail): the phone app shows it.
     Q_PROPERTY(QString artwork MEMBER m_artwork NOTIFY artworkChanged)
+    // For going on elsewhere: the library's item, or a video's web page.
+    Q_PROPERTY(QString itemId MEMBER m_itemId NOTIFY artworkChanged)
+    Q_PROPERTY(QString webPage MEMBER m_webPage NOTIFY artworkChanged)
 
 public:
     // Shared between this item (GUI thread) and its renderer (render thread):
@@ -147,6 +150,7 @@ private:
     QString m_memoryKey;
     QString m_title;
     QString m_artwork;
+    QString m_itemId, m_webPage;
     bool m_buffering = false;
     bool m_hasFrame = false;
     void setHasFrame(bool on) { if (m_hasFrame != on) { m_hasFrame = on; emit hasFrameChanged(); } }

@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, Alert, FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,6 +27,7 @@ export default function LibraryItem() {
   const [season, setSeason] = useState<number | undefined>(undefined);
   const [loadingSeason, setLoadingSeason] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [opening, setOpening] = useState(false);
 
   const load = useCallback(async (s?: number) => {
     if (!box || !itemId) return;
@@ -61,6 +62,16 @@ export default function LibraryItem() {
     api.playOnTv(box, target.id, fromStart)
       .then(() => router.navigate(`/remote/${box.id}`))
       .catch((e) => Alert.alert("Couldn't play it", e instanceof ReelyError ? e.message : String(e)));
+  };
+
+  // In the phone's browser, from where it was left.
+  const watchHere = (target: LibItem) => {
+    tick();
+    setOpening(true);
+    api.watchHere(box, { id: target.id })
+      .then((url) => Linking.openURL(url))
+      .catch((e) => Alert.alert("Couldn't play it here", e instanceof ReelyError ? e.message : String(e)))
+      .finally(() => setOpening(false));
   };
 
   const toggle = async (what: 'played' | 'favorite') => {
@@ -112,6 +123,13 @@ export default function LibraryItem() {
               <Pressable style={({ pressed }) => [styles.play, pressed && { opacity: 0.8 }]} onPress={() => play(next)}>
                 <MaterialIcons name="play-arrow" size={24} color={C.onAccent} />
                 <Text style={styles.playText}>{playLabel(next)} on TV</Text>
+              </Pressable>
+            )}
+            {next && next.playable && (
+              <Pressable style={({ pressed }) => [styles.second, pressed && { backgroundColor: C.surfaceHi }]}
+                         disabled={opening} onPress={() => watchHere(next)}>
+                {opening ? <ActivityIndicator color={C.dim} /> : <MaterialIcons name="smartphone" size={20} color={C.text} />}
+                <Text style={styles.secondText}>Watch here</Text>
               </Pressable>
             )}
             {next && !series && next.resumeSeconds > 5 && (

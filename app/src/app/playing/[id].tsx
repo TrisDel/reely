@@ -2,14 +2,14 @@
 // pause, -10 and +30 seconds, the audio and subtitle tracks, and Stop.
 
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 
 import { Artwork } from '@/components/ui.tsx';
-import { api, Track } from '@/lib/api.ts';
+import { api, ReelyError, Track } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
 import { tick, useRemoteState } from '@/lib/hooks.ts';
 import { clock, trackLine } from '@/lib/logic.ts';
@@ -24,6 +24,7 @@ export default function NowPlaying() {
   const { width } = useWindowDimensions();
   const [dragging, setDragging] = useState<number | null>(null);
   const [picker, setPicker] = useState<Picker>(null);
+  const [moving, setMoving] = useState(false);
   const [everPlayed, setEverPlayed] = useState(false);
   const playing = state?.playing ?? null;
 
@@ -35,6 +36,16 @@ export default function NowPlaying() {
   const act = (a: Parameters<typeof api.player>[1]) => {
     tick();
     api.player(box, a).then(refresh).catch(() => refresh());
+  };
+
+  // The TV stops, and it goes on here at the same second.
+  const continueHere = () => {
+    tick();
+    setMoving(true);
+    api.watchHere(box, { takeOver: true })
+      .then((url) => Linking.openURL(url))
+      .catch((e) => Alert.alert("Couldn't move it here", e instanceof ReelyError ? e.message : String(e)))
+      .finally(() => setMoving(false));
   };
 
   const art = Math.min(width - 96, 300);
@@ -101,6 +112,13 @@ export default function NowPlaying() {
               disabled={playing.subtitles.length === 0} />
             <Extra icon="stop" label="Stop" onPress={() => { act({ action: 'stop' }); }} />
           </View>
+          {playing.canWatch && (
+            <Pressable style={({ pressed }) => [styles.here, pressed && { backgroundColor: C.surfaceHi }]} disabled={moving}
+                       onPress={continueHere} accessibilityRole="button">
+              {moving ? <ActivityIndicator color={C.dim} /> : <MaterialIcons name="smartphone" size={20} color={C.text} />}
+              <Text style={styles.hereText}>Continue on this phone</Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -156,6 +174,9 @@ const styles = StyleSheet.create({
   playBtn: { width: 76, height: 76, borderRadius: 38, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   extras: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 34, gap: 8 },
   extra: { flex: 1, alignItems: 'center', gap: 6 },
+  here: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: 14,
+          backgroundColor: C.surface, marginTop: 26 },
+  hereText: { color: C.text, fontSize: 16, fontWeight: '600' },
   extraText: { color: C.dim, fontSize: 13 },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
   sheet: { backgroundColor: C.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 40 },

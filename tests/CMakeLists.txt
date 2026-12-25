@@ -157,7 +157,7 @@ endif()
 # The web management interface: a live in-process server, auth, config round-trip.
 if(REEL_HAVE_WEB)
     qt_add_executable(test_web test_web.cpp ../src/web/WebServer.h ../src/web/WebServer.cpp
-        ../src/web/PadHub.h ../src/web/PadHub.cpp
+        ../src/web/PadHub.h ../src/web/PadHub.cpp ../src/web/WebWatch.h ../src/web/WebWatch.cpp
         ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp
         ../src/input/RemoteControl.h ../src/input/RemoteControl.cpp
         ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
@@ -169,7 +169,7 @@ if(REEL_HAVE_WEB)
         REEL_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_link_libraries(test_web PRIVATE Qt6::Core Qt6::Network Qt6::Quick Qt6::HttpServer Qt6::WebSockets Qt6::Test)
     # The page is a resource of the reely target; the test binary needs its own copy.
-    qt_add_resources(test_web "webui" PREFIX "/" BASE .. FILES ../web/index.html)
+    qt_add_resources(test_web "webui" PREFIX "/" BASE .. FILES ../web/index.html ../web/watch.html ../web/hls.js)
     add_test(NAME web COMMAND test_web)
     set_tests_properties(web PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

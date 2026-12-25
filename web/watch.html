@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="referrer" content="no-referrer">
+<title>reely</title>
+<style>
+  :root { color-scheme: dark; --accent: #ffa43b; --on-accent: #1a1108; --text: #f2efe9; --dim: #b6b8bd; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--text); overflow: hidden;
+               font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+  [hidden] { display: none !important; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; background: #000; }
+  video::cue { background: rgba(0,0,0,.55); font-size: 95%; }
+  #ui { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; transition: opacity .25s;
+        background: linear-gradient(rgba(0,0,0,.6), transparent 26%, transparent 62%, rgba(0,0,0,.8)); }
+  body.quiet #ui { opacity: 0; pointer-events: none; } body.quiet { cursor: none; }
+  .top { display: flex; align-items: center; gap: 14px;
+         padding: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
+  .icon { width: 46px; height: 46px; display: grid; place-items: center; flex: none; }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; min-width: 0; }
+  h1 span { display: block; font-size: 14px; font-weight: 400; color: var(--dim); margin-top: 2px; }
+  h1, h1 span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mid { display: flex; align-items: center; justify-content: center; gap: clamp(26px, 9vw, 72px); }
+  .mid button { width: 60px; height: 60px; display: grid; place-items: center; }
+  #play { width: 80px; height: 80px; border-radius: 40px; background: var(--accent); color: var(--on-accent); }
+  .bottom { padding: 0 max(18px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 32px; margin: 0; background: transparent; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px;
+      background: linear-gradient(to right, var(--accent) var(--at, 0%), rgba(255,255,255,.28) var(--at, 0%)); }
+  input[type=range]::-moz-range-track { height: 5px; border-radius: 3px;
+      background: linear-gradient(to right, var(--accent) var(--at, 0%), rgba(255,255,255,.28) var(--at, 0%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 17px; height: 17px; border-radius: 9px; background: var(--text); margin-top: -6px; }
+  input[type=range]::-moz-range-thumb { width: 17px; height: 17px; border: 0; border-radius: 9px; background: var(--text); }
+  .row { display: flex; align-items: center; gap: 6px 22px; flex-wrap: wrap; font-size: 15px; }
+  #time { font-variant-numeric: tabular-nums; color: var(--text); margin-right: auto; }
+  .row button { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+  #tv, #next { font-weight: 700; color: var(--accent); }
+  .menu { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; z-index: 3; }
+  .menu section { width: min(440px, 100%); max-height: 70%; overflow-y: auto; background: #232427; border-radius: 24px 24px 0 0;
+                  padding: 18px 10px max(16px, env(safe-area-inset-bottom)); }
+  @media (min-width: 700px) { .menu { align-items: center; } .menu section { border-radius: 24px; } }
+  .menu h2 { margin: 0 12px 8px; font-size: 17px; }
+  .menu button { width: 100%; min-height: 50px; text-align: left; padding: 0 12px; border-radius: 12px; font-size: 16px; }
+  .menu button[aria-checked=true] { color: var(--accent); font-weight: 600; }
+  .menu button[aria-checked=true]::after { content: "✓"; float: right; }
+  #card { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+          padding: 28px; text-align: center; background: rgba(12,13,15,.95); z-index: 2; }
+  #card p { margin: 0; font-size: 18px; line-height: 1.45; max-width: 460px; }
+  #card .do { min-height: 52px; min-width: 220px; padding: 0 26px; border-radius: 16px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 16px; }
+  #card .do.plain { background: #33353a; color: var(--text); }
+  #wait { position: fixed; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; border: 5px solid rgba(255,255,255,.2);
+          border-top-color: var(--accent); animation: turn 1s linear infinite; pointer-events: none; z-index: 1; }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  body.waiting #play { visibility: hidden; }
+  @media (prefers-reduced-motion: reduce) { #wait { animation-duration: 4s; } #ui { transition: none; } }
+</style>
+</head>
+<body class="waiting">
+<video id="v" playsinline></video>
+<div id="wait" role="status" aria-label="Loading"></div>
+<div id="ui">
+  <div class="top">
+    <button class="icon" id="back" aria-label="Back to reely"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 id="title"></h1>
+  </div>
+  <div class="mid">
+    <button id="rew" aria-label="Back 10 seconds"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500a8 8 0 1 1-8 8M12 1.800 8.800 4.500 12 7.200"/><text x="12" y="15.600" font-size="7" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg></button>
+    <button id="play" aria-label="Play or pause"><svg width="38" height="38" viewBox="0 0 24 24" fill="currentColor"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
+    <button id="fwd" aria-label="Forward 30 seconds"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500a8 8 0 1 0 8 8M12 1.800l3.200 2.700L12 7.200"/><text x="12" y="15.600" font-size="7" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">30</text></svg></button>
+  </div>
+  <div class="bottom">
+    <input type="range" id="bar" min="0" max="1" step="1" value="0" aria-label="Where in the film">
+    <div class="row">
+      <span id="time">0:00</span>
+      <button id="next" hidden>Next episode</button>
+      <button id="subs" hidden>Subtitles</button>
+      <button id="audio" hidden>Audio</button>
+      <button id="tv"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.500" y="5" width="19" height="12" rx="2"/><path d="M8 20.500h8"/></svg>Back to the TV</button>
+      <button class="icon" id="full" aria-label="Full screen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+  </div>
+</div>
+<div id="card" hidden></div>
+<div class="menu" id="menu" hidden><section role="dialog" aria-label="Choose"></section></div>
+<script src="/watch/hls.js"></script>
+<script>
+"use strict"
+const $ = id => document.getElementById(id), v = $("v")
+const sid = location.pathname.split("/").pop(), base = "/w/" + sid + "/"
+let film = null, hls = null, wanted = 0, dragging = false, over = false, quietTimer = 0, retries = 0
+
+const clock = s => {
+  s = Math.max(0, Math.floor(s || 0))
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = n => String(n).padStart(2, "0")
+  return h ? h + ":" + two(m) + ":" + two(s % 60) : m + ":" + two(s % 60)
+}
+const remember = {
+  get(k) { try { return localStorage.getItem(k) || "" } catch (e) { return "" } },
+  set(k, x) { try { localStorage.setItem(k, x) } catch (e) {} },
+}
+async function ask(what, json) {
+  const r = await fetch(base + what, json === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(json) })
+  const o = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(o.error || "reely didn't answer (" + r.status + ")")
+  return o
+}
+const at = () => v.readyState > 0 ? v.currentTime : wanted
+const length = () => film && film.duration > 0 ? film.duration : isFinite(v.duration) ? v.duration : 0
+
+// ---- the picture -----------------------------------------------------------
+function waiting(on) { document.body.classList.toggle("waiting", on); $("wait").hidden = !on }
+
+async function load() {
+  waiting(true); $("card").hidden = true; over = false
+  try { film = await ask("info") } catch (e) { return say(e.message, [["Back to reely", leave]]) }
+  $("title").replaceChildren(film.title, ...(film.subtitle ? [Object.assign(document.createElement("span"), { textContent: film.subtitle })] : []))
+  document.title = film.title
+  wanted = film.position > 5 && film.position < film.duration - 10 ? film.position : 0
+  $("next").hidden = !film.hasNext
+  $("audio").hidden = film.audio.length < 2
+  $("subs").hidden = film.subtitles.length === 0
+  v.replaceChildren(...film.subtitles.map((s, i) => Object.assign(document.createElement("track"),
+    { kind: "subtitles", label: s.label || s.lang || "Subtitles " + (i + 1), srclang: s.lang, src: s.url })))
+  const last = remember.get("reelySubs")
+  showSubs(film.subtitles.findIndex(s => last && s.lang === last))
+  open()
+  draw()
+}
+function open() {
+  if (hls) { hls.destroy(); hls = null }
+  if (window.Hls && Hls.isSupported()) {
+    hls = new Hls({ startPosition: wanted, maxBufferLength: 40, maxMaxBufferLength: 90, backBufferLength: 60,
+                    fragLoadPolicy: { default: { maxTimeToFirstByteMs: 45000, maxLoadTimeMs: 90000,
+                      timeoutRetry: { maxNumRetry: 3, retryDelayMs: 500, maxRetryDelayMs: 4000 },
+                      errorRetry: { maxNumRetry: 5, retryDelayMs: 800, maxRetryDelayMs: 6000 } } } })
+    hls.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal) return
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR && retries++ < 3) return hls.recoverMediaError()
+      wanted = at()
+      if (retries++ < 4) return setTimeout(open, 1200)
+      say("The video stopped coming. Is the media server on?", [["Try again", () => { retries = 0; load() }], ["Back to reely", leave, true]])
+    })
+    hls.loadSource(film.video)
+    hls.attachMedia(v)
+  } else {                                   // iPhone and iPad: by themselves
+    v.src = film.video
+    v.addEventListener("loadedmetadata", () => { if (wanted > 0) v.currentTime = wanted }, { once: true })
+  }
+  play()
+}
+function play() {
+  const p = v.play()
+  if (p) p.catch(e => { if (e.name === "NotAllowedError") { waiting(false); wake() } })   // it wants a tap first
+}
+v.addEventListener("playing", () => { waiting(false); retries = 0; keepAwake() })
+v.addEventListener("waiting", () => waiting(true))
+v.addEventListener("seeking", () => waiting(true))
+v.addEventListener("seeked", () => { if (v.readyState > 2) waiting(false) })
+v.addEventListener("canplay", () => waiting(false))
+v.addEventListener("error", () => { if (!hls && film) say("This browser couldn't play it.", [["Play on the TV", toTv], ["Back to reely", leave, true]]) })
+for (const e of ["play", "pause", "timeupdate", "durationchange"]) v.addEventListener(e, draw)
+v.addEventListener("pause", () => { report(); wake() })
+v.addEventListener("ended", finished)
+
+function draw() {
+  const all = length(), now = dragging ? Number($("bar").value) : at()
+  $("bar").max = Math.max(1, Math.round(all))
+  if (!dragging) $("bar").value = Math.round(now)
+  $("bar").style.setProperty("--at", (all ? now / all * 100 : 0) + "%")
+  $("bar").setAttribute("aria-valuetext", clock(now))
+  $("time").textContent = clock(now) + " / " + clock(all)
+  $("playIcon").setAttribute("d", v.paused ? "M8 5v14l11-7z" : "M6.500 5h4v14h-4zM13.500 5h4v14h-4z")
+}
+function seek(to) { wanted = Math.max(0, Math.min(to, Math.max(0, length() - 2))); if (v.readyState > 0) v.currentTime = wanted; draw(); wake() }
+
+// ---- where you are, told to the media server --------------------------------
+function report() { if (film && !over && v.readyState > 0) ask("progress", { position: at(), paused: v.paused }).catch(() => {}) }
+setInterval(report, 10000)
+function goodbye() {       // the page goes away: its place is kept, the converting stops
+  if (film && !over) navigator.sendBeacon(base + "stop", new Blob([JSON.stringify({ position: at() })], { type: "application/json" }))
+  over = true
+}
+addEventListener("pagehide", goodbye)
+addEventListener("pageshow", e => { if (e.persisted) location.reload() })
+let lock = null
+function keepAwake() { if (!lock && navigator.wakeLock) navigator.wakeLock.request("screen").then(l => { lock = l; l.addEventListener("release", () => lock = null) }).catch(() => {}) }
+document.addEventListener("visibilitychange", () => { if (document.hidden) report(); else if (!v.paused) keepAwake() })
+
+async function finished() {
+  over = true
+  if (film.hasNext) {
+    try {
+      await ask("next", { position: length() })
+      let left = 8
+      const go = () => { clearInterval(t); load() }
+      const t = setInterval(() => { if (--left <= 0) go(); else $("card").querySelector(".do").textContent = "Next episode in " + left }, 1000)
+      return say(film.title, [["Next episode in 8", go], ["Back to reely", () => { clearInterval(t); leave() }, true]])
+    } catch (e) { /* the last one */ }
+  } else {
+    await ask("stop", { position: length() }).catch(() => {})
+  }
+  say("That was " + film.title + ".", [["Back to reely", leave]])
+}
+$("next").onclick = async () => {
+  over = true; v.pause(); waiting(true)
+  try { await ask("next", { position: at() }); load() } catch (e) { over = false; say(e.message, [["OK", () => { $("card").hidden = true; waiting(false) }]]) }
+}
+
+// ---- buttons ------------------------------------------------------------------
+// Opened from the phone app: back there, it has the list.
+const fromApp = location.hash === "#app"
+function leave() {
+  goodbye(); over = true
+  if (hls) hls.destroy()
+  if (!fromApp) { location.href = "/#watch"; return }
+  v.pause()
+  say("You can close this page now.", [["Open the reely app", () => { location.href = "reely://" }]])
+  location.href = "reely://"
+}
+async function toTv() {
+  v.pause(); over = true
+  try {
+    await ask("tv", { position: at() })
+    if (hls) { hls.destroy(); hls = null }
+    say("It goes on on the TV.", [["Back to reely", leave]])
+  } catch (e) { over = false; say(e.message, [["Go on here", load], ["Back to reely", leave, true]]) }
+}
+$("back").onclick = leave
+$("tv").onclick = toTv
+$("play").onclick = () => { v.paused ? play() : v.pause() }
+$("rew").onclick = () => seek(at() - 10)
+$("fwd").onclick = () => seek(at() + 30)
+$("bar").oninput = () => { dragging = true; draw(); wake() }
+$("bar").onchange = () => { dragging = false; seek(Number($("bar").value)) }
+$("full").onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen()
+  else if (document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().then(() => { try { screen.orientation.lock("landscape").catch(() => {}) } catch (e) {} }).catch(() => {})
+  } else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen()
+}
+function choose(title, list) {
+  const box = $("menu").firstElementChild
+  const h = Object.assign(document.createElement("h2"), { textContent: title })
+  box.replaceChildren(h, ...list.map(([label, on, run]) => {
+    const b = Object.assign(document.createElement("button"), { textContent: label, onclick: () => { $("menu").hidden = true; run() } })
+    b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", on)
+    return b
+  }))
+  $("menu").hidden = false
+  box.querySelector("button").focus()
+}
+$("menu").onclick = e => { if (e.target === $("menu")) $("menu").hidden = true }
+let subsNow = -1
+function showSubs(i) { subsNow = i; [...v.textTracks].forEach((t, n) => t.mode = n === i ? "showing" : "disabled") }
+$("subs").onclick = () => choose("Subtitles", [["Off", subsNow < 0, () => { showSubs(-1); remember.set("reelySubs", "") }],
+  ...film.subtitles.map((s, i) => [s.label || s.lang || "Subtitles " + (i + 1), subsNow === i, () => { showSubs(i); remember.set("reelySubs", s.lang || "") }])])
+$("audio").onclick = () => choose("Audio", film.audio.map(a => [a.label || "Audio " + a.id, a.selected, async () => {
+  if (a.selected) return
+  const position = at()
+  over = true; v.pause(); waiting(true)
+  try { await ask("audio", { id: a.id, position }); load() } catch (e) { say(e.message, [["Try again", load], ["Back to reely", leave, true]]) }
+}]))
+function say(text, buttons) {
+  waiting(false)
+  $("card").replaceChildren(Object.assign(document.createElement("p"), { textContent: text }),
+    ...buttons.map(([label, run, plain]) => Object.assign(document.createElement("button"), { className: "do" + (plain ? " plain" : ""), textContent: label, onclick: run })))
+  $("card").hidden = false
+}
+
+// ---- showing and hiding the controls --------------------------------------------
+function wake() {
+  document.body.classList.remove("quiet")
+  clearTimeout(quietTimer)
+  quietTimer = setTimeout(() => { if (!v.paused && !dragging && $("menu").hidden) document.body.classList.add("quiet") }, 3500)
+}
+addEventListener("mousemove", wake)
+v.addEventListener("click", wake)            // the controls are away: a tap brings them
+$("ui").addEventListener("click", e => {
+  if (e.target.closest("button, input")) return wake()
+  if (matchMedia("(pointer: fine)").matches) { v.paused ? play() : v.pause(); wake() }
+  else if (!v.paused) document.body.classList.add("quiet")
+})
+$("ui").addEventListener("dblclick", e => { if (!e.target.closest("button, input")) $("full").click() })
+addEventListener("keydown", e => {
+  if (!$("menu").hidden) { if (e.key === "Escape") $("menu").hidden = true; return }
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  const run = { " ": () => $("play").click(), k: () => $("play").click(), ArrowLeft: () => seek(at() - 10), ArrowRight: () => seek(at() + 30),
+                f: () => $("full").click(), m: () => v.muted = !v.muted, ArrowUp: () => v.volume = Math.min(1, v.volume + .1), ArrowDown: () => v.volume = Math.max(0, v.volume - .1) }[e.key]
+  if (!run || (e.key === " " && e.target.closest && e.target.closest("button"))) return
+  e.preventDefault(); run(); wake()
+})
+wake()
+load()
+</script>
+</body>
+</html>

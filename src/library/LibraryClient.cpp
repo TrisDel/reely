@@ -19,6 +19,11 @@
 namespace {
 constexpr quint16 kDiscoveryPort = 7359;
 constexpr quint16 kPlexDiscoveryPort = 32414;   // Plex "GDM"
+Backend *makeBackend(LibraryClient *client, const Account &account)
+{
+    return account.isPlex() ? static_cast<Backend *>(new PlexBackend(client, account)) : new JellyfinBackend(client, account);
+}
+
 } // namespace
 
 QString LibraryClient::plexTvUrl()
@@ -353,11 +358,14 @@ int LibraryClient::storeAccount(const Account &account)
     if (Backend *b = m_backends.value(account.id)) {
         b->setAccount(account);
     } else {
-        Backend *nb = account.isPlex() ? static_cast<Backend *>(new PlexBackend(this, account))
-                                       : new JellyfinBackend(this, account);
-        m_backends.insert(account.id, nb);
+        m_backends.insert(account.id, makeBackend(this, account));
     }
     return i;
+}
+
+Backend *LibraryClient::separateBackend()
+{
+    return m_backend ? makeBackend(this, m_backend->account()) : nullptr;
 }
 
 void LibraryClient::loadAccounts()

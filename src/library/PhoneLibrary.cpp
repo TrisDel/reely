@@ -8,6 +8,7 @@
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QTimer>
+#include <QUuid>
 
 #include <memory>
 
@@ -242,6 +243,104 @@ bool PhoneLibrary::play(const QString &id, bool fromStart)
         return false;
     emit m_client->playRequested(it->toVariantMap(), fromStart);
     return true;
+}
+
+bool PhoneLibrary::playAt(const QString &id, double seconds)
+{
+    const auto it = m_known.constFind(id);
+    if (it == m_known.cend() || !it->isPlayable())
+        return false;
+    MediaItem item = *it;
+    item.resumeSeconds = seconds;
+    emit m_client->playRequested(item.toVariantMap(), false);
+    return true;
+}
+
+void PhoneLibrary::watchOpen(const QString &id, const QVariantMap &wish, WatchReply reply)
+{
+    QPointer<Backend> backend = m_client ? m_client->separateBackend() : nullptr;
+    if (!backend) {
+        reply({{"error", tr("reely isn't signed in to a media server yet: sign in on the TV first")}});
+        return;
+    }
+    // Asked anew: where it was left may have changed since it was listed.
+    QPointer<PhoneLibrary> self(this);
+    backend->fetchItem(id, [self, backend, id, wish, reply](const MediaItem &item, const QList<MediaItem> &) {
+        if (!self || !backend || item.id.isEmpty() || !item.isPlayable()) {
+            if (backend)
+                backend->deleteLater();
+            reply({{"error", tr("That one can't be played")}});
+            return;
+        }
+        self->json(item);                    // known: "Back to the TV" may play it
+        backend->webInfo(id, wish, [self, backend, id, item, wish, reply](QVariantMap info) {
+            if (!self || !backend)
+                return;
+            if (!info.value(QStringLiteral("error")).toString().isEmpty() || info.value(QStringLiteral("url")).toString().isEmpty()) {
+                backend->deleteLater();
+                reply({{"error", info.value(QStringLiteral("error"), tr("The media server didn't answer"))}});
+                return;
+            }
+            const double at = wish.contains(QStringLiteral("position")) ? wish.value(QStringLiteral("position")).toDouble() : item.resumeSeconds;
+            backend->setPlaying(id, info);
+            backend->reportStart(id, at);
+            const QString key = QUuid::createUuid().toString(QUuid::Id128);
+            self->m_watching.insert(key, {backend, item});
+            const bool episode = item.type == QLatin1String("Episode");
+            info.insert(QStringLiteral("key"), key);
+            info.insert(QStringLiteral("headers"), backend->streamHeaders());
+            info.insert(QStringLiteral("itemId"), id);
+            info.insert(QStringLiteral("title"), item.name);
+            info.insert(QStringLiteral("subtitle"), episode ? item.subtitle : QString());
+            info.insert(QStringLiteral("position"), at);
+            info.insert(QStringLiteral("hasNext"), episode && !item.seriesId.isEmpty());
+            if (info.value(QStringLiteral("duration")).toDouble() <= 0)
+                info.insert(QStringLiteral("duration"), item.runtimeSeconds);
+            reply(info);
+        });
+    });
+}
+
+void PhoneLibrary::watchReport(const QString &key, const QString &what, double position, bool paused)
+{
+    const Watch w = m_watching.value(key);
+    if (!w.backend)
+        return;
+    if (what != QLatin1String("stopped")) {
+        w.backend->reportProgress(w.item.id, position, paused);
+        return;
+    }
+    m_watching.remove(key);
+    QPointer<LibraryClient> client = m_client;
+    w.backend->reportStopped(w.item.id, position, [client, backend = w.backend] {
+        if (client) {                        // the TV's Continue Watching
+            emit client->userDataChanged();
+            client->loadHome();
+        }
+        if (backend)
+            backend->deleteLater();
+    });
+}
+
+void PhoneLibrary::watchNext(const QString &key, std::function<void(QString id)> reply)
+{
+    const Watch w = m_watching.value(key);
+    if (!w.backend || w.item.seriesId.isEmpty()) {
+        reply({});
+        return;
+    }
+    // The season's list, and the season after it: what comes next there is
+    // sure, while "next up" may still be this one for a moment.
+    const QString id = w.item.id, series = w.item.seriesId;
+    QPointer<Backend> backend = w.backend;
+    backend->fetch(backend->episodesSource(series, w.item.seasonId), [backend, id, series, reply](const QList<MediaItem> &episodes) {
+        for (qsizetype i = 0; i + 1 < episodes.size(); ++i)
+            if (episodes.at(i).id == id)
+                return reply(episodes.at(i + 1).id);
+        if (!backend)
+            return reply({});
+        backend->nextUp(series, [id, reply](const MediaItem &next) { reply(next.id == id ? QString() : next.id); });
+    });
 }
 
 bool PhoneLibrary::setPlayed(const QString &id, bool played)

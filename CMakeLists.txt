@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.34.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.35.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -82,7 +82,7 @@ set(REEL_SOURCES
 
 if(REEL_HAVE_WEB)
     list(APPEND REEL_SOURCES src/web/WebServer.h src/web/WebServer.cpp src/web/PadHub.h src/web/PadHub.cpp
-         src/web/LibraryApi.h src/library/PhoneLibrary.h src/library/PhoneLibrary.cpp)
+         src/web/LibraryApi.h src/web/WebWatch.h src/web/WebWatch.cpp src/library/PhoneLibrary.h src/library/PhoneLibrary.cpp)
 endif()
 
 qt_add_executable(reely
@@ -178,7 +178,7 @@ target_include_directories(reely PRIVATE src src/library src/player src/input sr
 target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
 if(REEL_HAVE_WEB)
-    qt_add_resources(reely "webui" PREFIX "/" FILES web/index.html)
+    qt_add_resources(reely "webui" PREFIX "/" FILES web/index.html web/watch.html web/hls.js)
     target_link_libraries(reely PRIVATE Qt6::HttpServer Qt6::WebSockets)
     target_compile_definitions(reely PRIVATE REEL_WEB)
 endif()

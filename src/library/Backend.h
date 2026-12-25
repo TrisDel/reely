@@ -86,6 +86,16 @@ public:
     // {url, method ("DirectPlay"/"Transcode"), externalSubtitles: [{url, title, lang}],
     //  playSessionId}
     virtual void playbackInfo(const QString &id, bool forceTranscode, std::function<void(QVariantMap)> done) = 0;
+    // For a browser (WebWatch): always HLS with H.264 and AAC, which they all
+    // play; a film that is that already is only repacked. wish: {audio: an id
+    // from the last answer}. {url, method, playSessionId, mediaSourceId,
+    // duration, audio: [{id, label, selected}], subtitles: [{label, lang, url}]}
+    // or {error}.
+    virtual void webInfo(const QString &id, const QVariantMap &wish, std::function<void(QVariantMap)> done)
+    {
+        Q_UNUSED(id) Q_UNUSED(wish)
+        done({});
+    }
     virtual void stopTranscode(const QString &playSessionId) = 0;
     // HTTP header lines mpv sends with the stream ("Name: value", one per line).
     virtual QString streamHeaders() const = 0;

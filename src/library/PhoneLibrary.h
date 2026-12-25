@@ -30,6 +30,10 @@ public:
     void search(const QString &text, Reply reply) override;
     QString imageUrl(const QString &key) const override;
     bool play(const QString &id, bool fromStart) override;
+    bool playAt(const QString &id, double seconds) override;
+    void watchOpen(const QString &id, const QVariantMap &wish, WatchReply reply) override;
+    void watchReport(const QString &key, const QString &what, double position, bool paused) override;
+    void watchNext(const QString &key, std::function<void(QString id)> reply) override;
     bool setPlayed(const QString &id, bool played) override;
     bool setFavorite(const QString &id, bool favorite) override;
 
@@ -41,7 +45,9 @@ private:
     QString pictureKey(const QString &url);
     void forgetIfLarge();
 
+    struct Watch { QPointer<Backend> backend; MediaItem item; };
     QPointer<LibraryClient> m_client;
+    QHash<QString, Watch> m_watching;       // in browsers now
     QHash<QString, MediaItem> m_known;      // id → item, as last handed out
     QHash<QString, QString> m_pictures;     // key → server address
 };

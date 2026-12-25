@@ -37,6 +37,7 @@ watch.
 | 🔎 **Search everything** | One search over films, shows, videos, music and games, on the TV or the phone. |
 | 📱 **Your phone as a remote** | Scan a QR code on the TV and your phone becomes the remote, with a keyboard for search. |
 | 🏀 **Sports highlights** | NBA and MLB game recaps from the last few days, without spoiling the score. |
+| 💻 **Watch it elsewhere** | Take a film along to your phone or laptop at the same second, and back to the TV. In the browser, nothing to install. |
 | 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, with phones as controllers for up to four players. |
 | 🌄 **A screensaver worth looking at** | Your own artwork drifting by, or your own aerial clips, with the time in the corner. |
 | 🔄 **Updates itself** | When there's a new version, an Update tile appears. One press and it's done. |
@@ -104,6 +105,11 @@ With a keyboard: arrows, Enter is OK, Esc is Back, Space is Play/Pause.
   seek, plus your **library**: browse and search on the phone, and Play
   starts it on the TV. When a game runs, **Play along** turns the phone
   into a controller. See [app/README.md](app/README.md) to build it.
+
+**Watching on the phone or laptop.** Open the web page and press the ▶ button
+at the top: Continue watching, your libraries and a search. **Watch here** plays
+it in the browser; while the TV plays, **Continue on this phone** takes it over
+and **Back to the TV** gives it back. It works at home, on the same network.
 
 > [!NOTE]
 > The phone page is plain HTTP for your home network only. Never open port
@@ -314,6 +320,9 @@ problems, see [Diagnosing video decoding](docs/GUIDE.md#diagnosing-video-decodin
 | 📝 [Changelog](CHANGELOG.md) | What's new in each version |
 | 📱 [Phone app](app/README.md) | Building and installing the iPhone app |
 | 🧰 [Handover](HANDOVER.md) | How it's built, for whoever works on it next |
+
+Playing in the browser uses [hls.js](https://github.com/video-dev/hls.js)
+(Apache License 2.0, [text](web/hls.js.LICENSE)).
 
 <details>
 <summary><b>For developers: making a release</b></summary>

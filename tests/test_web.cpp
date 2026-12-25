@@ -79,7 +79,30 @@ public:
     }
     bool setPlayed(const QString &id, bool) override { played = id; return id == QLatin1String("e1"); }
     bool setFavorite(const QString &id, bool) override { return id == QLatin1String("e1"); }
-    QString pictureUrl;
+    void watchOpen(const QString &id, const QVariantMap &wish, WatchReply reply) override
+    {
+        if (id != QLatin1String("e1") && id != QLatin1String("e2"))
+            return reply({{"error", "That one can't be played"}});
+        reports << QStringLiteral("open %1").arg(id);
+        reply({{"url", QUrl(mediaUrl + QStringLiteral("/v/start.m3u8?token=geheim"))}, {"key", id}, {"itemId", id}, {"title", "Andor"},
+               {"headers", "X-Token: geheim"}, {"position", wish.value("position", 40)}, {"duration", 300}, {"hasNext", true},
+               {"subtitles", QVariantList{QVariantMap{{"label", "Nederlands"}, {"lang", "nl"}, {"url", QUrl(mediaUrl + QStringLiteral("/sub.srt"))}}}}});
+    }
+    void watchReport(const QString &key, const QString &what, double position, bool) override
+    {
+        reports << QStringLiteral("%1 %2 %3").arg(key, what).arg(position);
+    }
+    void watchNext(const QString &key, std::function<void(QString id)> reply) override
+    {
+        reply(key == QLatin1String("e1") ? QStringLiteral("e2") : QString());
+    }
+    bool playAt(const QString &id, double position) override
+    {
+        reports << QStringLiteral("tv %1 %2").arg(id).arg(position);
+        return true;
+    }
+    QString pictureUrl, mediaUrl;
+    QStringList reports;
 };
 
 // Stands in for reely's LibraryClient: the web server only uses its
@@ -240,8 +263,15 @@ private slots:
                                        .value("values").toObject();
         QCOMPARE(values.value("audio").toObject().value("maxChannels").toString(),
                  QStringLiteral("6"));
-        // Every known key is present, even when never set (empty string).
-        QVERIFY(values.value("highlights").toObject().contains("nbaUrl"));
+        // Never set: what it really is, not an empty field.
+        QCOMPARE(values.value("highlights").toObject().value("days").toString(), QStringLiteral("3"));
+        QCOMPARE(values.value("highlights").toObject().value("mlbUrl").toString(), QStringLiteral("https://www.youtube.com/@MLB/videos"));
+        QCOMPARE(values.value("display").toObject().value("matchFrameRate").toString(), QStringLiteral("true"));
+        QCOMPARE(values.value("home").toObject().value("recentlyAdded").toString(), QStringLiteral("false"));
+        // Set to what it is anyway: no setting is kept for it.
+        QCOMPARE(statusOf("/api/config", m_auth, "PUT", R"({"audio":{"maxChannels":"0"}})"), 200);
+        QVERIFY(!QSettings().contains("audio/maxChannels"));
+        QCOMPARE(statusOf("/api/config", m_auth, "PUT", R"({"audio":{"maxChannels":"6"}})"), 200);
     }
 
     void unknownKeysAreRejected()
@@ -1790,6 +1820,77 @@ private slots:
         QCOMPARE(statusOf("/api/remote/text", m_auth, "POST", R"({"text":""})"), 400);
         QCOMPARE(statusOf("/api/remote/text", m_auth, "POST", "{\"text\":\"" + QByteArray(201, 'x') + "\"}"), 400);
         WebServer::setRemote(nullptr);
+    }
+
+    void watchingInABrowser()
+    {
+        QHttpServer media;
+        QByteArray token;
+        media.route("/v/start.m3u8", [&](const QHttpServerRequest &r) {
+            token = r.value("X-Token");
+            return QHttpServerResponse("application/vnd.apple.mpegurl",
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\n#EXTINF:4,\nseg/1.ts?token=geheim\n"
+                "#EXTINF:4,\nhttp://192.0.2.7/elsewhere.ts\n");
+        });
+        media.route("/v/seg/1.ts", [] { return QHttpServerResponse("video/mp2t", "PIECE"); });
+        media.route("/sub.srt", [] { return QHttpServerResponse("text/plain", "1\r\n00:00:01,500 --> 00:00:03,000\r\nHallo\r\n"); });
+        QTcpServer port;
+        QVERIFY(port.listen(QHostAddress::LocalHost) && media.bind(&port));
+        FakeLibrary lib;
+        lib.mediaUrl = QStringLiteral("http://127.0.0.1:%1").arg(port.serverPort());
+        WebServer::setLibrary(&lib);
+        const auto post = [&](const QString &path, const QByteArray &body, bool auth = false) {
+            QScopedPointer<QNetworkReply> r(request(path, "POST", body, auth));
+            QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
+            o["status"] = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            return o;
+        };
+        const auto get = [&](const QString &path) {
+            QScopedPointer<QNetworkReply> r(request(path, "GET", {}, false));
+            return qMakePair(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), r->readAll());
+        };
+
+        // Starting takes being signed in; the session's address is a key from then on.
+        QCOMPARE(post("/api/watch", R"({"id":"e1"})")["status"].toInt(), 401);
+        QVERIFY(post("/api/watch", R"({"id":"nope"})", true)["status"].toInt() >= 400);
+        const QJsonObject started = post("/api/watch", R"({"id":"e1"})", true);
+        QCOMPARE(started["status"].toInt(), 200);
+        const QString session = started["session"].toString(), at = "/w/" + session;
+        QCOMPARE(session.size(), 32);
+        QCOMPARE(started["url"].toString(), "/watch/" + session);
+        QCOMPARE(get("/watch/" + session).first, 200);
+        QVERIFY(get("/w/" + QString(32, '0') + "/index.m3u8").first >= 400);
+
+        // Nothing of the media server's address or sign-in reaches the browser.
+        const auto info = get(at + "/info");
+        QCOMPARE(info.first, 200);
+        QVERIFY(!info.second.contains("geheim") && !info.second.contains(lib.mediaUrl.toUtf8()));
+        const auto list = get(at + "/index.m3u8");
+        QCOMPARE(list.first, 200);
+        QCOMPARE(token, QByteArray("geheim"));
+        QVERIFY(!list.second.contains("geheim") && !list.second.contains("192.0.2.7"));
+        QVERIFY(list.second.contains("URI=\"/w/"));
+        const QStringList lines = QString::fromUtf8(list.second).split('\n');
+        QCOMPARE(get(lines.at(3)), qMakePair(200, QByteArray("PIECE")));
+        QCOMPARE(lines.at(5), QStringLiteral("/w/elsewhere"));             // another host: never
+        QCOMPARE(get(at + "/p/0123456789abcdef0123").first, 404);         // only what a playlist named
+        QCOMPARE(get(at + "/subtitles/0").second, QByteArray("WEBVTT\n\n1\n00:00:01.500 --> 00:00:03.000\nHallo\n"));
+        QCOMPARE(get(at + "/subtitles/3").first, 404);
+
+        // How far it is goes to the media server; the next episode keeps the address.
+        lib.reports.clear();
+        QCOMPARE(post(at + "/progress", R"({"position":55,"paused":false})")["status"].toInt(), 200);
+        QCOMPARE(post(at + "/next", R"({"position":290})")["status"].toInt(), 200);
+        QCOMPARE(lib.reports, QStringList({"e1 progress 55", "e1 stopped 290", "open e2"}));
+        QCOMPARE(post(at + "/next", R"({"position":300})")["status"].toInt(), 404);
+
+        // Back to the TV, at the same second.
+        const QString again = "/w/" + post("/api/watch", R"({"id":"e1","position":12})", true)["session"].toString();
+        lib.reports.clear();
+        QCOMPARE(post(again + "/tv", R"({"position":77})")["status"].toInt(), 200);
+        QCOMPARE(lib.reports, QStringList({"e1 stopped 77", "tv e1 77"}));
+        QVERIFY(get(again + "/index.m3u8").first >= 400);                  // over
+        WebServer::setLibrary(nullptr);
     }
 
     void configTellsKinds()

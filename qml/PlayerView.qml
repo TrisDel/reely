@@ -153,6 +153,8 @@ FocusScope {
              : root.item ? [root.item.name, root.item.subtitle].filter(s => s).join(" · ") : ""
         artwork: root.highlight ? root.highlightThumb
                : root.item ? (root.item.posterUrl || root.item.thumbUrl || "") : ""
+        itemId: !root.highlight && root.item ? root.item.itemId : ""
+        webPage: root.highlight ? root.highlightUrl : ""
 
         onStarted: {
             root.loading = false

@@ -21,6 +21,7 @@ class SoundCheck;
 class VideoHub;
 class Finder;
 class PadHub;
+class WebWatch;
 class RemoteControl;
 
 // The web management interface: a phone/browser on the LAN configures the
@@ -169,6 +170,9 @@ private:
 
     QHttpServer *m_server = nullptr;   // owned; parented to m_tcp
     PadHub *m_pads = nullptr;
+    WebWatch *m_watch = nullptr;
+    void addWatchRoutes();
+    QFuture<QHttpServerResponse> startWatching(const QHttpServerRequest &request);
     QTcpServer *m_tcp = nullptr;
     static GameLibrary *s_games;
     static Installer *s_installer;
