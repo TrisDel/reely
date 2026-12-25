@@ -111,10 +111,8 @@ GameLibrary::GameLibrary(QObject *parent)
 #endif
     detectRetroarch();
     m_art = new BoxArt(this);
-    m_rescan.setSingleShot(true);
-    m_rescan.setInterval(300);
-    connect(&m_rescan, &QTimer::timeout, this, &GameLibrary::scan);
-    connect(m_art, &BoxArt::artChanged, this, [this] { m_rescan.start(); });
+    connect(m_art, &BoxArt::artChanged, this, &GameLibrary::updateArt);
+    connect(this, &GameLibrary::runningChanged, this, [this] { m_art->setPaused(m_running || m_quiet); });
     scan();
 
     m_setupPoll.setInterval(400);
@@ -168,8 +166,47 @@ bool GameLibrary::isPlainName(const QString &fileName)
         && !fileName.contains(QLatin1String("..")) && !fileName.contains(QChar(0));
 }
 
+void GameLibrary::setQuiet(bool quiet)
+{
+    m_quiet = quiet;
+    m_art->setPaused(m_running || m_quiet);
+}
+
+QString GameLibrary::artOf(const QString &systemId, const QString &fileName) const
+{
+    return m_artUrls.value(systemId + QLatin1Char('/') + fileName);
+}
+
+void GameLibrary::updateArt(const QString &systemId, const QString &fileName)
+{
+    const System *system = findSystem(systemId);
+    if (!system)
+        return;
+    const QVariantMap entry = romEntry(*system, fileName);
+    const auto update = [&](QVariantList &roms) {
+        for (QVariant &rom : roms)
+            if (rom.toMap().value(QStringLiteral("name")) == fileName && rom.toMap().value(QStringLiteral("system")) == systemId)
+                rom = entry;
+    };
+    update(m_recent);
+    for (QVariantList *list : {&m_systems, &m_installed})
+        for (QVariant &v : *list) {
+            QVariantMap s = v.toMap();
+            if (s.value(QStringLiteral("id")) != systemId)
+                continue;
+            QVariantList roms = s.value(QStringLiteral("roms")).toList();
+            update(roms);
+            s.insert(QStringLiteral("roms"), roms);
+            v = s;
+        }
+    const QString url = entry.value(QStringLiteral("art")).toString();
+    m_artUrls.insert(systemId + QLatin1Char('/') + fileName, url);
+    emit artFound(systemId, fileName, url);
+}
+
 void GameLibrary::scan()
 {
+    const QVariantList before[] = {m_systems, m_installed, m_recent};
     m_systems.clear();
     m_installed.clear();
     const QDir root = gamesRoot();
@@ -206,7 +243,16 @@ void GameLibrary::scan()
             && QFileInfo::exists(root.filePath(system->folder + QLatin1Char('/') + file)))
             m_recent << romEntry(*system, file);
     }
-    emit changed();
+    m_artUrls.clear();
+    for (const QVariant &system : std::as_const(m_installed))
+        for (const QVariant &rom : system.toMap().value(QStringLiteral("roms")).toList()) {
+            const QVariantMap r = rom.toMap();
+            m_artUrls.insert(r.value(QStringLiteral("system")).toString() + QLatin1Char('/') + r.value(QStringLiteral("name")).toString(),
+                             r.value(QStringLiteral("art")).toString());
+        }
+    // The same as before: the shelves stay as they are.
+    if (before[0] != m_systems || before[1] != m_installed || before[2] != m_recent)
+        emit changed();
 }
 
 // One game for the shelves: its file, a clean title, its console, its box

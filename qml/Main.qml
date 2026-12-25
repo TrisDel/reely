@@ -184,6 +184,9 @@ ApplicationWindow {
     // A film, video or game has its own sound.
     Connections { target: player; function onShowingChanged() { if (player.showing) Music.stop() } }
     Connections { target: Games; function onRunningChanged() { if (Games.running) Music.stop() } }
+    // Watching: no looking up of game pictures in the background now.
+    readonly property bool watching: player.showing
+    onWatchingChanged: Games.setQuiet(watching)
 
     // Gives focus back to whatever is in charge: an open menu, the player, or
     // the current page. Pages remember which of their own parts had focus.

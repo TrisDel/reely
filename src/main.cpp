@@ -3,6 +3,7 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <clocale>
 
 #include "core/DiskCacheNamFactory.h"
@@ -172,6 +173,19 @@ int main(int argc, char *argv[])
     WebServer::setSound(&sound);
     QObject::connect(&sound, &SoundCheck::restartRequested, &app, [] { QCoreApplication::exit(0); });
 #endif
+
+    // For measuring: how long the thread that draws the screens was held up.
+    if (qEnvironmentVariableIsSet("REEL_STALLS")) {
+        auto *tick = new QTimer(&app);
+        auto *clock = new QElapsedTimer;
+        clock->start();
+        QObject::connect(tick, &QTimer::timeout, tick, [clock] {
+            if (const qint64 ms = clock->restart(); ms > 30)
+                qInfo("reely: held up for %lld ms", qlonglong(ms));
+        });
+        tick->setTimerType(Qt::PreciseTimer);
+        tick->start(5);
+    }
 
     return app.exec();
 }

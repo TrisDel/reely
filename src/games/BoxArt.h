@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QSet>
 #include <QStringList>
+#include <QThreadPool>
 #include <functional>
 #include <memory>
 
@@ -28,6 +29,11 @@ class QNetworkAccessManager;
 // When the thumbnails server doesn't answer, the same pictures come from
 // the project on GitHub (REEL_BOXART_GITHUB in tests).
 //
+// The looking up is heavy for a small box (tens of thousands of names, whole
+// ROMs, pictures to scale), so all of it is done by one thread of its own,
+// with the lowest priority, and none of it while a video or a game plays
+// (setPaused): it held up the thread that draws the screen before.
+//
 // Pictures live in ~/.local/share/reely/boxart/<system>/<rom file>.png
 // (REEL_BOXART_DIR in tests); beside them <rom file>.none (none found) or
 // .keep (the name tile on purpose).
@@ -36,6 +42,9 @@ class BoxArt : public QObject
     Q_OBJECT
 public:
     explicit BoxArt(QObject *parent = nullptr);
+    ~BoxArt() override;
+
+    void setPaused(bool paused);
 
     static QString dir();
     static QString pathFor(const QString &system, const QString &romFile);
@@ -79,8 +88,18 @@ private:
         QStringList joined;
         QSet<QString> all;
     };
-    const Names &names(const QString &folder);
-    QString officialName(const Job &job, const QStringList &folders);
+    using Lists = QHash<QString, std::shared_ptr<Names>>;     // by folder; the worker's
+    static const Names &names(Lists &lists, const QString &folder);
+    static QString officialName(const Job &job, const QStringList &folders);
+    // Which picture, and from where (on the worker).
+    struct Choice {
+        QString name;
+        QStringList from;
+        bool wantsDatabase = false;        // not by its name: get the list of games first
+    };
+    static Choice choose(Lists &lists, const Job &job, const QStringList &order, bool databaseMayCome);
+    // `heavy` on the worker, then `then` back here.
+    void work(std::function<void()> heavy, std::function<void()> then);
     static QStringList folders(const QString &system, const QString &romFile);
     static QStringList index(const QString &folder);  // cached list, maybe empty
     bool needsIndex(const QString &folder) const;      // missing or old, and not tried just now
@@ -90,12 +109,16 @@ private:
     void next();
     // From these addresses, the first that has it.
     void download(const Job &job, const QStringList &urls);
-    bool savePicture(const QString &system, const QString &romFile, const QByteArray &data);
+    static bool savePicture(const QString &system, const QString &romFile, const QByteArray &data);
 
     QNetworkAccessManager *m_nam;
     QList<Job> m_queue;
     bool m_busy = false;
     QHash<QString, QDateTime> m_indexTried;   // folder -> last fetch try (failed or not)
     QHash<QString, QDateTime> m_databaseTried;
-    QHash<QString, std::shared_ptr<Names>> m_names;   // while there's something to look up
+    std::shared_ptr<Lists> m_lists = std::make_shared<Lists>();   // while there's something to look up
+    QThreadPool m_worker;
+    QSet<QString> m_queued;
+    QHash<QString, QDateTime> m_failed;       // couldn't be fetched: not at every look again
+    bool m_paused = false;
 };

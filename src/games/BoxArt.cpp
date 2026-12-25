@@ -16,6 +16,10 @@
 #include <algorithm>
 #include <array>
 
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
 namespace {
 
 QString baseUrl()
@@ -180,6 +184,32 @@ BoxArt::BoxArt(QObject *parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this))
 {
     m_nam->setTransferTimeout(30000);
+    m_worker.setMaxThreadCount(1);
+}
+
+BoxArt::~BoxArt()
+{
+    m_worker.waitForDone();
+}
+
+void BoxArt::work(std::function<void()> heavy, std::function<void()> then)
+{
+    m_worker.start([this, heavy = std::move(heavy), then = std::move(then)] {
+        // Whatever else wants the processor goes first.
+        static thread_local const int nice = ::setpriority(PRIO_PROCESS, id_t(::syscall(SYS_gettid)), 19);
+        Q_UNUSED(nice)
+        heavy();
+        QMetaObject::invokeMethod(this, then, Qt::QueuedConnection);
+    });
+}
+
+void BoxArt::setPaused(bool paused)
+{
+    if (m_paused == paused)
+        return;
+    m_paused = paused;
+    if (!paused)
+        QMetaObject::invokeMethod(this, &BoxArt::next, Qt::QueuedConnection);
 }
 
 QString BoxArt::dir()
@@ -304,9 +334,9 @@ QString BoxArt::bestMatch(const QString &romFile, const QStringList &names)
     return Names(names).find(romFile);
 }
 
-const BoxArt::Names &BoxArt::names(const QString &folder)
+const BoxArt::Names &BoxArt::names(Lists &lists, const QString &folder)
 {
-    std::shared_ptr<Names> &n = m_names[folder];
+    std::shared_ptr<Names> &n = lists[folder];
     if (!n)
         n = std::make_shared<Names>(index(folder));
     return *n;
@@ -422,38 +452,45 @@ void BoxArt::fetchIndex(const QString &folder, const std::function<void()> &then
     QNetworkReply *reply = m_nam->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, folder, then, github, other] {
         reply->deleteLater();
-        QStringList names;
-        if (reply->error() != QNetworkReply::NoError) {
+        if (reply->error() != QNetworkReply::NoError)
             qInfo("reely: box art: couldn't list %s: %s", qPrintable(folder), qPrintable(reply->errorString()));
-        } else if (github) {
-            for (const QJsonValue &v : QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("tree")).toArray())
-                if (const QString path = v.toObject().value(QStringLiteral("path")).toString(); path.endsWith(QLatin1String(".png")))
-                    names << path.chopped(4);
-        } else {
-            static const QRegularExpression href(QStringLiteral("href=\"([^\"/?]+)\\.png\""),
-                                                 QRegularExpression::CaseInsensitiveOption);
-            auto it = href.globalMatch(QString::fromUtf8(reply->readAll()));
-            while (it.hasNext())
-                names << QUrl::fromPercentEncoding(it.next().captured(1).toUtf8())
-                             .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-        }
-        names.removeDuplicates();
-        if (names.isEmpty() && !github && !other.isEmpty()) {
-            fetchIndex(folder, then, true);
-            return;
-        }
-        if (!names.isEmpty()) {
+        const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+        auto count = std::make_shared<qsizetype>(0);
+        work([data, github, folder, count, lists = m_lists] {
+            QStringList names;
+            if (github) {
+                for (const QJsonValue &v : QJsonDocument::fromJson(data).object().value(QStringLiteral("tree")).toArray())
+                    if (const QString path = v.toObject().value(QStringLiteral("path")).toString(); path.endsWith(QLatin1String(".png")))
+                        names << path.chopped(4);
+            } else {
+                static const QRegularExpression href(QStringLiteral("href=\"([^\"/?]+)\\.png\""),
+                                                     QRegularExpression::CaseInsensitiveOption);
+                auto it = href.globalMatch(QString::fromUtf8(data));
+                while (it.hasNext())
+                    names << QUrl::fromPercentEncoding(it.next().captured(1).toUtf8())
+                                 .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+            }
+            names.removeDuplicates();
+            *count = names.size();
+            if (names.isEmpty())
+                return;
             QDir().mkpath(indexDir());
             QSaveFile f(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".txt"));
             if (f.open(QIODevice::WriteOnly)) {
                 f.write(names.join(QLatin1Char('\n')).toUtf8());
                 f.commit();
             }
-            m_names.remove(folder);
-            qInfo("reely: box art: %lld pictures listed for %s%s", qlonglong(names.size()), qPrintable(folder), github ? " (GitHub)" : "");
-        }
-        if (then)
-            then();
+            lists->remove(folder);
+        }, [this, count, github, other, folder, then] {
+            if (*count == 0 && !github && !other.isEmpty()) {
+                fetchIndex(folder, then, true);
+                return;
+            }
+            if (*count > 0)
+                qInfo("reely: box art: %lld pictures listed for %s%s", qlonglong(*count), qPrintable(folder), github ? " (GitHub)" : "");
+            if (then)
+                then();
+        });
     });
 }
 
@@ -470,13 +507,16 @@ void BoxArt::fetchDatabase(const QString &folder, const std::function<void()> &t
 {
     m_databaseTried.insert(folder, QDateTime::currentDateTimeUtc());
     QNetworkReply *reply = m_nam->get(QNetworkRequest(QUrl(databaseUrl(folder))));
-    connect(reply, &QNetworkReply::finished, this, [reply, folder, then] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, folder, then] {
         reply->deleteLater();
-        QByteArray out, name;
-        if (reply->error() != QNetworkReply::NoError)
+        if (reply->error() != QNetworkReply::NoError) {
             qInfo("reely: box art: no list of games for %s: %s", qPrintable(folder), qPrintable(reply->errorString()));
-        else
-            for (QByteArray line : reply->readAll().split('\n')) {
+            then();
+            return;
+        }
+        work([data = reply->readAll(), folder] {
+            QByteArray out, name;
+            for (QByteArray line : data.split('\n')) {
                 line = line.trimmed();
                 if (line.startsWith("name \"")) {
                     name = line.mid(6, line.lastIndexOf('"') - 6);
@@ -486,15 +526,15 @@ void BoxArt::fetchDatabase(const QString &folder, const std::function<void()> &t
                         out += line.mid(at + 5, 8).toUpper() + '\t' + name + '\n';
                 }
             }
-        if (!out.isEmpty()) {
+            if (out.isEmpty())
+                return;
             QDir().mkpath(indexDir());
             QSaveFile f(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".crc"));
             if (f.open(QIODevice::WriteOnly)) {
                 f.write(out);
                 f.commit();
             }
-        }
-        then();
+        }, then);
     });
 }
 
@@ -507,9 +547,11 @@ void BoxArt::want(const QString &system, const QString &romFile, const QString &
         return;
     if (lookedLately(png.chopped(4) + QStringLiteral(".none")))
         return;
-    for (const Job &j : std::as_const(m_queue))
-        if (j.system == system && j.romFile == romFile)
-            return;
+    const QString key = system + QLatin1Char('/') + romFile;
+    if (m_queued.contains(key)
+        || (m_failed.contains(key) && m_failed.value(key).secsTo(QDateTime::currentDateTimeUtc()) < 3600))
+        return;
+    m_queued.insert(key);
     m_queue.append({system, romFile, QString(), path});
     if (!m_busy)
         QMetaObject::invokeMethod(this, &BoxArt::next, Qt::QueuedConnection);
@@ -517,8 +559,12 @@ void BoxArt::want(const QString &system, const QString &romFile, const QString &
 
 void BoxArt::next()
 {
-    if (m_busy || m_queue.isEmpty())
+    if (m_busy || m_paused)
         return;
+    if (m_queue.isEmpty()) {
+        m_lists = std::make_shared<Lists>();     // a few megabytes, until the next time
+        return;
+    }
     const QStringList order = folders(m_queue.constFirst().system, m_queue.constFirst().romFile);
     // The console's list of pictures first (fetched once a week).
     for (const QString &folder : order) {
@@ -531,74 +577,87 @@ void BoxArt::next()
             return;
         }
     }
-    // Not by exactly its name: then by what's in it.
-    const auto named = [this, &order](const Job &j) {
-        const QString base = QFileInfo(j.romFile).completeBaseName();
-        return std::any_of(order.cbegin(), order.cend(), [&](const QString &f) {
-            return names(f).all.contains(base) || names(f).all.contains(fileSafe(base));
-        });
-    };
-    const Job &first = m_queue.constFirst();
-    const bool byContents = first.pictureName.isEmpty() && !first.path.isEmpty() && !named(first);
-    for (const QString &folder : byContents ? order : QStringList()) {
-        if (needsDatabase(folder)) {
-            m_busy = true;
-            fetchDatabase(folder, [this] {
+    QStringList missing;
+    for (const QString &folder : order)
+        if (needsDatabase(folder))
+            missing << folder;
+    m_busy = true;
+    const Job job = m_queue.constFirst();
+    auto choice = std::make_shared<Choice>();
+    work([choice, job, order, missing, lists = m_lists] { *choice = choose(*lists, job, order, !missing.isEmpty()); },
+         [this, choice, job, order, missing] {
+        if (choice->wantsDatabase) {             // that first, then this one again
+            fetchDatabase(missing.constFirst(), [this] {
                 m_busy = false;
                 next();
             });
             return;
         }
+        m_queue.removeIf([&job](const Job &j) {
+            return j.system == job.system && j.romFile == job.romFile && j.pictureName == job.pictureName;
+        });
+        if (choice->name.isEmpty()) {
+            m_queued.remove(job.system + QLatin1Char('/') + job.romFile);
+            m_busy = false;
+            next();
+            return;
+        }
+        QStringList urls;
+        const QString file = QString::fromUtf8(QUrl::toPercentEncoding(fileSafe(choice->name))) + QStringLiteral(".png");
+        for (const QString &folder : choice->from.isEmpty() ? order : choice->from) {
+            urls << baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder)) + QStringLiteral("/Named_Boxarts/") + file;
+            if (const QString other = githubUrl(QLatin1Char('/') + repoOf(folder) + QStringLiteral("/master/Named_Boxarts/") + file, false); !other.isEmpty())
+                urls << other;
+        }
+        download({job.system, job.romFile, choice->name, job.path}, urls);
+    });
+}
+
+BoxArt::Choice BoxArt::choose(Lists &lists, const Job &job, const QStringList &order, bool databaseMayCome)
+{
+    Choice out;
+    if (!job.pictureName.isEmpty()) {            // chosen on the phone
+        out.name = job.pictureName;
+        for (const QString &folder : order)
+            if (names(lists, folder).all.contains(out.name))
+                out.from << folder;
+        return out;
     }
-    const Job job = m_queue.takeFirst();
-    QString chosen = job.pictureName;
-    QStringList from;                       // the folders to get it from
-    bool listed = false;
-    const QString official = byContents ? officialName(job, order) : QString();
-    for (const QString &name : {official, job.romFile}) {
-        for (const QString &folder : order) {
-            listed = listed || !names(folder).names.isEmpty();
-            if (!job.pictureName.isEmpty()) {
-                if (names(folder).all.contains(chosen) && !from.contains(folder))
-                    from << folder;
-            } else if (chosen.isEmpty() && !name.isEmpty()) {
-                // (.rom: an official name may hold dots)
-                chosen = names(folder).find(name == official ? name + QStringLiteral(".rom") : name);
-                if (!chosen.isEmpty())
-                    from << folder;
+    const QString base = QFileInfo(job.romFile).completeBaseName();
+    bool listed = false, named = false;
+    for (const QString &folder : order) {
+        const Names &n = names(lists, folder);
+        listed = listed || !n.names.isEmpty();
+        named = named || n.all.contains(base) || n.all.contains(fileSafe(base));
+    }
+    // Not by exactly its name: then by what's in it.
+    QString official;
+    if (!named && !job.path.isEmpty()) {
+        if (databaseMayCome) {
+            out.wantsDatabase = true;
+            return out;
+        }
+        official = officialName(job, order);
+    }
+    for (const QString &name : {official.isEmpty() ? QString() : official + QStringLiteral(".rom"), job.romFile})
+        for (const QString &folder : order)
+            if (out.name.isEmpty() && !name.isEmpty()) {
+                out.name = names(lists, folder).find(name);
+                if (!out.name.isEmpty())
+                    out.from = {folder};
             }
-        }
+    if (out.name.isEmpty() && listed) {          // nothing fits: remember for a while
+        const QString none = pathFor(job.system, job.romFile).chopped(4) + QStringLiteral(".none");
+        QDir().mkpath(QFileInfo(none).absolutePath());
+        const bool contents = std::any_of(order.cbegin(), order.cend(), [](const QString &folder) {
+            return QFile::exists(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".crc"));
+        });
+        QFile f(none);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(contents ? kLooked : kLookedByNameOnly);
+        qInfo("reely: box art for %s: nothing fits%s%s", qPrintable(job.romFile), official.isEmpty() ? "" : ", it is ", qPrintable(official));
     }
-    const bool last = m_queue.isEmpty();
-    if (chosen.isEmpty()) {
-        if (listed) {   // nothing fits: remember for a while
-            const QString none = pathFor(job.system, job.romFile).chopped(4) + QStringLiteral(".none");
-            QDir().mkpath(QFileInfo(none).absolutePath());
-            const bool contents = std::any_of(order.cbegin(), order.cend(), [](const QString &folder) {
-                return QFile::exists(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".crc"));
-            });
-            QFile f(none);
-            if (f.open(QIODevice::WriteOnly))
-                f.write(contents ? kLooked : kLookedByNameOnly);
-            f.close();
-            qInfo("reely: box art for %s: nothing fits%s%s", qPrintable(job.romFile), official.isEmpty() ? "" : ", it is ", qPrintable(official));
-            emit artChanged(job.system, job.romFile);
-        }
-        if (last)
-            m_names.clear();
-        QMetaObject::invokeMethod(this, &BoxArt::next, Qt::QueuedConnection);
-        return;
-    }
-    if (last)
-        m_names.clear();                    // a megabyte or two, until the next time
-    QStringList urls;
-    const QString file = QString::fromUtf8(QUrl::toPercentEncoding(fileSafe(chosen))) + QStringLiteral(".png");
-    for (const QString &folder : from.isEmpty() ? order : from) {
-        urls << baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder)) + QStringLiteral("/Named_Boxarts/") + file;
-        if (const QString other = githubUrl(QLatin1Char('/') + repoOf(folder) + QStringLiteral("/master/Named_Boxarts/") + file, false); !other.isEmpty())
-            urls << other;
-    }
-    download({job.system, job.romFile, chosen, job.path}, urls);
+    return out;
 }
 
 void BoxArt::download(const Job &job, const QStringList &urls)
@@ -610,7 +669,6 @@ void BoxArt::download(const Job &job, const QStringList &urls)
     QNetworkReply *reply = m_nam->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, job, urls, url] {
         reply->deleteLater();
-        m_busy = false;
         const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->read(kMaxPicture + 1) : QByteArray();
         // On GitHub a second name for a picture is a file with the first one in it.
         if (data.size() < 300 && data.endsWith(".png") && !data.contains('/') && !data.contains('\n') && !job.link) {
@@ -620,16 +678,26 @@ void BoxArt::download(const Job &job, const QStringList &urls)
                                          + QString::fromUtf8(QUrl::toPercentEncoding(QString::fromUtf8(data)))} + urls.mid(1));
             return;
         }
-        if (!data.isEmpty() && data.size() <= kMaxPicture && savePicture(job.system, job.romFile, data)) {
-            qInfo("reely: box art for %s: %s", qPrintable(job.romFile), qPrintable(job.pictureName));
-            emit artChanged(job.system, job.romFile);
-        } else if (urls.size() > 1) {
-            download(job, urls.mid(1));
-            return;
-        } else {
-            qInfo("reely: box art for %s: download failed (%s)", qPrintable(job.romFile), qPrintable(reply->errorString()));
-        }
-        next();
+        const QString why = reply->errorString();
+        auto saved = std::make_shared<bool>(false);
+        work([saved, data, job] {
+            *saved = !data.isEmpty() && data.size() <= kMaxPicture && savePicture(job.system, job.romFile, data);
+        }, [this, saved, job, urls, why] {
+            if (!*saved && urls.size() > 1) {
+                download(job, urls.mid(1));
+                return;
+            }
+            const QString key = job.system + QLatin1Char('/') + job.romFile;
+            m_queued.remove(key);
+            if (*saved) {
+                emit artChanged(job.system, job.romFile);
+            } else {
+                m_failed.insert(key, QDateTime::currentDateTimeUtc());
+                qInfo("reely: box art for %s: download failed (%s)", qPrintable(job.romFile), qPrintable(why));
+            }
+            m_busy = false;
+            next();
+        });
     });
 }
 

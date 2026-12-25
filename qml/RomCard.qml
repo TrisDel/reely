@@ -15,7 +15,16 @@ Item {
     // Each console's colour: the name tiles' stripe, and the backdrop
     // behind a box that doesn't fill the card (US SNES boxes are wide).
     readonly property var tints: ({ nes: "#b0473a", snes: "#6b5ca5", gb: "#5b7f3a", gba: "#8a4fa0", genesis: "#2d4a7a" })
-    readonly property bool hasArt: !!(rom && rom.art) && cover.status !== Image.Error
+    // Its picture may come later, without the shelf being built anew.
+    property string art: ""
+    onRomChanged: art = rom ? Games.artOf(rom.system, rom.name) : ""
+    Connections {
+        target: Games
+        function onArtFound(system, name, url) {
+            if (card.rom && card.rom.system === system && card.rom.name === name) card.art = url
+        }
+    }
+    readonly property bool hasArt: art !== "" && cover.status !== Image.Error
     readonly property color tint: (rom && card.tints[rom.system]) || Theme.surface
 
     z: focused ? 2 : 0
@@ -70,7 +79,7 @@ Item {
                 id: cover
                 anchors.fill: parent
                 visible: card.hasArt
-                source: card.rom && card.rom.art ? card.rom.art : ""
+                source: card.art
                 fillMode: Image.PreserveAspectFit
                 sourceSize.width: 600
                 asynchronous: true

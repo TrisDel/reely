@@ -225,9 +225,9 @@ private slots:
         QSignalSpy changed(m_client, &LibraryClient::userDataChanged);
         m_client->reportStopped("101", 620);
         QVERIFY(changed.wait(3000));
-        QVERIFY(m_log.contains("TIMELINE 101 playing 600000 6000000"));
-        QVERIFY(m_log.contains("TIMELINE 101 paused 610500 6000000"));
-        QVERIFY(m_log.contains("TIMELINE 101 stopped 620000 6000000"));
+        QTRY_VERIFY(m_log.contains("TIMELINE 101 playing 600000 6000000"));   // sent side by side: any order
+        QTRY_VERIFY(m_log.contains("TIMELINE 101 paused 610500 6000000"));
+        QTRY_VERIFY(m_log.contains("TIMELINE 101 stopped 620000 6000000"));
         QVERIFY(!m_log.contains("STOPTRANSCODE"));
     }
 

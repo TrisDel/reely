@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QProcess>
 #include <QTimer>
 #include <QVariantList>
@@ -103,6 +104,12 @@ public:
     Q_INVOKABLE void refresh();
     // The games whose title has all of these words, the best match first.
     Q_INVOKABLE QVariantList search(const QString &text) const;
+    // A game's picture as it is now ("" without one). A picture that arrives
+    // is only said with artFound: `systems` stays as it is, or every shelf
+    // would be built anew each time.
+    Q_INVOKABLE QString artOf(const QString &systemId, const QString &fileName) const;
+    // No looking up of pictures now: a video plays.
+    Q_INVOKABLE void setQuiet(bool quiet);
     // Launches the ROM fullscreen; no-op while one is running or when
     // RetroArch is missing.
     Q_INVOKABLE void play(const QString &systemId, const QString &fileName);
@@ -126,6 +133,7 @@ signals:
     void changed();
     void setupChanged();
     void gamePausedChanged();
+    void artFound(const QString &system, const QString &name, const QString &url);
 
 private:
     struct System {
@@ -166,7 +174,9 @@ private:
     QVariantList m_systems;
     QVariantList m_recent;
     BoxArt *m_art = nullptr;
-    QTimer m_rescan;            // box art arrived: list again, once
+    void updateArt(const QString &systemId, const QString &fileName);
+    QHash<QString, QString> m_artUrls;   // "system/file" -> its picture
+    bool m_quiet = false;
     QVariantList m_installed;
     QString m_lastError;
     QString m_status;

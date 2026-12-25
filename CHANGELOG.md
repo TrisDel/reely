@@ -11,6 +11,10 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
   the menu. reely says so when you plug one in, and Controllers in the menu
   of the Apps tile (hold OK) shows what's connected.
 - In a game, hold the PS, Xbox or Home button for a second to leave it.
+- Looking up game pictures no longer slows reely down. It ran on the thread
+  that draws the screen, which made videos stutter and the Games page flicker
+  since 0.33.1. It has a thread of its own now, waits while you watch or
+  play, and a picture appears without the shelves being built anew.
 - Adding an admin login on the web page works from a remembered phone or
   browser. It kept saying "sign in required"; now it asks for the page's
   password in the form.
