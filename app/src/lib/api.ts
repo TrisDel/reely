@@ -27,6 +27,9 @@ export type Playing = {
 /** A tile of the TV's home screen. */
 export type TvApp = { key: string; name: string; sub: string; enabled: boolean };
 
+/** An app of the box, on its home screen or removed from it. */
+export type AnyApp = { key: string; name: string; about: string; on: boolean };
+
 export type SearchState = {
   text: string;
   searching: boolean;
@@ -234,6 +237,13 @@ export const api = {
     (await call<{ apps: TvApp[] }>(box.host, '/api/remote/apps', { token: box.token, timeoutMs: 3000 })).apps,
   openApp: (box: Box, key: string) =>
     call(box.host, '/api/remote/apps', { method: 'POST', token: box.token, body: { key } }),
+
+  /** The Apps manager: every app, those on the home screen first, in order. */
+  allApps: async (box: Box) => (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { token: box.token })).apps,
+  setAppOn: async (box: Box, key: string, on: boolean) =>
+    (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { key, on } })).apps,
+  setAppOrder: async (box: Box, order: string[]) =>
+    (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { order } })).apps,
 
   /** Searching everything (older boxes answer 404). */
   searchApps: async (box: Box) =>

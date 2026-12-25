@@ -379,6 +379,13 @@ void HighlightsProvider::loadConfig()
     feed(QStringLiteral("mlb"), m_mlb, QString::fromLatin1(kMlbUrl), {});
 }
 
+void HighlightsProvider::setFeedOn(const QString &key, bool on)
+{
+    m_off.removeAll(key);
+    if (!on)
+        m_off.append(key);
+}
+
 void HighlightsProvider::refresh(bool force)
 {
     if (!available() || m_pending > 0)
@@ -392,6 +399,8 @@ void HighlightsProvider::refresh(bool force)
             f.model->setLoading(false);
             continue;
         }
+        if (m_off.contains(f.key))
+            continue;
         if (!force && !f.failed && f.fetchedAt.isValid() && f.fetchedAt.secsTo(now) < kCacheMinutes * 60)
             continue;   // asked a moment ago (also before a restart)
         // "Loading" only with nothing to show; otherwise the list stays put

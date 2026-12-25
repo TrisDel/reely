@@ -72,6 +72,8 @@ public:
     // few videos and adds what's new; the whole listing only when there's
     // nothing kept yet or the newest few don't reach what is.
     Q_INVOKABLE void refresh(bool force = false);
+    // Its app is off the home screen ("nba", "mlb"): not asked for any more.
+    void setFeedOn(const QString &key, bool on);
     // Runs `yt-dlp -U` on the reely-owned copy. Called on a timer (every
     // updateMinutes) and once after a fresh bootstrap; harmless no-op when
     // updates aren't managed here.
@@ -127,6 +129,7 @@ private:
     QString m_program;
     bool m_updatesManaged = false;
     QList<Feed> m_feeds;
+    QStringList m_off;
     int m_days = 3;
     int m_minDurationSec = 180;   // shorts/vertical clips: real recaps are longer
     int m_pending = 0; // feeds still being fetched

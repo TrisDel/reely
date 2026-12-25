@@ -333,17 +333,31 @@ ApplicationWindow {
             actionMenu.open(item.type === "Episode" ? item.subtitle : item.name, actions)
     }
 
-    // Long-press on the TV tile: connect a phone, or look for an update now.
-    function showTvMenu() {
-        if (!Updater.supported) {   // nothing else to offer
-            stack.push(connectPage)
-            return
-        }
+    // The box itself: connect a phone, look for an update now, sleep, off.
+    // On the TV tile, and on Apps (which can't be removed).
+    function boxActions() {
         const items = [{ label: qsTr("Connect a phone"), run: () => stack.push(connectPage) }]
+        if (!Updater.supported) return items
         if (!Installer.live) items.push({ label: qsTr("Check for updates"), run: () => win.checkForUpdates() })
         items.push({ label: win.sleepLabel(), run: () => win.chooseSleep(false) })
         items.push({ label: qsTr("Shut down"), run: () => win.askShutDown() })
-        actionMenu.open(qsTr("TV · reely %1").arg(Updater.current), items)
+        return items
+    }
+    // Hold OK on a tile.
+    function showTileMenu(key, name) {
+        if (key === "install" || key === "update") return
+        const place = [
+            { label: qsTr("Move"), detail: qsTr("Use the arrows, then OK"), run: () => stack.currentItem.startMove(key) },
+            { label: qsTr("Remove from the home screen"), detail: qsTr("Add it back in Apps at any time"), run: () => win.removeApp(key, name) },
+        ]
+        if (key === "apps") actionMenu.open(Updater.current ? qsTr("Apps · reely %1").arg(Updater.current) : name, boxActions())
+        else if (key === "tv") actionMenu.open(Updater.current ? qsTr("TV · reely %1").arg(Updater.current) : name, boxActions().concat(place))
+        else if (key === "games" && Games.available && Games.setupState !== "working") showGamesMenu(place)
+        else actionMenu.open(name, place.concat([{ label: qsTr("All apps"), run: () => stack.push(appsPage) }]))
+    }
+    function removeApp(key, name) {
+        Shelf.setOn(key, false)
+        toast.show(qsTr("%1 is off the home screen. You can add it back in Apps.").arg(name))
     }
     // The sleep timer: its line says what's set.
     function sleepLabel() {
@@ -462,7 +476,7 @@ ApplicationWindow {
     }
 
     // Long-press on the Games tile.
-    function showGamesMenu() {
+    function showGamesMenu(more) {
         const installed = Games.consoles.filter(c => c.installed)
         let roms = 0
         for (const c of installed) roms += c.romCount
@@ -470,14 +484,14 @@ ApplicationWindow {
                         + " · " + Theme.count(roms, qsTr("game"), qsTr("games")), [
             { label: qsTr("Add or remove consoles"), run: () => stack.push(gamesSetupPage) },
             { label: qsTr("Add games from your phone"), run: () => stack.push(gamesSetupPage, { phase: "ready" }) },
-            { label: qsTr("Remove Games"), run: () => actionMenu.open(
-                  qsTr("Remove Games? Your game files and saves stay on the box."), [
-                      { label: qsTr("Remove Games"), run: () => {
+            { label: qsTr("Uninstall Games"), run: () => actionMenu.open(
+                  qsTr("Uninstall Games? Your game files and saves stay on the box."), [
+                      { label: qsTr("Uninstall"), run: () => {
                           if (Games.setUp([])) stack.push(gamesSetupPage, { job: "remove" })
                       } },
                       { label: qsTr("Cancel"), run: () => {} },
                   ]) },
-        ])
+        ].concat(more))
     }
 
     StackView {
@@ -562,9 +576,9 @@ ApplicationWindow {
             onOpenTv: stack.push(Library.loggedIn ? homePage : addServerPage)
             onOpenGames: stack.push(gamesPage)
             onOpenGamesSetup: stack.push(gamesSetupPage)
-            onGamesMenuRequested: win.showGamesMenu()
+            onOpenApps: stack.push(appsPage)
             onOpenInstall: stack.push(installPage)
-            onConnectRequested: win.showTvMenu()
+            onMenuRequested: (key, name) => win.showTileMenu(key, name)
             onOpenUpdate: stack.push(updatePage)
             onOpenVideos: app => stack.push(videosPage, { app: app })
             onOpenMusic: stack.push(musicPage)
@@ -573,6 +587,18 @@ ApplicationWindow {
                 title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),
                 model: sport === "nba" ? Highlights.nba : Highlights.mlb
             })
+        }
+    }
+    Component {
+        id: appsPage
+        AppsView {
+            onMenuRequested: app => actionMenu.open(app.name, [
+                { label: qsTr("Move"), detail: qsTr("Use the arrows, then OK"), run: () => stack.currentItem.startMove(app.key) },
+                { label: qsTr("Remove from the home screen"), detail: qsTr("Add it back here at any time"),
+                  run: () => win.removeApp(app.key, app.name) },
+                { label: qsTr("Open"), run: () => win.openFromPhone(app.key) },
+            ])
+            onAdded: app => toast.show(qsTr("%1 is on the home screen").arg(app.name))
         }
     }
     Component {

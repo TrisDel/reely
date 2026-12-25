@@ -253,7 +253,7 @@ FocusScope {
                     id: goBtn
                     primary: true
                     dimmed: !root.canGo
-                    label: root.pickedIds.length === 0 && root.managing ? qsTr("Remove Games")
+                    label: root.pickedIds.length === 0 && root.managing ? qsTr("Uninstall Games")
                          : root.managing ? qsTr("Save changes")
                          : qsTr("Set up %1").arg(Theme.count(root.pickedIds.length, qsTr("console"), qsTr("consoles")))
                     KeyNavigation.right: laterBtn

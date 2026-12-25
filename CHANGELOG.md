@@ -5,6 +5,19 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.33.0
+- The Apps manager: an Apps tile at the end of the home screen shows every
+  app. Remove what you don't use, add it back, or move it. Holding OK on a
+  tile does the same without leaving the home screen.
+- Removing an app ends its work in the background and leaves it out of
+  Search; its channels, games and settings stay for when you add it back.
+- Holding OK on Apps has the box's own menu too (connect a phone, updates,
+  sleep timer, shut down), also when TV isn't on the home screen.
+- "Remove Games" is called "Uninstall Games" now: it takes the consoles off
+  the box, not the tile off the home screen.
+- Phone app 1.6.0: the Apps tile opens the same page on the phone; drag to
+  change the order.
+
 ## 0.32.0
 - Search everything at once: Search above the tiles on the home screen (Up
   from the top row) looks through your films and shows, NBA and MLB games,

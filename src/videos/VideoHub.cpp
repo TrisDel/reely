@@ -108,6 +108,8 @@ bool VideoHub::setAppOn(const QString &app, bool on)
 {
     if (!source(app))
         return false;
+    if (m_off.contains(app) != on)
+        return true;                        // so already
     m_off.removeAll(app);
     if (!on)
         m_off.append(app);

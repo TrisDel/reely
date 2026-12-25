@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import {
   clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep, runtime, factsLine, endsAt, episodeLine, playLabel,
-  homeLayout, PAD_BIT, PAD_REACH, padLayout, padBitsAt,
+  homeLayout, moved, PAD_BIT, PAD_REACH, padLayout, padBitsAt,
 } from '../src/lib/logic.ts';
 import { baseUrl } from '../src/lib/api.ts';
 
@@ -163,4 +163,11 @@ test('the first screen: tiles and pad fit', () => {
   assert.ok(many.pad >= 190 && many.tilesHeight + many.pad <= 420);
   // An older box without tiles: all for the pad.
   assert.deepEqual([homeLayout(328, 440, 0).tilesHeight, homeLayout(328, 440, 0).pad], [0, 288]);
+});
+
+test('moving an app in the list', () => {
+  assert.deepEqual(moved(['a', 'b', 'c', 'd'], 0, 2), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(moved(['a', 'b', 'c', 'd'], 3, 0), ['d', 'a', 'b', 'c']);
+  assert.deepEqual(moved(['a', 'b'], 0, 9), ['b', 'a']);
+  assert.deepEqual(moved(['a', 'b'], 1, -3), ['b', 'a']);
 });

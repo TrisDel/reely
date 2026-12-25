@@ -167,6 +167,7 @@ export default function Remote() {
   const openApp = (app: TvApp) => {
     if (!app.enabled) { showNote(app.sub || `${app.name} isn’t set up yet`, 2500); return; }
     tick(true);
+    if (app.key === 'apps') { router.push(`/apps/${box.id}`); return; }   // here, not on the TV
     api.openApp(box, app.key).then(() => { showNote(`${app.name} is on the TV`); refresh(); })
       .catch((e) => showNote(e instanceof Error ? e.message : String(e), 3000));
   };

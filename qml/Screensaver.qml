@@ -466,11 +466,11 @@ FocusScope {
     }
 
     // The weather, small under the clock (it moves along with it).
-    Timer { interval: 600000; repeat: true; triggeredOnStart: true; running: root.active && Weather.onScreensaver; onTriggered: Weather.refresh() }
+    Timer { interval: 600000; repeat: true; triggeredOnStart: true; running: root.active && Weather.onScreensaver && Shelf.removed.indexOf("weather") < 0; onTriggered: Weather.refresh() }
     Row {
         anchors { right: clockBox.right; rightMargin: 6 * Theme.s; top: clockBox.bottom; topMargin: 14 * Theme.s }
         transform: Translate { x: clockBox.driftX; y: clockBox.driftY }
-        visible: root.active && Weather.onScreensaver && Weather.forecast.temp !== undefined
+        visible: root.active && Weather.onScreensaver && Shelf.removed.indexOf("weather") < 0 && Weather.forecast.temp !== undefined
         spacing: 12 * Theme.s
         opacity: 0.85
         WeatherIcon { width: Math.round(56 * Theme.s); height: width; kind: Weather.forecast.icon || "" }

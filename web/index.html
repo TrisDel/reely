@@ -1878,7 +1878,7 @@ function renderGames() {
       parts.push(card)
       const ids = g.consoles.filter(c => gamesPicks[c.id]).map(c => c.id)
       const changed = g.consoles.some(c => !!gamesPicks[c.id] !== c.installed)
-      const go = el("button", { class: "wide", text: managing ? (ids.length ? "Save changes" : "Remove Games")
+      const go = el("button", { class: "wide", text: managing ? (ids.length ? "Save changes" : "Uninstall Games")
                                                      : "Set up " + plural(ids.length, "console", "consoles"),
         onclick: () => setUpGames(ids) })
       go.disabled = managing ? !changed : ids.length === 0
@@ -1937,8 +1937,8 @@ function renderGames() {
       text: "Add or remove consoles", onclick: () => { gamesMode = "choose"; gamesPicks = null; renderGames() } })))
     parts.push(card)
     parts.push(el("button", { class: "listbtn bad", style: "text-align:center; background: transparent",
-      text: "Remove Games from the TV", onclick: () => {
-        if (confirm("Remove Games? Your game files and saves stay on the box.")) setUpGames([])
+      text: "Uninstall Games", onclick: () => {
+        if (confirm("Uninstall Games? Your game files and saves stay on the box.")) setUpGames([])
       } }))
   }
   body.replaceChildren(...parts)

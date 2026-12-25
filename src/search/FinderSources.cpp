@@ -135,33 +135,28 @@ Finder::Cancel findMusic(MusicPlayer *music, const QString &text, const Finder::
 } // namespace
 
 void addFinderSources(Finder *finder, LibraryClient *library, HighlightsProvider *highlights, GameLibrary *games,
-                      VideoHub *videos, MusicPlayer *music)
+                      VideoHub *videos, MusicPlayer *music, std::function<bool(const QString &)> isOn)
 {
     using Reply = Finder::Reply;
     finder->addSource({QStringLiteral("tv"), QObject::tr("TV"), false, true,
-                       [library] { return library->backend() != nullptr; },
+                       [library, isOn] { return isOn(QStringLiteral("tv")) && library->backend() != nullptr; },
                        [library](const QString &text, const Reply &reply) { return findInLibrary(library, text, reply); }});
     finder->addSource({QStringLiteral("nba"), QStringLiteral("NBA"), false, false,
-                       [highlights] { return highlights->nbaEnabled(); },
+                       [highlights, isOn] { return isOn(QStringLiteral("nba")) && highlights->nbaEnabled(); },
                        [highlights](const QString &text, const Reply &reply) { return findHighlights(highlights->nba(), text, reply); }});
     finder->addSource({QStringLiteral("mlb"), QStringLiteral("MLB"), false, false,
-                       [highlights] { return highlights->mlbEnabled(); },
+                       [highlights, isOn] { return isOn(QStringLiteral("mlb")) && highlights->mlbEnabled(); },
                        [highlights](const QString &text, const Reply &reply) { return findHighlights(highlights->mlb(), text, reply); }});
     finder->addSource({QStringLiteral("games"), QObject::tr("Games"), false, true,
-                       [games] { return games->available(); },
+                       [games, isOn] { return isOn(QStringLiteral("games")) && games->available(); },
                        [games](const QString &text, const Reply &reply) { return findGames(games, text, reply); }});
     for (const QVariant &v : videos->allApps()) {
         const QString id = str(v.toMap(), "id");
-        const auto on = [videos, id] {
-            for (const QVariant &a : videos->apps())
-                if (str(a.toMap(), "id") == id)
-                    return true;
-            return false;
-        };
+        const auto on = [isOn, id] { return isOn(id); };
         finder->addSource({id, str(v.toMap(), "name"), true, true, on,
                            [videos, id](const QString &text, const Reply &reply) { return findVideos(videos, id, text, reply); }});
     }
     finder->addSource({QStringLiteral("music"), QObject::tr("Music"), false, true,
-                       [music] { return !music->servers().isEmpty(); },
+                       [music, isOn] { return isOn(QStringLiteral("music")) && !music->servers().isEmpty(); },
                        [music](const QString &text, const Reply &reply) { return findMusic(music, text, reply); }});
 }

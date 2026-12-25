@@ -272,3 +272,10 @@ export function homeLayout(width: number, height: number, tiles: number): {
   const pad = Math.max(smallest, Math.min(300, width - 40, height - tilesHeight - between));
   return { ...grid, tilesHeight, pad };
 }
+
+/** The list with the item at `from` moved to `to`. */
+export function moved<T>(list: T[], from: number, to: number): T[] {
+  const out = list.slice();
+  out.splice(Math.max(0, Math.min(list.length - 1, to)), 0, ...out.splice(from, 1));
+  return out;
+}

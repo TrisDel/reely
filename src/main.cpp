@@ -16,6 +16,7 @@
 #include "weather/Weather.h"
 #include "videos/VideoHub.h"
 #include "search/Finder.h"
+#include "ui/AppShelf.h"
 #include "search/FinderSources.h"
 #include "games/GameLibrary.h"
 #include "videos/PeerTubeSource.h"
@@ -109,10 +110,40 @@ int main(int argc, char *argv[])
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");
     videos->addSource(new YouTubeSource([highlights] { return highlights->program(); }));
     videos->addSource(new PeerTubeSource);
+    // The apps there are; which are on the home screen, and where, is Shelf's.
+    auto *shelf = engine.singletonInstance<AppShelf *>("Reely", "Shelf");
+    const auto tr = [](const char *text) { return QCoreApplication::translate("Apps", text); };
+    shelf->addApp(QStringLiteral("tv"), QStringLiteral("TV"), tr("Movies and shows"));
+    shelf->addApp(QStringLiteral("nba"), QStringLiteral("NBA"), tr("Game recaps"));
+    shelf->addApp(QStringLiteral("mlb"), QStringLiteral("MLB"), tr("Game recaps"));
+    shelf->addApp(QStringLiteral("games"), tr("Games"), tr("Retro consoles"));
+    // A video app can be switched on the web page too: the two keep in step.
+    const auto followVideos = [shelf, videos] {
+        for (const QVariant &v : videos->allApps())
+            shelf->setOn(v.toMap().value(QStringLiteral("id")).toString(), v.toMap().value(QStringLiteral("on")).toBool());
+    };
+    for (const QVariant &v : videos->allApps()) {
+        const QString id = v.toMap().value(QStringLiteral("id")).toString();
+        shelf->addApp(id, v.toMap().value(QStringLiteral("name")).toString(),
+                      id == QLatin1String("peertube") ? tr("Free videos, no ads") : tr("Videos and channels"));
+    }
+    shelf->addApp(QStringLiteral("music"), tr("Music"), tr("Albums and playlists"));
+    shelf->addApp(QStringLiteral("weather"), tr("Weather"), tr("Today and this week"));
+    followVideos();
+    QObject::connect(videos, &VideoHub::appsChanged, shelf, followVideos);
+    QObject::connect(shelf, &AppShelf::switched, videos, [videos, music, highlights](const QString &key, bool on) {
+        videos->setAppOn(key, on);              // nothing for the others
+        highlights->setFeedOn(key, on);
+        if (key == QLatin1String("music") && !on)
+            music->stop();
+    });
+    for (const QString &key : shelf->removed())
+        highlights->setFeedOn(key, false);
     // Searching all of it at once, from the home screen or the phone.
     auto *finder = engine.singletonInstance<Finder *>("Reely", "Finder");
     addFinderSources(finder, engine.singletonInstance<LibraryClient *>("Reely", "Library"), highlights,
-                     engine.singletonInstance<GameLibrary *>("Reely", "Games"), videos, music);
+                     engine.singletonInstance<GameLibrary *>("Reely", "Games"), videos, music,
+                     [shelf](const QString &key) { return shelf->isOn(key); });
 #ifdef REEL_WEB
     WebServer::setFinder(finder);
 #endif

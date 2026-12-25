@@ -180,6 +180,8 @@ private:
     static Finder *s_finder;
     static QPointer<QObject> s_music, s_weather, s_shelf;
     QHttpServerResponse remoteApps() const;
+    QHttpServerResponse allApps() const;
+    QHttpServerResponse changeApps(const QHttpServerRequest &request) const;
     QHttpServerResponse openApp(const QHttpServerRequest &request) const;
     QHttpServerResponse appIcon(const QString &key) const;
     static QVariantMap shelfApp(const QString &key);

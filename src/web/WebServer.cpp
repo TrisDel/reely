@@ -224,6 +224,11 @@ WebServer::WebServer(QObject *parent)
                     [this](const QString &key, const QHttpServerRequest &request) {
                         return authed(request, [&] { return appIcon(key); });
                     });
+    // The Apps manager: every app, on the home screen or not.
+    m_server->route(QStringLiteral("/api/apps"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) { return authed(request, [this] { return allApps(); }); });
+    m_server->route(QStringLiteral("/api/apps"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) { return authed(request, [&] { return changeApps(request); }); });
     // The video apps. Searching and following ask YouTube first (a future).
     m_server->route(QStringLiteral("/api/videos"), QHttpServerRequest::Method::Get,
                     [this](const QHttpServerRequest &request) {
@@ -1407,6 +1412,34 @@ QHttpServerResponse WebServer::remoteApps() const
     return QHttpServerResponse(QJsonObject{{"apps", s_shelf ? QJsonArray::fromVariantList(s_shelf->property("apps").toList()) : QJsonArray()}});
 }
 
+QHttpServerResponse WebServer::allApps() const
+{
+    if (!s_shelf)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    return QHttpServerResponse(QJsonObject{{"apps", QJsonArray::fromVariantList(s_shelf->property("all").toList())}});
+}
+
+// {"key", "on"}: onto the home screen or off it. {"order": [keys]}: their order.
+QHttpServerResponse WebServer::changeApps(const QHttpServerRequest &request) const
+{
+    if (!s_shelf)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonObject body = bodyObject(request);
+    if (body.value(QStringLiteral("order")).isArray()) {
+        QStringList keys;
+        for (const QJsonValue &v : body.value(QStringLiteral("order")).toArray())
+            keys << v.toString();
+        QMetaObject::invokeMethod(s_shelf, "setOrder", Q_ARG(QStringList, keys.mid(0, 200)));
+        return allApps();
+    }
+    if (!body.value(QStringLiteral("on")).isBool())
+        return jsonError("expected {\"key\", \"on\"} or {\"order\": [...]}", QHttpServerResponse::StatusCode::BadRequest);
+    bool ok = false;
+    QMetaObject::invokeMethod(s_shelf, "setOn", Q_RETURN_ARG(bool, ok), Q_ARG(QString, body.value(QStringLiteral("key")).toString()),
+                              Q_ARG(bool, body.value(QStringLiteral("on")).toBool()));
+    return ok ? allApps() : jsonError("there's no such app", QHttpServerResponse::StatusCode::NotFound);
+}
+
 // {"key": "youtube"}: as if OK was pressed on that tile. What plays stops.
 QHttpServerResponse WebServer::openApp(const QHttpServerRequest &request) const
 {
@@ -1425,7 +1458,10 @@ QHttpServerResponse WebServer::openApp(const QHttpServerRequest &request) const
 QHttpServerResponse WebServer::appIcon(const QString &key) const
 {
     static QHash<QString, QByteArray> kept;
-    if (shelfApp(key).isEmpty())
+    bool known = !shelfApp(key).isEmpty();
+    for (const QVariant &a : s_shelf ? s_shelf->property("all").toList() : QVariantList())   // removed ones too
+        known = known || a.toMap().value(QStringLiteral("key")).toString() == key;
+    if (!known)
         return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
     QByteArray &png = kept[key];
     if (png.isEmpty()) {

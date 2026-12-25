@@ -124,11 +124,14 @@ class ShelfStandIn : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QVariantList apps MEMBER apps)
+    Q_PROPERTY(QVariantList all MEMBER all)
 public:
-    QVariantList apps;
-    QStringList opened;
+    QVariantList apps, all;
+    QStringList opened, done;
 public slots:
     void openRequested(const QString &key) { opened << key; }
+    bool setOn(const QString &key, bool on) { done << key + (on ? "+" : "-"); return key == QLatin1String("weather"); }
+    void setOrder(const QStringList &keys) { done << keys.join(QLatin1Char(',')); }
 };
 
 // What WebServer needs of MusicPlayer.
@@ -1721,6 +1724,17 @@ private slots:
         QCOMPARE(statusOf("/api/remote/apps", m_auth, "POST", R"({"key":"../x"})"), 404);
         QCOMPARE(shelf.opened, QStringList{"music"});
         QCOMPARE(statusOf("/api/remote/app-icon/nothere", m_auth), 404);
+
+        // The Apps manager: on or off the home screen, and the order.
+        shelf.all = {QVariantMap{{"key", "music"}, {"name", "Music"}, {"about", "Albums"}, {"on", true}},
+                     QVariantMap{{"key", "weather"}, {"name", "Weather"}, {"about", "Now"}, {"on", false}}};
+        QScopedPointer<QNetworkReply> all(request("/api/apps"));
+        QCOMPARE(QJsonDocument::fromJson(all->readAll()).object().value("apps").toArray().size(), 2);
+        QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"key":"weather","on":true})"), 200);
+        QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"key":"nope","on":true})"), 404);
+        QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"key":"weather"})"), 400);
+        QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"order":["weather","music"]})"), 200);
+        QCOMPARE(shelf.done, (QStringList{"weather+", "nope+", "weather,music"}));
     }
 
     // Music on the TV: the phone sees songs, skips them, and types in its search.

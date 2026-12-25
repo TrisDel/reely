@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.32.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.33.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,7 +63,7 @@ set(REEL_SOURCES
     src/games/BoxArt.h              src/games/BoxArt.cpp
     src/ui/QrCode.h                 src/ui/QrCode.cpp
     src/ui/BoxInfo.h                src/ui/BoxInfo.cpp
-    src/ui/AppShelf.h
+    src/ui/AppShelf.h               src/ui/AppShelf.cpp
     src/search/Finder.h             src/search/Finder.cpp
     src/search/FinderSources.h      src/search/FinderSources.cpp
     src/core/Installer.h            src/core/Installer.cpp
@@ -105,6 +105,7 @@ qt_add_qml_module(reely
         qml/PlexSignInView.qml
         qml/HomeView.qml
         qml/AppsHome.qml
+        qml/AppsView.qml
         qml/AppIcon.qml
         qml/MediaRow.qml
         qml/PosterCard.qml
@@ -156,6 +157,7 @@ qt_add_qml_module(reely
         icons/wide/peertube.png
         icons/wide/music.png
         icons/wide/weather.png
+        icons/wide/apps.png
         icons/wide/install.png
         icons/wide/update.png
         icons/install.png

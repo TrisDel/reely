@@ -15,14 +15,14 @@ FocusScope {
     signal openHighlights(string sport)
     signal openGames()
     signal openGamesSetup()
-    signal gamesMenuRequested()
+    signal openApps()
     signal openInstall()
     signal openUpdate()
     signal openVideos(string app)  // YouTube, ...
     signal openMusic()
     signal openWeather()
     signal searchRequested(string text)   // everything at once
-    signal connectRequested()      // hold OK on the TV tile: phone sign-in
+    signal menuRequested(string key, string name)   // hold OK on a tile
 
     readonly property string nbaStatus: statusFor("nba")
     readonly property string mlbStatus: statusFor("mlb")
@@ -64,13 +64,14 @@ FocusScope {
                                                                      : qsTr("Movies & Shows · hold OK to connect a phone")) : key === "nba" ? nbaStatus
              : key === "mlb" ? mlbStatus : key === "install" ? installStatus
              : key === "music" ? (Music.active ? Music.title : qsTr("Your albums and playlists"))
+             : key === "apps" ? qsTr("Add, remove or move apps")
              : key === "weather" ? (Weather.forecast.temp !== undefined
                    ? Weather.places[Weather.index].name + " · " + Weather.forecast.temp + "°" : qsTr("Now and the coming days"))
              : key === "update" ? updateStatus : key === "games" ? gamesStatus
              : qsTr("Search, and new from your channels")
     }
     function enabledFor(key) {
-        return key === "tv" || key === "music" || key === "weather" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
+        return key === "tv" || key === "apps" || key === "music" || key === "weather" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
              : key === "mlb" ? Highlights.mlbEnabled
              : key !== "games" || Games.available || Games.canSetUp || gamesWorking
     }
@@ -100,6 +101,7 @@ FocusScope {
 
     StackView.onActivated: {
         entered = false
+        moving = false
         settle.restart()
         if (!searchButton.activeFocus) tiles.forceActiveFocus()
         if (Highlights.available)
@@ -111,19 +113,39 @@ FocusScope {
 
     Rectangle { anchors.fill: parent; color: Theme.background }
 
-    readonly property var apps: [
-        { key: "tv", name: "TV" },
-        { key: "nba", name: "NBA" },
-        { key: "mlb", name: "MLB" },
-        { key: "games", name: "Games" },
-    ].concat(Videos.apps.map(a => ({ key: a.id, name: a.name, video: true })))
-     .concat([{ key: "music", name: qsTr("Music") }, { key: "weather", name: qsTr("Weather") }])
-     .concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
-     .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
-    // A tile coming or going (Update, a video app switched off on the
-    // phone) leaves the focus on the tile it was on.
-    property string currentKey: "tv"
-    onAppsChanged: tiles.show()
+    // Those on the home screen, in the order they were put in (Shelf), then
+    // Apps, and what comes and goes.
+    readonly property var apps: Shelf.all.filter(a => a.on)
+        .map(a => ({ key: a.key, name: a.name, video: Videos.apps.some(v => v.id === a.key) }))
+        .concat([{ key: "apps", name: qsTr("Apps") }])
+        .concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
+        .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
+    // A tile coming or going (Update, an app removed on the phone) leaves the
+    // focus on the tile it was on; the list only gets what changed, so the
+    // others stay as they are.
+    property string currentKey: ""
+    onAppsChanged: sync()
+    Component.onCompleted: sync()
+    ListModel { id: tileModel }
+    function sync() {
+        for (let i = 0; i < apps.length; ++i) {
+            let at = i
+            while (at < tileModel.count && tileModel.get(at).key !== apps[i].key) at++
+            if (at === tileModel.count) tileModel.insert(i, { key: apps[i].key, name: apps[i].name })
+            else if (at !== i) tileModel.move(at, i, 1)
+        }
+        if (tileModel.count > apps.length) tileModel.remove(apps.length, tileModel.count - apps.length)
+        tiles.show()
+    }
+    // Moving a tile: the arrows take it along, OK or Back leaves it there.
+    property bool moving: false
+    function startMove(key) {
+        const i = apps.findIndex(a => a.key === key)
+        if (i < 0) return
+        tiles.go(i)
+        tiles.forceActiveFocus()
+        moving = true
+    }
     // The phone shows the same tiles; one tapped there opens here.
     Binding {
         target: Shelf
@@ -142,6 +164,7 @@ FocusScope {
         else if (app.key === "tv") openTv()
         else if (app.key === "music") openMusic()
         else if (app.key === "weather") openWeather()
+        else if (app.key === "apps") openApps()
         else if (app.key === "install") openInstall()
         else if (app.key === "update") openUpdate()
         else if (app.key === "games") {
@@ -180,22 +203,26 @@ FocusScope {
         interactive: false
         keyNavigationEnabled: false      // see Keys below
         highlightFollowsCurrentItem: true
-        model: root.apps
+        model: tileModel
+        move: Transition { NumberAnimation { properties: "x,y"; duration: Theme.fast; easing.type: Easing.OutCubic } }
+        moveDisplaced: Transition { NumberAnimation { properties: "x,y"; duration: Theme.fast; easing.type: Easing.OutCubic } }
         function show() {
             const i = root.apps.findIndex(a => a.key === root.currentKey)
-            currentIndex = i < 0 ? Math.min(Math.max(currentIndex, 0), root.apps.length - 1) : i
+            currentIndex = i >= 0 ? i : root.currentKey === "" ? 0 : Math.min(Math.max(currentIndex, 0), root.apps.length - 1)
         }
-        onModelChanged: show()
         function go(i) {
             currentIndex = i
             root.currentKey = root.apps[i].key
         }
 
         delegate: Item {
-            required property var modelData
-            readonly property string sub: root.subFor(modelData.key)
-            readonly property bool appEnabled: root.enabledFor(modelData.key)
+            id: cell
+            required property string key
+            required property string name
             readonly property bool tileFocused: tiles.activeFocus && GridView.isCurrentItem
+            readonly property bool held: root.moving && tileFocused
+            readonly property string sub: held ? qsTr("Use the arrows, then OK") : root.subFor(key)
+            readonly property bool appEnabled: root.enabledFor(key)
             width: tiles.cellWidth
             height: tiles.cellHeight
             z: tileFocused ? 1 : 0
@@ -233,22 +260,37 @@ FocusScope {
                 radius: 33 * Theme.s
                 color: "transparent" // the artwork carries its own background
                 clip: true
-                scale: tileFocused ? 1.09 : 1
-                opacity: appEnabled ? 1 : 0.45
+                scale: held ? 1.16 : tileFocused ? 1.09 : 1
+                opacity: root.moving && !held ? 0.4 : appEnabled ? 1 : 0.45
+                Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                 Behavior on scale {
                     enabled: root.entered
                     NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic }
                 }
                 AppIcon {
                     anchors.fill: parent
-                    kind: modelData.key
+                    kind: cell.key
                     wide: true
+                }
+            }
+
+            // Being moved: arrows on both sides.
+            Repeater {
+                model: cell.held ? ["‹", "›"] : []
+                Text {
+                    required property string modelData
+                    required property int index
+                    x: index === 0 ? iconBox.x - 50 * Theme.s : iconBox.x + iconBox.width + 30 * Theme.s
+                    y: iconBox.y + (iconBox.height - height) / 2 - 6 * Theme.s
+                    text: modelData
+                    color: Theme.text
+                    font.pixelSize: 64 * Theme.s
                 }
             }
 
             // Games not set up yet: a small "+" on its icon.
             Rectangle {
-                visible: modelData.key === "games" && root.gamesNotSetUp
+                visible: cell.key === "games" && root.gamesNotSetUp
                 x: iconBox.x + iconBox.width - width * 0.75
                 y: iconBox.y - height * 0.25
                 width: 48 * Theme.s; height: width; radius: width / 2
@@ -271,7 +313,7 @@ FocusScope {
                 opacity: appEnabled || tileFocused ? 1 : 0.5
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: modelData.name        // under every tile; brighter where you are
+                    text: cell.name        // under every tile; brighter where you are
                     color: tileFocused ? Theme.text : "#b9bcc4"
                     font.pixelSize: 28 * Theme.s
                     font.weight: Font.DemiBold
@@ -294,6 +336,15 @@ FocusScope {
 
         Keys.onPressed: event => {
             const app = root.apps[currentIndex]
+            if (root.moving) {
+                const step = event.key === Qt.Key_Right ? 1 : event.key === Qt.Key_Left ? -1
+                           : event.key === Qt.Key_Down ? columns : event.key === Qt.Key_Up ? -columns : 0
+                const to = currentIndex + step
+                if (Theme.isSelect(event.key) || Theme.isBack(event.key) || Theme.isMenu(event.key) || Theme.isHome(event.key)) root.moving = false
+                else if (step !== 0 && to >= 0 && Shelf.all[Math.min(to, Shelf.all.length - 1)].on) Shelf.move(app.key, to)
+                event.accepted = true
+                return
+            }
             const last = count - 1, row = Math.floor(currentIndex / columns)
             if (event.key === Qt.Key_Right) {
                 go(currentIndex === last ? 0 : currentIndex + 1)
@@ -306,10 +357,8 @@ FocusScope {
                 else searchButton.forceActiveFocus()
             } else if (Theme.isSelect(event.key) && root.enabledFor(app.key)) {
                 root.openApp(app)
-            } else if (Theme.isMenu(event.key) && app.key === "tv") {
-                root.connectRequested()
-            } else if (Theme.isMenu(event.key) && app.key === "games" && Games.available && !root.gamesWorking) {
-                root.gamesMenuRequested()
+            } else if (Theme.isMenu(event.key)) {
+                root.menuRequested(app.key, app.name)
             } else return
             event.accepted = true
         }
