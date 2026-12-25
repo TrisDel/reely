@@ -237,6 +237,20 @@ terms don't provide for it.)
 </details>
 
 <details>
+<summary><b>PeerTube</b></summary>
+
+<br>
+
+[PeerTube](https://joinpeertube.org) is video sites run by people and groups
+themselves: no ads, no account. The tile searches them all through
+[Sepia Search](https://sepiasearch.org); following channels, Watch later and
+going on where you were work as for YouTube. Follow a channel from a video, or
+with its address on the phone page. The video comes straight from the site it
+is on, so how fast it starts depends on that site. Videos marked as sensitive
+are left out.
+</details>
+
+<details>
 <summary><b>No sound?</b></summary>
 
 <br>

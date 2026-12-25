@@ -83,6 +83,10 @@ public:
     // The same videos, with how far each was watched (progress, 0..1).
     Q_INVOKABLE QVariantList withProgress(const QVariantList &videos) const;
 
+    // A video's streams, when its app finds them itself: streamResolved or
+    // streamResolveFailed answers. false: ask yt-dlp (Highlights.resolve).
+    Q_INVOKABLE bool resolve(const QVariantMap &video, bool simple = false);
+
     // For the web page.
     QVariantMap status() const;
     void webSearch(const QString &app, const QString &text, VideoSource::Reply reply);
@@ -97,6 +101,8 @@ signals:
     void searchSubmitted();              // the search key on the phone's keyboard: on to the results
     void channelLoaded(const QString &app, const QString &channelId, const QVariantList &videos, const QString &error);
     void playRequested(const QVariantMap &video);
+    void streamResolved(const QString &watchUrl, const QVariantMap &streams);
+    void streamResolveFailed(const QString &watchUrl, const QString &message);
 
 private:
     struct Feed { QDateTime at; QVariantList videos; };

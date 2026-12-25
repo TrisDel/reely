@@ -249,6 +249,8 @@ QVariantList VideoHub::homeRows(const QString &app) const
     add("continue", tr("Continue watching"), going);
     for (const QVariant &r : laterRows(app))
         rows.append(r);
+    if (const VideoSource *s = source(app); s && !s->featured().id.isEmpty())
+        add("featured", s->featured().title, m_feeds.value(feedKey(app, s->featured().id)).videos);
     return rows;
 }
 
@@ -284,7 +286,10 @@ void VideoHub::refresh(const QString &app, bool force)
     if (!source(app) || refreshing())
         return;
     const QDateTime now = QDateTime::currentDateTime();
-    for (const QVariant &c : channels(app)) {
+    QVariantList ask = channels(app);
+    if (const VideoSource::Featured f = source(app)->featured(); !f.id.isEmpty())
+        ask.append(QVariantMap{{"app", app}, {"id", f.id}});
+    for (const QVariant &c : std::as_const(ask)) {
         const Feed f = m_feeds.value(feedKey(app, c.toMap().value(QStringLiteral("id")).toString()));
         if (force || !f.at.isValid() || f.at.secsTo(now) >= kFeedMinutes * 60 || f.at > now)
             m_feedQueue.append(c);
@@ -343,6 +348,21 @@ void VideoHub::openChannel(const QString &app, const QString &channelId)
     s->channel(channelId, kChannelPage, [this, app, channelId](const QVariantList &videos, const QString &error) {
         remember(videos);
         emit channelLoaded(app, channelId, withProgress(videos), error);
+    });
+}
+
+bool VideoHub::resolve(const QVariantMap &video, bool simple)
+{
+    VideoSource *s = source(video.value(QStringLiteral("app")).toString());
+    const QString url = video.value(QStringLiteral("watchUrl")).toString();
+    // Answered later, also when the source knows at once.
+    return s && s->resolve(video, simple, [this, url](const QVariantMap &streams, const QString &error) {
+        QTimer::singleShot(0, this, [this, url, streams, error] {
+            if (error.isEmpty())
+                emit streamResolved(url, streams);
+            else
+                emit streamResolveFailed(url, error);
+        });
     });
 }
 
@@ -439,7 +459,7 @@ void VideoHub::followText(const QString &app, const QString &text, std::function
     VideoSource *s = source(app);
     const QString asked = s ? s->channelFromText(text) : QString();
     if (asked.isEmpty()) {
-        done({}, tr("That isn't a channel: type its @name, or paste its address."));
+        done({}, tr("That isn't a channel: type its name as the app shows it, or paste its address."));
         return;
     }
     s->channel(asked, kFeedVideos, [this, s, app, asked, done](const QVariantList &videos, const QString &error) {

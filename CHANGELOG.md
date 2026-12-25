@@ -5,6 +5,14 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.29.0
+- **PeerTube** on the home screen: videos from free sites run by people and
+  groups all over the world, without ads or an account. Search them all at
+  once (through Sepia Search), follow channels, keep videos for later, and go
+  on where you were, just like YouTube. The first page also shows what's new
+  on Framatube.
+- On the phone page, Videos → Video apps lets you pick which app to search.
+
 ## 0.28.0
 - **Weather** on the home screen: now, the next hours and the coming days, for
   as many places as you like (Left and Right go between them). Type the town

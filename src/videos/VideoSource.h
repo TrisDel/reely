@@ -35,4 +35,18 @@ public:
     // address) as something channel() takes; empty when it isn't one.
     virtual QString channelFromText(const QString &text) const = 0;
     virtual bool channelIdOk(const QString &channelId) const = 0;
+
+    // Something to look at before you follow anyone: a list channel()
+    // understands, with the row's title. Empty id: none.
+    struct Featured { QString id, title; };
+    virtual Featured featured() const { return {}; }
+
+    // The streams of a video: {url, audioUrl}. false: this source leaves it
+    // to yt-dlp. simple: the first try didn't play, take the plainest.
+    using StreamReply = std::function<void(const QVariantMap &streams, const QString &error)>;
+    virtual bool resolve(const QVariantMap &video, bool simple, StreamReply reply)
+    {
+        Q_UNUSED(video) Q_UNUSED(simple) Q_UNUSED(reply)
+        return false;
+    }
 };

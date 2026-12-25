@@ -3,8 +3,10 @@
 // followed channels and their new videos, Watch later, positions, search.
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -12,6 +14,7 @@
 #include <QTest>
 
 #include "videos/VideoHub.h"
+#include "videos/PeerTubeSource.h"
 #include "videos/YouTubeSource.h"
 
 namespace {
@@ -242,6 +245,98 @@ private slots:
         QVERIFY(h->playOnTv("youtube:" + vid(1)));
         QCOMPARE(play.first().first().toMap().value("title").toString(), QStringLiteral("Night train"));
         h->setAppOn("youtube", true);
+    }
+
+    // ---- PeerTube, against tests/fake_peertube.py ---------------------------
+
+    void peertubeNames()
+    {
+        const PeerTubeSource p;
+        QCOMPARE(p.channelFromText("slow_rails@Tube.Example.org"), QStringLiteral("slow_rails@tube.example.org"));
+        QCOMPARE(p.channelFromText(" @slow_rails@tube.example.org "), QStringLiteral("slow_rails@tube.example.org"));
+        QCOMPARE(p.channelFromText("https://tube.example.org/c/slow_rails/videos?s=1"), QStringLiteral("slow_rails@tube.example.org"));
+        QCOMPARE(p.channelFromText("https://tube.example.org/video-channels/bench@video.other.net"), QStringLiteral("bench@video.other.net"));
+        // Nothing on the home network, no addresses, nothing odd.
+        for (const char *bad : {"", "slow_rails", "a@localhost", "a@192.0.2.7", "a@box.local", "a@router.lan", "a@tube.example.org:8080",
+                                "a@tube.example.org/x", "../b@tube.example.org", "a b@tube.example.org", "a@[::1]", "a@0x7f.1"})
+            QVERIFY2(p.channelFromText(bad).isEmpty(), bad);
+    }
+
+    void peertubeStreams()
+    {
+        auto file = [](int height, const char *url, bool sound = true) {
+            return QJsonObject{{"resolution", QJsonObject{{"id", height}}}, {"fileUrl", url}, {"hasAudio", sound}, {"hasVideo", height > 0}};
+        };
+        auto video = [](const QJsonArray &files, const QJsonArray &hls) {
+            return QJsonObject{{"files", files}, {"streamingPlaylists", QJsonArray{QJsonObject{{"playlistUrl", "https://t/m.m3u8"}, {"files", hls}}}}};
+        };
+        auto url = [](const QVariantMap &m) { return m.value("url").toString(); };
+        const QJsonArray all{file(2160, "https://t/2160"), file(480, "https://t/480"), file(1080, "https://t/1080")};
+        QCOMPARE(url(PeerTubeSource::streams(video(all, {}), false)), QStringLiteral("https://t/1080"));
+        QCOMPARE(url(PeerTubeSource::streams(video({}, all), false)), QStringLiteral("https://t/1080"));
+        QCOMPARE(url(PeerTubeSource::streams(video(all, {}), true)), QStringLiteral("https://t/m.m3u8"));
+        QCOMPARE(url(PeerTubeSource::streams(video({file(2160, "https://t/2160"), file(1440, "https://t/1440")}, {}), false)), QStringLiteral("https://t/1440"));
+        // Sound apart.
+        const QVariantMap apart = PeerTubeSource::streams(video({}, {file(720, "https://t/720", false), file(1080, "https://t/1080", false), file(0, "https://t/a")}), false);
+        QCOMPARE(url(apart), QStringLiteral("https://t/1080"));
+        QCOMPARE(apart.value("audioUrl").toString(), QStringLiteral("https://t/a"));
+        QCOMPARE(url(PeerTubeSource::streams(video({}, {}), false)), QStringLiteral("https://t/m.m3u8"));
+        QVERIFY(PeerTubeSource::streams({}, false).isEmpty());
+    }
+
+    void peertube()
+    {
+        QProcess sites;
+        QString log;
+        sites.start("python3", {QStringLiteral(REEL_TEST_DIR "/fake_peertube.py")});
+        QVERIFY(sites.waitForReadyRead(5000));
+        qputenv("REEL_PEERTUBE", "http://127.0.0.1:" + sites.readLine().trimmed().mid(5));
+        connect(&sites, &QProcess::readyReadStandardOutput, &sites, [&] { log += QString::fromUtf8(sites.readAllStandardOutput()); });
+        VideoHub h;
+        h.addSource(new PeerTubeSource);
+        // The first page isn't empty before you follow anyone.
+        h.refresh("peertube");
+        QTRY_COMPARE(h.homeRows("peertube").size(), 1);
+        QCOMPARE(h.homeRows("peertube").first().toMap().value("title").toString(), QStringLiteral("New on Framatube"));
+        // Searching: without sensitive ones, home addresses and nameless ones.
+        h.search("peertube", "träin & co");
+        QTRY_VERIFY(!h.searching());
+        QCOMPARE(h.results().size(), 3);
+        QVERIFY2(log.contains("träin & co") && log.contains("\"nsfw\": \"false\""), qPrintable(log));
+        const QVariantMap first = h.results().first().toMap();
+        QCOMPARE(first.value("channelId").toString(), QStringLiteral("slow_rails@tube.example.org"));
+        QCOMPARE(first.value("thumbUrl").toString(), QStringLiteral("https://tube.example.org/lazy/1.jpg"));
+        QCOMPARE(first.value("durationSec").toInt(), 601);
+        QVERIFY(first.value("timestamp").toLongLong() > 1700000000);
+        QVERIFY(h.results().at(2).toMap().value("live").toBool());
+        h.search("peertube", "nothere");
+        QTRY_VERIFY(!h.searching());
+        QVERIFY(h.results().isEmpty() && h.searchError().isEmpty());
+        h.search("peertube", "broken");
+        QTRY_VERIFY(!h.searchError().isEmpty());
+        // Following: from its address, then its new videos.
+        QString name, error;
+        h.followText("peertube", "https://tube.example.org/c/slow_rails", [&](const QString &n, const QString &e) { name = n; error = e; });
+        QTRY_COMPARE(name, QStringLiteral("Slow Rails"));
+        QVERIFY(h.isFollowed("peertube", "slow_rails@tube.example.org"));
+        QCOMPARE(h.homeRows("peertube").first().toMap().value("videos").toList().size(), 2);
+        h.followText("peertube", "nobody@tube.example.org", [&](const QString &, const QString &e) { error = e; });
+        QTRY_VERIFY(error.contains("isn't there"));
+        // Watch later keeps it; playing asks its own site.
+        h.setLater(first, true);
+        QVERIFY(h.isLater(first.value("key").toString()));
+        QSignalSpy ok(&h, &VideoHub::streamResolved), failed(&h, &VideoHub::streamResolveFailed);
+        QVERIFY(h.resolve(first));
+        QVERIFY(ok.wait(4000));
+        QVERIFY(ok.first().at(1).toMap().value("url").toString().endsWith("h=1080"));
+        QVERIFY(h.resolve(h.results().isEmpty() ? QVariantMap{{"app", "peertube"}, {"id", first.value("id").toString().replace("00000001-", "00000002-").replace("000000000001@", "000000000002@")}, {"watchUrl", "https://x/2"}} : first));
+        QVERIFY(failed.wait(4000));                         // a file on the box: no
+        QVERIFY(h.resolve({{"app", "peertube"}, {"id", "x@localhost"}, {"watchUrl", "https://x/3"}}));
+        QVERIFY(failed.wait(1000));
+        QVERIFY(!h.resolve({{"app", "youtube"}}));          // yt-dlp's
+        sites.kill();
+        sites.waitForFinished();
+        qunsetenv("REEL_PEERTUBE");
     }
 };
 

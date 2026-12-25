@@ -605,6 +605,7 @@ ApplicationWindow {
 
     Connections {
         target: Videos
+        function onStreamResolveFailed(watchUrl, message) { toast.show(message) }
         // Play pressed on the phone page: here, now (what plays stops first).
         function onPlayRequested(video) {
             win.lastActivity = Date.now()

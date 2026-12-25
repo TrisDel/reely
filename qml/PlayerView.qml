@@ -53,13 +53,13 @@ FocusScope {
 
     // Highlights: resolve the watch page to stream URLs, then play. No
     // Jellyfin session, so no playback reports and no resume point.
-    function playHighlight(entry) {
+    function playHighlight(entry, asVideo) {
         item = null
         highlight = true
         highlightTitle = entry.title
         highlightThumb = entry.thumbUrl || ""
         highlightUrl = entry.watchUrl
-        video = null
+        video = asVideo || null
         videoLength = 0
         // Not a film: track choices made now mustn't land on the last film's
         // memory, and its remembered tracks don't apply here.
@@ -72,14 +72,17 @@ FocusScope {
         method = ""
         osd.flash()
         forceActiveFocus()
-        Highlights.resolve(entry.watchUrl)
+        findStreams(false)
+    }
+    // Some video apps find their streams themselves; the rest is yt-dlp's.
+    function findStreams(simple) {
+        if (!(video && Videos.resolve(video, simple))) Highlights.resolve(highlightUrl, simple)
     }
 
     // A video app's video: the same way, from where it was left.
     function playVideo(v, startAt) {
-        playHighlight(v)
-        video = v
         startVideoAt = startAt
+        playHighlight(v, v)
     }
     property int startVideoAt: 0
 
@@ -116,24 +119,23 @@ FocusScope {
         }
     }
 
-    Connections {
-        target: Highlights
-        function onStreamResolved(watchUrl, streams) {
-            if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
-            root.method = "YouTube"
-            // Only YouTube's own headers (a client's User-Agent): never the
-            // Jellyfin token, which play() would otherwise keep from the last film.
-            mpv.play(streams.url, streams.headers || "", root.video ? root.startVideoAt : 0, [], streams.audioUrl || "")
-        }
-        function onStreamResolveFailed(watchUrl, message) {
-            if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
-            console.warn("reely: resolve failed:", message)
-            root.highlight = false
-            root.highlightTitle = ""
-            root.highlightUrl = ""
-            root.loading = false
-            root.closed(root.goHomeAfter)
-        }
+    Connections { target: Highlights; function onStreamResolved(u, s) { root.streamsFound(u, s) } function onStreamResolveFailed(u, m) { root.streamsFailed(u, m) } }
+    Connections { target: Videos; function onStreamResolved(u, s) { root.streamsFound(u, s) } function onStreamResolveFailed(u, m) { root.streamsFailed(u, m) } }
+    function streamsFound(watchUrl, streams) {
+        if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
+        root.method = root.video ? Videos.appName(root.video.app) : "YouTube"
+        // Only YouTube's own headers (a client's User-Agent): never the
+        // Jellyfin token, which play() would otherwise keep from the last film.
+        mpv.play(streams.url, streams.headers || "", root.video ? root.startVideoAt : 0, [], streams.audioUrl || "")
+    }
+    function streamsFailed(watchUrl, message) {
+        if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
+        console.warn("reely: resolve failed:", message)
+        root.highlight = false
+        root.highlightTitle = ""
+        root.highlightUrl = ""
+        root.loading = false
+        root.closed(root.goHomeAfter)
     }
 
     Rectangle { anchors.fill: parent; color: "black" }
@@ -171,7 +173,7 @@ FocusScope {
                     root.retried = true
                     mpv.mpvFailed = false
                     console.warn("reely: the highlight's stream didn't open; trying a simpler format")
-                    Highlights.resolve(root.highlightUrl, true)
+                    root.findStreams(true)
                     return
                 }
                 if (!root.opened)
