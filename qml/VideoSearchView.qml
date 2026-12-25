@@ -59,6 +59,7 @@ FocusScope {
     StackView.onDeactivated: { Videos.searchActive = false; Videos.searchOpen = false }
     Component.onDestruction: { Videos.searchActive = false; Videos.searchOpen = false }
     property bool onResults: false
+    readonly property bool takesText: !grid.activeFocus   // see RemoteInput
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Backspace) erase()

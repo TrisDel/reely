@@ -45,6 +45,7 @@ private:
 
     static Button buttonFor(int key);
     bool focusIsTextInput() const;
+    bool focusTakesLetters() const;
     void onLongPress();
     void inject(int key, Qt::KeyboardModifiers mods = Qt::NoModifier);
 

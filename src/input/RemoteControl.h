@@ -25,8 +25,10 @@ public:
 
     static constexpr int kMaxRepeat = 20;
     static constexpr int kRepeatMs = 45;
+    static constexpr int kMaxText = 200;   // letters in one go, typed or deleted
 
-    // False for a name it doesn't know. count is clamped to 1..kMaxRepeat.
+    // False for a name it doesn't know. count is clamped to 1..kMaxRepeat
+    // (backspace: 1..kMaxText).
     bool press(const QString &name, int count = 1);
     // Typed text, for whatever text field has the focus.
     void type(const QString &text);

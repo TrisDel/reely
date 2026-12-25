@@ -19,8 +19,15 @@ class KeySink : public QQuickItem
 {
 public:
     QList<int> keys;
+    QString text;   // as reely's own search pages keep it
 protected:
-    void keyPressEvent(QKeyEvent *e) override { keys << e->key(); e->accept(); }
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        keys << e->key();
+        if (e->key() == Qt::Key_Backspace) text.chop(1);
+        else text += e->text();
+        e->accept();
+    }
     void keyReleaseEvent(QKeyEvent *e) override { e->accept(); }
 };
 
@@ -167,6 +174,40 @@ private slots:
         QCOMPARE(field->property("text").toString(), QStringLiteral("Me@x.nl é1"));
         remote.press("backspace", 1);
         QCOMPARE(field->property("text").toString(), QStringLiteral("Me@x.nl é"));
+    }
+
+    // reely's own search pages aren't text fields. Every letter arrives:
+    // C, X and the space were taken for a remote's menu, stop and play.
+    void phoneTypesIntoSearchPages()
+    {
+        RemoteControl remote(m_window);
+        const QString all = QStringLiteral("the quick brown fox jumps over the lazy dog 0123456789 PCX é-'");
+        for (const QChar c : all)
+            remote.type(QString(c));
+        QCOMPARE(m_sink->text, all);
+        QVERIFY(!m_sink->keys.contains(Qt::Key_Menu) && !m_sink->keys.contains(Qt::Key_MediaStop));
+        remote.press("backspace", 200);
+        QCOMPARE(m_sink->text, QString());
+        // A phone keyboard correcting a word: letters off, new ones on.
+        remote.type(QStringLiteral("cxocolate"));
+        remote.press("backspace", 8);
+        remote.type(QStringLiteral("hocolate box"));
+        QTest::qWait(RemoteControl::kRepeatMs * 4);
+        QCOMPARE(m_sink->text, QStringLiteral("chocolate box"));
+    }
+
+    // The same letters from a real keyboard, on a page that takes them;
+    // elsewhere C stays the menu button of some remotes.
+    void keyboardTypesIntoSearchPages()
+    {
+        m_sink->setProperty("takesText", true);
+        for (const char c : {'x', ' ', 'c'})
+            QTest::keyClick(m_window, c);
+        QCOMPARE(m_sink->text, QStringLiteral("x c"));
+        m_sink->setProperty("takesText", false);
+        m_sink->keys.clear();
+        QTest::keyClick(m_window, 'c');
+        QCOMPARE(m_sink->keys, (QList<int>{Qt::Key_Menu}));
     }
 
     void volumeKeys()

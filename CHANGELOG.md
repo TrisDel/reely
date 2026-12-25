@@ -5,6 +5,12 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.26.2
+- Typing on the TV from the phone: every letter arrives. In the searches and
+  the admin login, C, X and the space got lost (they counted as buttons of a
+  remote control), and when the phone corrected a word, letters typed right
+  after it could disappear. The same for a keyboard on the box.
+
 ## 0.26.1
 - YouTube's search results: the arrows now reach every result (they stopped
   at the first). In the library's search, Up and Down now go between Movies,

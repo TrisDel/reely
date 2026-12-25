@@ -35,6 +35,10 @@ export default function Remote() {
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
   const sent = useRef('');
+  // What's typed goes out one request after the other: side by side they
+  // could arrive in another order.
+  const line = useRef<Promise<unknown>>(Promise.resolve());
+  const inLine = (send: () => Promise<unknown>) => { line.current = line.current.then(send).catch(() => {}); };
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [volumeNote, setVolumeNote] = useState<string | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -151,8 +155,8 @@ export default function Remote() {
     const change = textChange(sent.current, text);
     sent.current = text;
     setTyped(text);
-    if (change.backspaces > 0) api.key(box, 'backspace', change.backspaces).catch(() => {});
-    if (change.insert) api.text(box, change.insert).catch(() => {});
+    if (change.backspaces > 0) inLine(() => api.key(box, 'backspace', change.backspaces));
+    if (change.insert) inLine(() => api.text(box, change.insert));
   };
 
   const padSize = Math.min(width - 72, 300);
@@ -253,7 +257,7 @@ export default function Remote() {
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
-              onSubmitEditing={() => press('enter')}
+              onSubmitEditing={() => inLine(() => api.key(box, 'enter').then(refresh))}
               blurOnSubmit={false}
             />
             {state?.search && (

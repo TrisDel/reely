@@ -44,6 +44,16 @@ bool RemoteInput::focusIsTextInput() const
     return item && (item->inherits("QQuickTextInput") || item->inherits("QQuickTextEdit"));
 }
 
+// A page of reely's own letters (search, the admin login) says so with a
+// property takesText, on the focused item or anything it is in.
+bool RemoteInput::focusTakesLetters() const
+{
+    for (const QQuickItem *item = m_window ? m_window->activeFocusItem() : nullptr; item; item = item->parentItem())
+        if (item->property("takesText").toBool())
+            return true;
+    return false;
+}
+
 void RemoteInput::inject(int key, Qt::KeyboardModifiers mods)
 {
     if (!m_window)
@@ -78,6 +88,11 @@ bool RemoteInput::eventFilter(QObject *watched, QEvent *event)
     if (press)
         emit activity();
     if (focusIsTextInput())
+        return false;
+
+    // A real keyboard on such a page: C, X and the space are letters there.
+    if ((ke->key() == Qt::Key_C || ke->key() == Qt::Key_X || ke->key() == Qt::Key_Space)
+        && !ke->text().isEmpty() && focusTakesLetters())
         return false;
 
     // FLIRC "Kodi" profile extras.

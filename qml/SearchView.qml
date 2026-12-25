@@ -17,6 +17,7 @@ FocusScope {
     signal openItem(var item)
     signal actionsRequested(var item)
 
+    readonly property bool takesText: !inResults   // see RemoteInput
     property string text: ""
     onTextChanged: Library.search(text)
 

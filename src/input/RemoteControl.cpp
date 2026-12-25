@@ -37,6 +37,15 @@ bool RemoteControl::press(const QString &name, int count)
     const int key = keyFor(name);
     if (!key)
         return false;
+    // Deleting typed letters: all at once. Spaced out, the last ones would
+    // land after the letters typed next and take those away instead (what
+    // a phone keyboard does when it corrects a word).
+    if (key == Qt::Key_Backspace) {
+        m_queue.clear();
+        for (int i = qBound(1, count, kMaxText); i > 0; --i)
+            sendKey(key);
+        return true;
+    }
     count = qBound(1, count, kMaxRepeat);
     // A new direction replaces what's left of the last swipe.
     if (!m_queue.isEmpty() && m_queue.head() != key)
@@ -63,18 +72,15 @@ void RemoteControl::next()
 
 void RemoteControl::type(const QString &text)
 {
-    // One key event per character, carrying the character as its text: a
-    // TextField inserts event->text(), whatever the key code.
+    // One key event per character, carrying the character as its text, and no
+    // key code: with one, C, X, P and the space would count as a remote
+    // control's buttons (menu, stop, play; see RemoteInput) and never arrive
+    // as letters. Everything that takes typing goes by event->text().
     for (const QChar c : text) {
-        if (c.isNull() || (c.category() == QChar::Other_Control && c != QLatin1Char('\n')))
-            continue;
-        if (c == QLatin1Char('\n')) {
+        if (c == QLatin1Char('\n'))
             sendKey(Qt::Key_Return);
-            continue;
-        }
-        const int key = c.isLetterOrNumber() && c.unicode() < 128 ? c.toUpper().unicode()
-                                                                  : int(Qt::Key_unknown);
-        sendKey(key, QString(c));
+        else if (!c.isNull() && c.category() != QChar::Other_Control)
+            sendKey(Qt::Key_unknown, QString(c));
     }
 }
 

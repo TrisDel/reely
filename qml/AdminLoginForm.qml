@@ -77,6 +77,7 @@ FocusScope {
     }
     function focusField() { (field === "name" ? nameRow : passwordRow).forceActiveFocus() }
 
+    readonly property bool takesText: true   // see RemoteInput
     // Letters from a keyboard or the phone, wherever the focus is.
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Backspace) {
@@ -87,7 +88,7 @@ FocusScope {
                    && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
             type(event.text)
             typing = true
-        } else if (event.key === Qt.Key_Space && field === "password") {
+        } else if (event.text === " " && field === "password") {
             type(" ")
         } else if (Theme.isBack(event.key)) {
             password = ""
