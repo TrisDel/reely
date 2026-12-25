@@ -271,16 +271,39 @@ private slots:
             return QJsonObject{{"files", files}, {"streamingPlaylists", QJsonArray{QJsonObject{{"playlistUrl", "https://t/m.m3u8"}, {"files", hls}}}}};
         };
         auto url = [](const QVariantMap &m) { return m.value("url").toString(); };
+        const QString list = QStringLiteral("https://t/m.m3u8");
         const QJsonArray all{file(2160, "https://t/2160"), file(480, "https://t/480"), file(1080, "https://t/1080")};
+        // Ordinary files play as they are.
         QCOMPARE(url(PeerTubeSource::streams(video(all, {}), false)), QStringLiteral("https://t/1080"));
-        QCOMPARE(url(PeerTubeSource::streams(video({}, all), false)), QStringLiteral("https://t/1080"));
-        QCOMPARE(url(PeerTubeSource::streams(video(all, {}), true)), QStringLiteral("https://t/m.m3u8"));
         QCOMPARE(url(PeerTubeSource::streams(video({file(2160, "https://t/2160"), file(1440, "https://t/1440")}, {}), false)), QStringLiteral("https://t/1440"));
-        // Sound apart.
-        const QVariantMap apart = PeerTubeSource::streams(video({}, {file(720, "https://t/720", false), file(1080, "https://t/1080", false), file(0, "https://t/a")}), false);
-        QCOMPARE(url(apart), QStringLiteral("https://t/1080"));
-        QCOMPARE(apart.value("audioUrl").toString(), QStringLiteral("https://t/a"));
-        QCOMPARE(url(PeerTubeSource::streams(video({}, {}), false)), QStringLiteral("https://t/m.m3u8"));
+        QCOMPARE(url(PeerTubeSource::streams(video(all, {}), true)), list);          // that didn't play: the playlist
+        // The playlist's own files are in pieces: never by themselves (it
+        // took minutes to open one), sound apart or not.
+        QCOMPARE(url(PeerTubeSource::streams(video({}, all), false)), list);
+        QCOMPARE(url(PeerTubeSource::streams(video({}, {file(720, "https://t/720", false), file(0, "https://t/a")}), false)), list);
+        QCOMPARE(url(PeerTubeSource::streams(video({}, all), true)), list);
+        QCOMPARE(url(PeerTubeSource::streams(video({}, {}), false)), list);
+        // The sharper of the two.
+        QCOMPARE(url(PeerTubeSource::streams(video({file(360, "https://t/360")}, all), false)), list);
+        QCOMPARE(url(PeerTubeSource::streams(video({file(360, "https://t/360")}, all), true)), QStringLiteral("https://t/360"));
+        QCOMPARE(url(PeerTubeSource::streams(video(all, all), false)), QStringLiteral("https://t/1080"));
+        // No playlist at all: then a piece after all.
+        QJsonObject bare = video({}, all);
+        bare["streamingPlaylists"] = QJsonArray{QJsonObject{{"files", all}}};
+        QCOMPARE(url(PeerTubeSource::streams(bare, false)), QStringLiteral("https://t/1080"));
+        // Up to 1080 lines, by how many bits a second that is.
+        QJsonArray sized;
+        for (const auto &[height, size] : {std::pair{2160, 100e6}, {1080, 25e6}, {480, 5e6}}) {
+            QJsonObject f = file(height, "https://t/x");
+            f["size"] = size;
+            sized.append(f);
+        }
+        QJsonObject timed = video({}, sized);
+        timed["duration"] = 100;
+        QCOMPARE(PeerTubeSource::streams(timed, false).value("bitrate").toLongLong(), 5000000LL);   // between 2 and 8 million
+        sized.removeFirst();
+        timed["streamingPlaylists"] = QJsonArray{QJsonObject{{"playlistUrl", list}, {"files", sized}}};
+        QCOMPARE(PeerTubeSource::streams(timed, false).value("bitrate").toLongLong(), 0LL);
         QVERIFY(PeerTubeSource::streams({}, false).isEmpty());
     }
 

@@ -160,7 +160,7 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `GET /api/screensaver`, `POST /api/screensaver/get` `{"groups", "each"}`, `/refresh`, `/cancel`, `/remove-set` `{"set", "groups"}`, `/remove` `{"file"}` | screensaver videos on the box: Apple's aerials (downloaded by the box) and your own |
 | `POST /api/screensaver-upload?file=NAME&offset=N[&total=BYTES]`, `?file=NAME&done=1` | your own video, in pieces of up to 16 MB, in order |
 | `GET /api/backup`, `POST /api/backup/restore` | a backup file (settings, sign-ins, saves, covers); restoring restarts reely |
-| `GET /api/apps`, `POST /api/apps` `{"key","on"}` or `{"order":[keys]}` | the Apps manager: every app, on the home screen or not, and the order |
+| `GET /api/apps`, `POST /api/apps` `{"key","on"}` or `{"order":[keys]}` | the Apps manager: every app, on the home screen or not, and the order. One from outside reely also has `more`, `sites` (what it can reach) and `icon`: show the sites before adding it |
 | `GET /api/search`, `/in/APP?q=`, `/image/KEY`; `POST /open` `{"id"}`, `/all` `{"app","text"}` | searching everything: the apps that can, what one of them finds, opening it (or the app's own search) on the TV |
 | `GET /api/library/home`, `/items/ID`, `/item/ID?season=N`, `/search?q=`, `/image/KEY` | the library, from the media server reely is signed in to (pictures by key, only ones handed out) |
 | `POST /api/library/play`, `/played`, `/favorite` | `{"id", "fromStart"}` plays it on the TV; watched, favourite (items the phone was shown) |
@@ -272,6 +272,29 @@ deploy/
 
 Design rules: the C++ side owns data and the network; QML owns presentation
 and navigation. Nothing in QML builds URLs or parses JSON.
+
+## Apps from outside reely
+
+An app can be a folder of three files, without any of reely's own code:
+`app.json` (its id, name and the websites it reaches), `main.ts` (what it
+does) and `icon.png` (its tile, 1040 × 640). `apps/old-films` is one, and
+`apps/reely.ts` holds everything an app can use, with its types. The app
+answers questions (`home`, `search`, `open`, `play`); reely draws the screens
+and plays the films.
+
+It runs in [Deno](https://deno.com), started when it's needed and stopped after
+five minutes of nothing, and it's locked up twice:
+
+- Deno lets it reach the websites in `app.json` and nothing else: no files,
+  programs, settings, other code or anything at home.
+- Linux itself (Landlock) keeps the process out of the home folder, even if
+  Deno's lock had a hole. On a system without Landlock only Deno's lock is there.
+
+reely takes only the fields it knows from an answer, and only `https`
+addresses of the app's own websites. `tests/test_outside.cpp` tries every way
+out that we could think of; a release isn't made without it.
+
+For now only the apps that come along with reely can be added.
 
 ## Build
 

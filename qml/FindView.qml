@@ -222,6 +222,7 @@ FocusScope {
                             AppIcon {
                                 width: 72 * Theme.s; height: 44 * Theme.s
                                 kind: line.found.key
+                                own: Videos.about(line.found.key).icon || ""
                                 wide: true
                             }
                             Text {

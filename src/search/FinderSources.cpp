@@ -94,7 +94,8 @@ Finder::Cancel findVideos(VideoHub *videos, const QString &app, const QString &t
         QVariantList items;
         for (const QVariant &v : list) {
             const QVariantMap video = v.toMap();
-            items << found("video", str(video, "title"), str(video, "channel"), str(video, "thumbUrl"), "wide", video);
+            items << found("video", str(video, "title"), str(video, "channel"), str(video, "thumbUrl"),
+                           str(video, "shape") == QLatin1String("poster") ? "poster" : "wide", video);
         }
         reply({items, {}, error});
     });

@@ -129,6 +129,16 @@ target_include_directories(test_shelf PRIVATE ../src)
 target_link_libraries(test_shelf PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
 add_test(NAME shelf COMMAND test_shelf)
 
+qt_add_executable(test_outside test_outside.cpp
+    ../src/apps/AppRunner.h ../src/apps/AppRunner.cpp ../src/apps/OutsideApp.h ../src/apps/OutsideApp.cpp
+    ../src/ui/AppShelf.h ../src/ui/AppShelf.cpp
+    ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp)
+qt_add_resources(test_outside "apps" PREFIX "/" BASE .. FILES ../apps/reely.ts)
+target_include_directories(test_outside PRIVATE ../src)
+target_compile_definitions(test_outside PRIVATE REEL_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(test_outside PRIVATE Qt6::Core Qt6::Network Qt6::Qml Qt6::Test)
+add_test(NAME outside COMMAND test_outside)
+
 qt_add_executable(test_finder test_finder.cpp ../src/search/Finder.h ../src/search/Finder.cpp)
 target_include_directories(test_finder PRIVATE ../src)
 target_link_libraries(test_finder PRIVATE Qt6::Core Qt6::Qml Qt6::Test)

@@ -46,6 +46,14 @@ public:
     QVariantList allApps() const;            // [{id, name, on}]
     bool setAppOn(const QString &app, bool on);
     Q_INVOKABLE QString appName(const QString &app) const;
+    // An app from outside reely: {key, name, about, more, version, sites,
+    // icon}; empty for one of reely's own.
+    Q_INVOKABLE QVariantMap about(const QString &app) const;
+    // Its first page: being asked for, or why it isn't there.
+    Q_INVOKABLE bool homeLoading(const QString &app) const { return m_homes.value(app).loading; }
+    Q_INVOKABLE QString homeError(const QString &app) const { return m_homes.value(app).error; }
+    // The page about one of its videos: pageLoaded answers.
+    Q_INVOKABLE void openPage(const QString &app, const QString &videoId);
 
     bool refreshing() const { return !m_feedJobs.isEmpty() || !m_feedQueue.isEmpty(); }
     QString error() const { return m_error; }
@@ -103,12 +111,14 @@ signals:
     void searchActiveChanged();
     void searchSubmitted();              // the search key on the phone's keyboard: on to the results
     void channelLoaded(const QString &app, const QString &channelId, const QVariantList &videos, const QString &error);
+    void pageLoaded(const QString &app, const QString &videoId, const QVariantMap &page, const QString &error);
     void playRequested(const QVariantMap &video);
     void streamResolved(const QString &watchUrl, const QVariantMap &streams);
     void streamResolveFailed(const QString &watchUrl, const QString &message);
 
 private:
     struct Feed { QDateTime at; QVariantList videos; };
+    struct Home { QDateTime at; QVariantList rows; bool loading = false; QString error; };
     struct Watched { double position = 0, duration = 0; qint64 at = 0; QVariantMap video; };
 
     VideoSource *source(const QString &app) const;
@@ -121,7 +131,9 @@ private:
     static QVariantMap clean(const QVariantMap &video);
 
     QList<VideoSource *> m_sources;
-    QStringList m_off;
+    QStringList m_off;                       // of reely's own
+    QStringList m_added;                     // from outside
+    QHash<QString, Home> m_homes;
     QVariantList m_channels;                 // newest followed first
     QVariantList m_later;                    // newest first
     QHash<QString, Watched> m_watched;

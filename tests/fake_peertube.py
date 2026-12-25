@@ -2,7 +2,7 @@
 """Stand-in PeerTube sites and Sepia Search for reely's tests, all behind one
 address: http://127.0.0.1:N/<site>/api/v1/...  (REEL_PEERTUBE points here)
 
-    python3 tests/fake_peertube.py [--port N] [--media FILE]
+    python3 tests/fake_peertube.py [--port N] [--media FILE] [--hls ADDRESS]
 """
 import json
 import sys
@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 MEDIA = sys.argv[sys.argv.index("--media") + 1] if "--media" in sys.argv else None
+HLS = sys.argv[sys.argv.index("--hls") + 1] if "--hls" in sys.argv else None    # an address with master.m3u8
 PORT = [0]
 
 
@@ -65,6 +66,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({**video(1, "Night train", site, where=site), "files": [
                 {"resolution": {"id": 2160}, "fileUrl": here + "?h=2160"}, {"resolution": {"id": 720}, "fileUrl": here + "?h=720"},
                 {"resolution": {"id": 1080}, "fileUrl": here + "?h=1080"}], "streamingPlaylists": []})
+        # As most sites have them now: only a playlist, its files in pieces, the sound apart.
+        if path == f"api/v1/videos/{uuid(8)}" and HLS:
+            piece = lambda h, size, **more: {"resolution": {"id": h}, "size": size, "fileUrl": f"{HLS}/x-{h}-fragmented.mp4", **more}
+            return self.reply({**video(8, "Day train", site, where=site), "duration": 1200, "files": [], "streamingPlaylists": [
+                {"playlistUrl": HLS + "/master.m3u8", "files": [piece(2160, 1200000000, hasAudio=False, hasVideo=True),
+                 piece(1080, 75000000, hasAudio=False, hasVideo=True), piece(0, 9000000, hasAudio=True, hasVideo=False)]}]})
         if path == f"api/v1/videos/{uuid(2)}":
             return self.reply({"files": [], "streamingPlaylists": [{"playlistUrl": "file:///etc/passwd", "files": []}]})
         return self.reply({"title": "Not Found", "status": 404}, 404)

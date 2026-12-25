@@ -5,6 +5,23 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.36.0
+- PeerTube videos start right away. Most sites only have files that are cut in
+  pieces, and reely read through all of the pieces before it began, which
+  took minutes for a long video. They now play through the site's playlist, up
+  to 1080p.
+- A new app: Old Films, films up to 1930 from the Internet Archive, free and
+  without an account. It isn't on the home screen by itself: Apps → You can
+  add. It has a page for every film, search (its own and the one for
+  everything), Continue watching and Watch later.
+- It's the first app that isn't part of reely's own code. Such an app runs
+  locked up in a process of its own: it reaches only the websites it names,
+  which reely shows before you add it, and not your files or your home
+  network. If it doesn't answer, reely says so and carries on.
+- A video that can't be opened says so, instead of going back in silence.
+- The phone page no longer offers "Continue on YouTube" for a PeerTube video.
+- Phone app 1.8.0: shows which websites such an app reaches before adding it.
+
 ## 0.35.0
 - Watch on your phone or laptop. The web page has a Watch button: Continue
   watching, Next up and the libraries, with search. "Watch here" plays it in

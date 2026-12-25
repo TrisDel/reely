@@ -30,7 +30,11 @@ export type Playing = {
 export type TvApp = { key: string; name: string; sub: string; enabled: boolean };
 
 /** An app of the box, on its home screen or removed from it. */
-export type AnyApp = { key: string; name: string; about: string; on: boolean };
+export type AnyApp = {
+  key: string; name: string; about: string; on: boolean;
+  /** Not made by reely: what it is, and the websites it can reach. */
+  more?: string; sites?: string[];
+};
 
 export type SearchState = {
   text: string;

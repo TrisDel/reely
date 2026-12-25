@@ -31,8 +31,9 @@ public:
     // One video of an answer; `site` it came from ("" when the answer says
     // which). Empty for what can't be shown.
     static QVariantMap parseVideo(const QJsonObject &o, const QString &site);
-    // The best stream of a video's page: {url, audioUrl}; up to 1080p.
-    // simple: the site's own playlist, which leaves the choice to the player.
+    // The best stream of a video's page: {url, audioUrl, bitrate (of a
+    // playlist: no more than this, 0 for no limit)}; up to 1080p.
+    // simple: the second best way, when the best didn't play.
     static QVariantMap streams(const QJsonObject &video, bool simple);
     // A site's name that may be asked: a real domain, never an address or
     // something on the home network.

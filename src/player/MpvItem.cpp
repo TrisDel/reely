@@ -272,8 +272,9 @@ void MpvItem::setPreferences(const QVariantMap &prefs)
 }
 
 void MpvItem::play(const QString &url, const QString &httpHeader, double startSeconds,
-                   const QVariantList &externalSubtitles, const QString &audioUrl)
+                   const QVariantList &externalSubtitles, const QString &audioUrl, double hlsBitrate)
 {
+    mpv_set_property_string(m_h->mpv, "hls-bitrate", hlsBitrate > 0 ? QByteArray::number(qint64(hlsBitrate)).constData() : "max");
     m_externalSubs = externalSubtitles;
     m_tracksApplied = false;
     m_h->awaitingFrame = false;

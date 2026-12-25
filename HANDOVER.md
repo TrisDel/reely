@@ -512,3 +512,18 @@ suite is the safety net — run it before every image build.
 - Sandbox: screenshots of playing video under Xvfb are black or torn
   (software GL); pause first.
 - Tests: test_videos (a stand-in yt-dlp), test_web videoApps.
+
+## Apps from outside reely (0.36.0)
+- The plan has five steps; this is step 2 (running them). Next: a public
+  repository `reely-apps` with checks and signing, then the store part of the
+  Apps page.
+- src/apps/AppRunner: one Deno process per app, a JSON line in and out
+  (marked, so what an app prints can't be taken for an answer). The app's
+  code travels as a data: address inside boot.ts and the import map says no
+  to every file:, because importing a file reads it without asking.
+- src/apps/OutsideApp: a VideoSource with outside() true. VideoHub gives it
+  Continue watching, Watch later and search; Shelf keeps it off until added.
+- qml: OutsideView (first page, Watch later), OutsidePageView (a film),
+  OutsideRows (posters or wide cards), AddAppSheet (which websites).
+- Trying one out: REEL_APPS_SITE="https://archive.org=http://127.0.0.1:18095"
+  puts tests/fake_archive.py in the place of its website.

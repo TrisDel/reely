@@ -3,7 +3,7 @@
 // to it; adding it back brings it all back.
 
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -44,6 +44,15 @@ export default function Apps() {
     show(api.setAppOrder(box, next.map((a) => a.key)));
   };
   const change = (app: AnyApp, isOn: boolean) => { tick(true); show(api.setAppOn(box, app.key, isOn)); };
+
+  // One from outside reely: first which websites it can reach.
+  const add = (app: AnyApp) => {
+    if (!app.sites) return change(app, true);
+    Alert.alert(`Add ${app.name}?`, [
+      app.more,
+      `It can reach ${app.sites.length === 1 ? 'one website' : 'these websites'}: ${app.sites.join(', ')}. It can't see your films, your files or your home network.`,
+    ].filter(Boolean).join('\n\n'), [{ text: 'Not now', style: 'cancel' }, { text: 'Add', onPress: () => change(app, true) }]);
+  };
 
   return (
     <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
@@ -92,11 +101,11 @@ export default function Apps() {
             );
           })}
         </View>
-        {off.length > 0 && <Text style={styles.section}>Removed</Text>}
+        {off.length > 0 && <Text style={styles.section}>You can add</Text>}
         {off.map((app) => (
           <View key={app.key} style={[styles.row, { marginBottom: 8 }]}>
             <AppLine box={box} app={app} />
-            <Pressable onPress={() => change(app, true)} accessibilityLabel={`Add ${app.name}`}
+            <Pressable onPress={() => add(app)} accessibilityLabel={`Add ${app.name}`}
                        style={({ pressed }) => [styles.add, pressed && { opacity: 0.7 }]}>
               <Text style={styles.addText}>Add</Text>
             </Pressable>

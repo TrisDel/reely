@@ -27,6 +27,7 @@ FocusScope {
     readonly property bool paused: mpv.paused
 
     signal closed(bool goHome)
+    signal failed(string message)          // it never opened
     // A video app's video: how far it got (every 15 s, and when it stops).
     property var video: null
     property real videoLength: 0
@@ -126,7 +127,8 @@ FocusScope {
         root.method = root.video ? Videos.appName(root.video.app) : "YouTube"
         // Only YouTube's own headers (a client's User-Agent): never the
         // Jellyfin token, which play() would otherwise keep from the last film.
-        mpv.play(streams.url, streams.headers || "", root.video ? root.startVideoAt : 0, [], streams.audioUrl || "")
+        mpv.play(streams.url, streams.headers || "", root.video ? root.startVideoAt : 0, [], streams.audioUrl || "",
+                 streams.bitrate || 0)
     }
     function streamsFailed(watchUrl, message) {
         if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
@@ -154,7 +156,7 @@ FocusScope {
         artwork: root.highlight ? root.highlightThumb
                : root.item ? (root.item.posterUrl || root.item.thumbUrl || "") : ""
         itemId: !root.highlight && root.item ? root.item.itemId : ""
-        webPage: root.highlight ? root.highlightUrl : ""
+        webPage: root.highlight && root.highlightUrl.startsWith("https://www.youtube.com/") ? root.highlightUrl : ""
 
         onStarted: {
             root.loading = false
@@ -179,7 +181,7 @@ FocusScope {
                     return
                 }
                 if (!root.opened)
-                    console.warn("reely: the highlight's stream didn't open")
+                    root.failed(qsTr("%1 didn't open. Try again, or another one.").arg(root.highlightTitle || qsTr("This video")))
                 if (root.video && root.opened)
                     root.videoPosition(root.video, reachedEnd ? root.videoLength : lastPosition, root.videoLength)
                 root.video = null

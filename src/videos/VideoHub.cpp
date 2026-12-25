@@ -61,6 +61,7 @@ VideoHub::VideoHub(QObject *parent)
     : QObject(parent)
 {
     m_off = QSettings().value(QStringLiteral("videos/off")).toStringList();
+    m_added = QSettings().value(QStringLiteral("videos/added")).toStringList();
     load();
     loadFeeds();
 #ifdef REEL_WEB
@@ -91,7 +92,8 @@ QVariantList VideoHub::allApps() const
 {
     QVariantList out;
     for (const VideoSource *s : m_sources)
-        out.append(QVariantMap{{"id", s->id()}, {"name", s->name()}, {"on", !m_off.contains(s->id())}});
+        out.append(QVariantMap{{"id", s->id()}, {"name", s->name()}, 
+                               {"on", s->outside() ? m_added.contains(s->id()) : !m_off.contains(s->id())}});
     return out;
 }
 
@@ -106,8 +108,22 @@ QVariantList VideoHub::apps() const
 
 bool VideoHub::setAppOn(const QString &app, bool on)
 {
-    if (!source(app))
+    VideoSource *s = source(app);
+    if (!s)
         return false;
+    if (s->outside()) {
+        if (m_added.contains(app) == on)
+            return true;
+        m_added.removeAll(app);
+        if (on)
+            m_added.append(app);
+        else
+            s->rest();
+        m_homes.remove(app);
+        QSettings().setValue(QStringLiteral("videos/added"), m_added);
+        emit appsChanged();
+        return true;
+    }
     if (m_off.contains(app) != on)
         return true;                        // so already
     m_off.removeAll(app);
@@ -122,6 +138,12 @@ QString VideoHub::appName(const QString &app) const
 {
     const VideoSource *s = source(app);
     return s ? s->name() : QString();
+}
+
+QVariantMap VideoHub::about(const QString &app) const
+{
+    const VideoSource *s = source(app);
+    return s ? s->about() : QVariantMap();
 }
 
 // ---------------------------------------------------------------------------
@@ -141,6 +163,10 @@ QVariantMap VideoHub::clean(const QVariantMap &v)
     out.insert(QStringLiteral("durationSec"), v.value(QStringLiteral("durationSec")).toInt());
     out.insert(QStringLiteral("timestamp"), v.value(QStringLiteral("timestamp")).toLongLong());
     out.insert(QStringLiteral("live"), v.value(QStringLiteral("live")).toBool());
+    if (v.value(QStringLiteral("shape")).toString() == QLatin1String("poster"))
+        out.insert(QStringLiteral("shape"), QStringLiteral("poster"));
+    if (v.value(QStringLiteral("page")).toBool())
+        out.insert(QStringLiteral("page"), true);
     return out;
 }
 
@@ -249,6 +275,14 @@ QVariantList VideoHub::homeRows(const QString &app) const
 
     add("new", tr("New from your channels"), fresh.mid(0, kNewVideos));
     add("continue", tr("Continue watching"), going);
+    if (const VideoSource *s = source(app); s && s->outside()) {      // the rest is the app's
+        for (const QVariant &r : m_homes.value(app).rows) {
+            QVariantMap row = r.toMap();
+            row[QStringLiteral("videos")] = withProgress(row.value(QStringLiteral("videos")).toList());
+            rows.append(row);
+        }
+        return rows;
+    }
     for (const QVariant &r : laterRows(app))
         rows.append(r);
     if (const VideoSource *s = source(app); s && !s->featured().id.isEmpty())
@@ -285,9 +319,31 @@ QVariantList VideoHub::laterRows(const QString &app) const
 
 void VideoHub::refresh(const QString &app, bool force)
 {
+    const QDateTime now = QDateTime::currentDateTime();
+    if (VideoSource *s = source(app); s && s->outside()) {
+        Home &h = m_homes[app];
+        if (h.loading || (!force && h.at.isValid() && h.at <= now && h.at.secsTo(now) < kFeedMinutes * 60))
+            return;
+        h.loading = true;
+        emit changed();
+        s->home([this, app](const QVariantMap &page, const QString &error) {
+            if (!m_homes.contains(app))
+                return;                      // taken off meanwhile
+            Home &home = m_homes[app];
+            home.loading = false;
+            home.error = error;
+            if (error.isEmpty()) {           // else what was there stays
+                home.at = QDateTime::currentDateTime();
+                home.rows = page.value(QStringLiteral("rows")).toList();
+                for (const QVariant &r : std::as_const(home.rows))
+                    remember(r.toMap().value(QStringLiteral("videos")).toList());
+            }
+            emit changed();
+        });
+        return;
+    }
     if (!source(app) || refreshing())
         return;
-    const QDateTime now = QDateTime::currentDateTime();
     QVariantList ask = channels(app);
     if (const VideoSource::Featured f = source(app)->featured(); !f.id.isEmpty())
         ask.append(QVariantMap{{"app", app}, {"id", f.id}});
@@ -350,6 +406,18 @@ void VideoHub::openChannel(const QString &app, const QString &channelId)
     s->channel(channelId, kChannelPage, [this, app, channelId](const QVariantList &videos, const QString &error) {
         remember(videos);
         emit channelLoaded(app, channelId, withProgress(videos), error);
+    });
+}
+
+void VideoHub::openPage(const QString &app, const QString &videoId)
+{
+    VideoSource *s = source(app);
+    if (!s || !s->outside())
+        return;
+    s->page(videoId, [this, app, videoId](const QVariantMap &page, const QString &error) {
+        for (const QVariant &r : page.value(QStringLiteral("rows")).toList())
+            remember(r.toMap().value(QStringLiteral("videos")).toList());
+        emit pageLoaded(app, videoId, page, error);
     });
 }
 
@@ -560,7 +628,14 @@ void VideoHub::forgetPosition(const QString &key)
 
 QVariantMap VideoHub::status() const
 {
-    return {{"apps", allApps()}, {"channels", m_channels}, {"later", withProgress(m_later)}};
+    // One from outside only once it was added: the Apps page does that, and
+    // says first which websites it reaches.
+    QVariantList mine = allApps();
+    mine.removeIf([this](const QVariant &a) {
+        const QVariantMap m = a.toMap();
+        return !m.value(QStringLiteral("on")).toBool() && source(m.value(QStringLiteral("id")).toString())->outside();
+    });
+    return {{"apps", mine}, {"channels", m_channels}, {"later", withProgress(m_later)}};
 }
 
 bool VideoHub::playOnTv(const QString &key)

@@ -26,7 +26,7 @@ Item {
         Image {
             anchors.fill: parent
             source: card.video ? card.video.thumbUrl : ""
-            fillMode: Image.PreserveAspectCrop
+            fillMode: card.video && card.video.shape === "poster" ? Image.PreserveAspectFit : Image.PreserveAspectCrop
             asynchronous: true
             sourceSize.width: 640
         }

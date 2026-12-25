@@ -14,7 +14,8 @@
 //   key        "<app>:<id>", unique over all apps
 //   app, id, title, channel, channelId, thumbUrl, watchUrl (a web page that
 //   yt-dlp can turn into streams), durationSec (0: unknown), timestamp
-//   (seconds, 0: unknown), live
+//   (seconds, 0: unknown), live; from an app outside reely also shape
+//   ("poster": a tall picture) and page (it has a page of its own)
 class VideoSource : public QObject
 {
     Q_OBJECT
@@ -41,7 +42,18 @@ public:
     struct Featured { QString id, title; };
     virtual Featured featured() const { return {}; }
 
-    // The streams of a video: {url, audioUrl}. false: this source leaves it
+    // An app from outside reely (src/apps): it's only there once it was
+    // added, and has a first page and pages of its own instead of channels.
+    //   home: {rows: [{id, title, videos}]}
+    //   page: {title, facts, text, art, from, rows}
+    using PageReply = std::function<void(const QVariantMap &page, const QString &error)>;
+    virtual bool outside() const { return false; }
+    virtual QVariantMap about() const { return {}; }
+    virtual void home(PageReply reply) { reply({}, {}); }
+    virtual void page(const QString &videoId, PageReply reply) { Q_UNUSED(videoId) reply({}, {}); }
+    virtual void rest() {}               // off the home screen: nothing runs
+
+    // The streams of a video: {url, audioUrl, bitrate}. false: this source leaves it
     // to yt-dlp. simple: the first try didn't play, take the plainest.
     using StreamReply = std::function<void(const QVariantMap &streams, const QString &error)>;
     virtual bool resolve(const QVariantMap &video, bool simple, StreamReply reply)

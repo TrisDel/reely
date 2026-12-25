@@ -24,6 +24,9 @@ there: what you were watching, what's next, everything else. It plays almost
 any file, starts where you left off, and stays out of the way while you
 watch.
 
+Next to your films there's music, retro games, the weather, YouTube and a few
+more. Keep the apps you like on your home screen and take the others off.
+
 ## ✨ What you get
 
 | | |
@@ -33,14 +36,37 @@ watch.
 | 🗣️ **The right language, automatically** | Audio and subtitles follow your preferences, and what you pick for a series is remembered for every episode. |
 | 🎞️ **Smooth films** | The TV switches to the film's own frame rate, so slow pans don't stutter. |
 | 🔑 **No typing to sign in** | reely finds your server on the network. You approve a code on your phone, and that's it. |
-| 🧩 **Your home screen, your way** | Remove the apps you don't use, add them back, and put them in your own order. |
+| 🧩 **Your home screen, your way** | Add and remove apps, and put them in your own order, on the TV or the phone. |
 | 🔎 **Search everything** | One search over films, shows, videos, music and games, on the TV or the phone. |
 | 📱 **Your phone as a remote** | Scan a QR code on the TV and your phone becomes the remote, with a keyboard for search. |
+| 🎵 **Your music** | Albums, artists and playlists from the same server, with covers and an equalizer, while you browse on. |
 | 🏀 **Sports highlights** | NBA and MLB game recaps from the last few days, without spoiling the score. |
 | 💻 **Watch it elsewhere** | Take a film along to your phone or laptop at the same second, and back to the TV. In the browser, nothing to install. |
-| 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, with phones as controllers for up to four players. |
+| 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, for up to four players. Plug in a PlayStation, Xbox or Switch controller, or use your phones. |
 | 🌄 **A screensaver worth looking at** | Your own artwork drifting by, or your own aerial clips, with the time in the corner. |
 | 🔄 **Updates itself** | When there's a new version, an Update tile appears. One press and it's done. |
+
+## 🧩 The apps
+
+| App | What it does |
+|---|---|
+| **TV** | Your films and series from Jellyfin or Plex |
+| **Music** | The music on the same servers |
+| **Games** | Retro consoles: put your own games on the box from your phone |
+| **Weather** | Now, the next hours and the coming days |
+| **YouTube** | Search and follow channels, no account needed |
+| **PeerTube** | Videos from independent sites, no ads |
+| **NBA** and **MLB** | Recaps of the last few days' games |
+| **Old Films** | Films up to 1930 from the Internet Archive, free to watch. Not on your home screen yet: add it in **Apps** |
+
+The **Apps** tile adds, removes and moves them; holding **OK** on any tile does
+too. What you remove keeps its things (followed channels, game saves), so
+adding it back brings everything back.
+
+**Old Films** is the first app that isn't part of reely itself. Apps like that
+run locked up on their own: they reach only the websites they name, which
+reely shows before you add one, and not your files or your home network. More
+of them, and a way to make your own, are on the way.
 
 ## 🚀 Getting started
 
@@ -179,8 +205,8 @@ the password, and **New password** makes a fresh one.
 <br>
 
 On the phone page, under the ⚙️ cog: sound (including passing Dolby and DTS
-to a receiver), picture and frame rate, servers, highlights, games and
-updates. Everything is also in `~reely/.config/reely/reely.conf`,
+to a receiver), picture and frame rate, servers, highlights, games, backup and
+updates. Every setting shows what it is now. Everything is also in `~reely/.config/reely/reely.conf`,
 explained in the [full guide](docs/GUIDE.md#settings).
 </details>
 
@@ -261,6 +287,28 @@ are left out.
 </details>
 
 <details>
+<summary><b>Old Films</b></summary>
+
+<br>
+
+Films up to 1930 that the [Internet Archive](https://archive.org) hands out
+for free. OK opens a film's page: the story, Play, Watch later and more films
+like it. How sharp a film is, and how good its picture and description are,
+depends on who put it there.
+</details>
+
+<details>
+<summary><b>Game controllers</b></summary>
+
+<br>
+
+Plug one in with a cable: it's a remote for all of reely too. The directions
+move, Cross or A is OK, Circle or B is Back, and holding OK opens the menu. In
+a game, hold the PS, Xbox or Home button for a second to leave. Hold OK on the
+Apps tile → **Controllers** shows what's connected.
+</details>
+
+<details>
 <summary><b>No sound?</b></summary>
 
 <br>
@@ -318,7 +366,7 @@ problems, see [Diagnosing video decoding](docs/GUIDE.md#diagnosing-video-decodin
 |---|---|
 | 📖 [Full guide](docs/GUIDE.md) | Every feature, setting and install method, in detail |
 | 📝 [Changelog](CHANGELOG.md) | What's new in each version |
-| 📱 [Phone app](app/README.md) | Building and installing the iPhone app |
+| 📱 [Phone app](app/README.md) | Building and installing the app for iPhone and Android |
 | 🧰 [Handover](HANDOVER.md) | How it's built, for whoever works on it next |
 
 Playing in the browser uses [hls.js](https://github.com/video-dev/hls.js)

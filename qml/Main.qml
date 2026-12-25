@@ -77,6 +77,12 @@ ApplicationWindow {
         player.playVideo(video, fromStart ? 0 : Videos.position(video.key))
     }
 
+    // OK on a video: some have a page of their own first.
+    function openVideo(video) {
+        if (video.page) stack.push(videoPage, { video: video })
+        else playVideo(video, false)
+    }
+
     // Hold OK on a video app's video.
     function showVideoActions(video) {
         const at = Videos.position(video.key)
@@ -194,6 +200,7 @@ ApplicationWindow {
     // have been replaced by a refresh meanwhile.)
     function restoreFocus() {
         if (actionMenu.isOpen) actionMenu.forceActiveFocus()
+        else if (addSheet.isOpen) addSheet.forceActiveFocus()
         else if (player.showing) player.forceActiveFocus()
         else if (stack.currentItem) stack.currentItem.forceActiveFocus()
     }
@@ -207,9 +214,9 @@ ApplicationWindow {
         return false
     }
     onActiveFocusItemChanged: {
-        const overlay = screensaver.active ? screensaver : actionMenu.isOpen ? actionMenu : null
+        const overlay = screensaver.active ? screensaver : actionMenu.isOpen ? actionMenu : addSheet.isOpen ? addSheet : null
         if (overlay && activeFocusItem && !isInside(activeFocusItem, overlay))
-            Qt.callLater(() => { if (overlay === screensaver ? screensaver.active : actionMenu.isOpen)
+            Qt.callLater(() => { if (overlay === screensaver ? screensaver.active : overlay.isOpen)
                                      overlay.forceActiveFocus() })
     }
 
@@ -230,6 +237,7 @@ ApplicationWindow {
             return
         }
         actionMenu.close()
+        addSheet.close()
         serverPicker.close()
         if (stack.depth > 1) stack.pop(null, StackView.Immediate)
         const page = stack.currentItem
@@ -245,7 +253,7 @@ ApplicationWindow {
         if (item.kind === "item") open(d, false)
         else if (item.kind === "highlight") player.playHighlight(d)
         else if (item.kind === "game") Games.play(d.system, d.name)
-        else if (item.kind === "video") playVideo(d, false)
+        else if (item.kind === "video") openVideo(d)
         else if (item.kind === "track") {
             const songs = row ? row.items.filter(i => i.kind === "track").map(i => i.data) : [d]
             Music.play(songs, Math.max(0, songs.findIndex(s => s.id === d.id)))
@@ -287,6 +295,7 @@ ApplicationWindow {
             return
         }
         actionMenu.close()
+        addSheet.close()
         serverPicker.close()
         if (stack.depth > 1) stack.pop(null, StackView.Immediate)
         if (what.item) openFound(what.item, null)
@@ -600,7 +609,7 @@ ApplicationWindow {
             onOpenInstall: stack.push(installPage)
             onMenuRequested: (key, name) => win.showTileMenu(key, name)
             onOpenUpdate: stack.push(updatePage)
-            onOpenVideos: app => stack.push(videosPage, { app: app })
+            onOpenVideos: app => stack.push(Videos.about(app).key ? outsidePage : videosPage, { app: app })
             onOpenMusic: stack.push(musicPage)
             onOpenWeather: stack.push(weatherPage)
             onOpenHighlights: sport => stack.push(highlightsPage, {
@@ -619,6 +628,7 @@ ApplicationWindow {
                 { label: qsTr("Open"), run: () => win.openFromPhone(app.key) },
             ])
             onAdded: app => toast.show(qsTr("%1 is on the home screen").arg(app.name))
+            onAsked: app => addSheet.open(app)
         }
     }
     Component {
@@ -672,6 +682,24 @@ ApplicationWindow {
             onPageRequested: page => stack.push(videosPage, { app: app, page: page })
         }
     }
+    // The same for an app from outside reely.
+    Component {
+        id: outsidePage
+        OutsideView {
+            onChosen: video => win.openVideo(video)
+            onActionsRequested: video => win.showVideoActions(video)
+            onSearchRequested: stack.push(videoSearchPage, { app: app })
+            onLaterRequested: stack.push(outsidePage, { app: app, page: "later" })
+        }
+    }
+    Component {
+        id: videoPage
+        OutsidePageView {
+            onPlayRequested: (video, fromStart) => win.playVideo(video, fromStart)
+            onChosen: video => win.openVideo(video)
+            onActionsRequested: video => win.showVideoActions(video)
+        }
+    }
     Component {
         id: weatherPage
         WeatherView {
@@ -699,7 +727,7 @@ ApplicationWindow {
     Component {
         id: videoSearchPage
         VideoSearchView {
-            onPlayRequested: video => win.playVideo(video, false)
+            onPlayRequested: video => win.openVideo(video)
             onActionsRequested: video => win.showVideoActions(video)
         }
     }
@@ -833,6 +861,7 @@ ApplicationWindow {
 
     PlayerView {
         id: player
+        onFailed: message => toast.show(message)
         onVideoPosition: (video, position, duration) => Videos.savePosition(video, position, duration)
         objectName: "player"
         anchors.fill: parent
@@ -865,6 +894,16 @@ ApplicationWindow {
         }
     }
 
+    AddAppSheet {
+        id: addSheet
+        anchors.fill: parent
+        z: 50
+        onClosed: win.restoreFocus()
+        onAdded: app => {
+            Shelf.setOn(app.key, true)
+            toast.show(qsTr("%1 is on the home screen").arg(app.name))
+        }
+    }
     ActionMenu {
         id: actionMenu
         anchors.fill: parent

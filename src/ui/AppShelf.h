@@ -21,7 +21,7 @@ class AppShelf : public QObject
     QML_SINGLETON
     Q_PROPERTY(QVariantList apps MEMBER m_apps NOTIFY appsChanged)
     // Every app: [{key, name, about, on}], those on the home screen first,
-    // in its order.
+    // in its order. One from outside reely also has more, sites and icon.
     Q_PROPERTY(QVariantList all READ all NOTIFY changed)
     Q_PROPERTY(QStringList keys READ keys NOTIFY keysChanged)      // the same, in a fixed order
     Q_PROPERTY(QStringList removed READ removed NOTIFY changed)
@@ -30,13 +30,14 @@ public:
     explicit AppShelf(QObject *parent = nullptr);
     ~AppShelf() override;
 
-    // An app there is (main.cpp).
-    void addApp(const QString &key, const QString &name, const QString &about);
+    // An app there is (main.cpp). outside: what an app from outside reely
+    // says about itself (VideoHub::about); it's off until somebody adds it.
+    void addApp(const QString &key, const QString &name, const QString &about, const QVariantMap &outside = {});
 
     QVariantList all() const;
     QStringList keys() const;
     QStringList removed() const;
-    bool isOn(const QString &key) const { return has(key) && !m_removed.contains(key); }
+    bool isOn(const QString &key) const;
 
     // Onto the home screen (at the end) or off it; false: no such app.
     Q_INVOKABLE bool setOn(const QString &key, bool on);
@@ -54,7 +55,7 @@ signals:
     void openRequested(const QString &key);
 
 private:
-    struct App { QString key, name, about; };
+    struct App { QString key, name, about; QVariantMap outside; };
     bool has(const QString &key) const;
     QStringList shown() const;                 // on the home screen, in order
     void keep();

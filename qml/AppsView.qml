@@ -3,7 +3,7 @@ import QtQuick.Controls
 import Reely
 
 // The Apps manager: the apps on the home screen (move or remove one), and
-// the removed ones (OK adds one back). There's a card for every app; where it
+// those you can add: removed ones, and ones from outside reely. There's a card for every app; where it
 // stands follows from Shelf, so an app glides to its new place.
 FocusScope {
     id: root
@@ -11,6 +11,7 @@ FocusScope {
 
     signal menuRequested(var app)
     signal added(var app)
+    signal asked(var app)      // one from outside reely: first what it reaches
 
     readonly property var on: Shelf.all.filter(a => a.on)
     readonly property var off: Shelf.all.filter(a => !a.on)
@@ -76,8 +77,8 @@ FocusScope {
     Heading {
         y: root.top2 - 66 * Theme.s
         visible: root.off.length > 0
-        title: qsTr("Removed")
-        hint: qsTr("OK to add it back")
+        title: qsTr("You can add")
+        hint: qsTr("OK to add one")
         Behavior on y { NumberAnimation { duration: Theme.fast } }
     }
 
@@ -114,6 +115,7 @@ FocusScope {
                 }
             } else if (app && (Theme.isSelect(event.key) || Theme.isMenu(event.key))) {
                 if (!root.inOff) root.menuRequested(app)
+                else if (app.sites) root.asked(app)
                 else { Shelf.setOn(app.key, true); root.added(app) }
             } else return
             event.accepted = true
@@ -149,6 +151,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 130 * Theme.s; height: 80 * Theme.s
                     kind: card.modelData
+                    own: card.app.icon || ""
                     wide: true
                 }
                 Column {

@@ -153,45 +153,59 @@ QString PeerTubeSource::channelFromText(const QString &text) const
     return channelIdOk(t) ? t : QString();
 }
 
+// Two kinds of files. `files` are ordinary ones, ready to play. Those of the
+// playlist are cut in pieces (fragmented): opened by themselves, the player
+// has to walk through all of the pieces first, a request each, which takes
+// minutes for a long video. So those are only played through the playlist,
+// which says where everything is. Most sites only have that kind.
 QVariantMap PeerTubeSource::streams(const QJsonObject &video, bool simple)
 {
     const QJsonObject playlist = video.value(QStringLiteral("streamingPlaylists")).toArray().first().toObject();
     const QString whole = playlist.value(QStringLiteral("playlistUrl")).toString();
-    if ((simple || video.value(QStringLiteral("isLive")).toBool()) && !whole.isEmpty())
-        return {{"url", whole}, {"audioUrl", QString()}};
-    // Files: with both picture and sound first; newer sites keep the sound apart.
-    QString both, picture, sound;
-    int bothHeight = -1, pictureHeight = -1;
     const auto better = [](int now, int best) {   // the highest up to 1080, else the lowest above
         if (best < 0) return true;
         if (now > kBestHeight) return best > kBestHeight && now < best;
         return best > kBestHeight || now > best;
     };
-    QJsonArray files = video.value(QStringLiteral("files")).toArray();
-    for (const QJsonValue &f : playlist.value(QStringLiteral("files")).toArray())
-        files.append(f);
-    for (const QJsonValue &v : std::as_const(files)) {
-        const QString url = v[QStringLiteral("fileUrl")].toString();
-        const int height = v[QStringLiteral("resolution")][QStringLiteral("id")].toInt();
-        const bool hasSound = v[QStringLiteral("hasAudio")].toBool(true), hasPicture = v[QStringLiteral("hasVideo")].toBool(height > 0);
-        if (url.isEmpty())
-            continue;
-        if (hasPicture && hasSound && better(height, bothHeight)) {
-            both = url;
-            bothHeight = height;
-        } else if (hasPicture && !hasSound && better(height, pictureHeight)) {
-            picture = url;
-            pictureHeight = height;
-        } else if (!hasPicture && hasSound) {
-            sound = url;
+    const auto height = [](const QJsonValue &f) { return f[QStringLiteral("resolution")][QStringLiteral("id")].toInt(); };
+    // The best with both picture and sound.
+    const auto pick = [&](const QJsonArray &files) {
+        QJsonValue best;
+        for (const QJsonValue &f : files)
+            if (!f[QStringLiteral("fileUrl")].toString().isEmpty() && height(f) > 0 && f[QStringLiteral("hasAudio")].toBool(true)
+                && better(height(f), best.isObject() ? height(best) : -1))
+                best = f;
+        return best;
+    };
+    const QJsonArray pieces = playlist.value(QStringLiteral("files")).toArray();
+    const QJsonValue file = pick(video.value(QStringLiteral("files")).toArray());
+    // The playlist: the player takes the best up to this many bits a second,
+    // which keeps it to 1080 lines (what a small box can keep up with).
+    double most = 0, over = 0;
+    int top = -1;
+    const double seconds = video.value(QStringLiteral("duration")).toDouble();
+    for (const QJsonValue &f : pieces) {
+        const double bits = seconds > 0 ? f[QStringLiteral("size")].toDouble() * 8 / seconds : 0;
+        if (height(f) > kBestHeight)
+            over = over > 0 ? std::min(over, bits) : bits;
+        else if (height(f) > 0) {
+            most = std::max(most, bits);
+            top = std::max(top, height(f));
         }
     }
-    if (!picture.isEmpty() && !sound.isEmpty() && better(pictureHeight, bothHeight))
-        return {{"url", picture}, {"audioUrl", sound}};
-    if (!both.isEmpty())
-        return {{"url", both}, {"audioUrl", QString()}};
-    if (!whole.isEmpty())
-        return {{"url", whole}, {"audioUrl", QString()}};
+    const qint64 limit = over > most && most > 0 ? qint64((over + most) / 2) : 0;
+    const QVariantMap streamed = whole.isEmpty() ? QVariantMap()
+                                                 : QVariantMap{{"url", whole}, {"audioUrl", QString()}, {"bitrate", limit}};
+    const QVariantMap plain = file.isObject() ? QVariantMap{{"url", file[QStringLiteral("fileUrl")].toString()}, {"audioUrl", QString()}} : QVariantMap();
+    if (video.value(QStringLiteral("isLive")).toBool())
+        return streamed;
+    const bool sharper = !plain.isEmpty() && !streamed.isEmpty() && better(top, height(file)) && top > 0 && top != height(file);
+    // simple: the first choice didn't play, so the other one.
+    const QVariantMap &first = plain.isEmpty() || sharper ? streamed : plain, &second = plain.isEmpty() || sharper ? plain : streamed;
+    if (const QVariantMap &m = simple && !second.isEmpty() ? second : first; !m.isEmpty())
+        return m;
+    if (const QJsonValue piece = pick(pieces); piece.isObject())      // slow, but there's nothing else
+        return {{"url", piece[QStringLiteral("fileUrl")].toString()}, {"audioUrl", QString()}};
     return {};
 }
 

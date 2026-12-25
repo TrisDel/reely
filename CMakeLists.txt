@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.35.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.36.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,6 +60,8 @@ set(REEL_SOURCES
     src/videos/YouTubeSource.cpp    src/videos/VideoHub.h
     src/videos/PeerTubeSource.h     src/videos/PeerTubeSource.cpp
     src/videos/VideoHub.cpp
+    src/apps/AppRunner.h            src/apps/AppRunner.cpp
+    src/apps/OutsideApp.h           src/apps/OutsideApp.cpp
     src/games/GameLibrary.h         src/games/GameLibrary.cpp
     src/games/BoxArt.h              src/games/BoxArt.cpp
     src/ui/QrCode.h                 src/ui/QrCode.cpp
@@ -123,6 +125,10 @@ qt_add_qml_module(reely
         qml/SearchGlass.qml
         qml/LetterKeys.qml
         qml/VideosView.qml
+        qml/OutsideView.qml
+        qml/OutsidePageView.qml
+        qml/OutsideRows.qml
+        qml/AddAppSheet.qml
         qml/VideoSearchView.qml
         qml/VideoCard.qml
         qml/MusicView.qml
@@ -177,6 +183,9 @@ qt_add_qml_module(reely
 target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/music src/weather src/web src/games src/ui src/search)
 target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
+qt_add_resources(reely "apps" PREFIX "/" FILES
+    apps/reely.ts apps/old-films/app.json apps/old-films/main.ts apps/old-films/icon.png)
+
 if(REEL_HAVE_WEB)
     qt_add_resources(reely "webui" PREFIX "/" FILES web/index.html web/watch.html web/hls.js)
     target_link_libraries(reely PRIVATE Qt6::HttpServer Qt6::WebSockets)

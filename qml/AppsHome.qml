@@ -68,7 +68,7 @@ FocusScope {
              : key === "weather" ? (Weather.forecast.temp !== undefined
                    ? Weather.places[Weather.index].name + " · " + Weather.forecast.temp + "°" : qsTr("Now and the coming days"))
              : key === "update" ? updateStatus : key === "games" ? gamesStatus
-             : qsTr("Search, and new from your channels")
+             : Videos.about(key).about || qsTr("Search, and new from your channels")
     }
     function enabledFor(key) {
         return key === "tv" || key === "apps" || key === "music" || key === "weather" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
@@ -270,6 +270,7 @@ FocusScope {
                 AppIcon {
                     anchors.fill: parent
                     kind: cell.key
+                    own: Videos.about(cell.key).icon || ""
                     wide: true
                 }
             }

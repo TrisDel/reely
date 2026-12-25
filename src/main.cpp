@@ -1,3 +1,4 @@
+#include <QDir>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -16,6 +17,7 @@
 #include "highlights/HighlightsProvider.h"
 #include "music/MusicPlayer.h"
 #include "weather/Weather.h"
+#include "apps/OutsideApp.h"
 #include "videos/VideoHub.h"
 #include "search/Finder.h"
 #include "ui/AppShelf.h"
@@ -127,6 +129,15 @@ int main(int argc, char *argv[])
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");
     videos->addSource(new YouTubeSource([highlights] { return highlights->program(); }));
     videos->addSource(new PeerTubeSource);
+    // Apps from outside reely's own code. For now those that come along with
+    // it (apps/), off until somebody adds them on the Apps page.
+    for (const QString &folder : QDir(QStringLiteral(":/apps")).entryList(QDir::Dirs)) {
+        QString why;
+        if (OutsideApp *a = OutsideApp::load(QStringLiteral(":/apps/") + folder, &why))
+            videos->addSource(a);
+        else
+            qWarning("reely: app %s: %s", qPrintable(folder), qPrintable(why));
+    }
     // The apps there are; which are on the home screen, and where, is Shelf's.
     auto *shelf = engine.singletonInstance<AppShelf *>("Reely", "Shelf");
     const auto tr = [](const char *text) { return QCoreApplication::translate("Apps", text); };
@@ -141,6 +152,10 @@ int main(int argc, char *argv[])
     };
     for (const QVariant &v : videos->allApps()) {
         const QString id = v.toMap().value(QStringLiteral("id")).toString();
+        if (const QVariantMap about = videos->about(id); !about.isEmpty()) {
+            shelf->addApp(id, about.value(QStringLiteral("name")).toString(), about.value(QStringLiteral("about")).toString(), about);
+            continue;
+        }
         shelf->addApp(id, v.toMap().value(QStringLiteral("name")).toString(),
                       id == QLatin1String("peertube") ? tr("Free videos, no ads") : tr("Videos and channels"));
     }

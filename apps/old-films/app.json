@@ -1,0 +1,9 @@
+{
+  "id": "old-films",
+  "name": "Old Films",
+  "version": "1.0.0",
+  "reely": 1,
+  "about": "Free, from long ago",
+  "more": "Silent films, comedies and thrillers from the Internet Archive, free to watch. No account needed.",
+  "sites": ["archive.org"]
+}

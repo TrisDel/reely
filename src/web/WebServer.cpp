@@ -1472,13 +1472,18 @@ QHttpServerResponse WebServer::appIcon(const QString &key) const
 {
     static QHash<QString, QByteArray> kept;
     bool known = !shelfApp(key).isEmpty();
+    QString file = QStringLiteral(":/qt/qml/Reely/icons/wide/%1.png").arg(key);
     for (const QVariant &a : s_shelf ? s_shelf->property("all").toList() : QVariantList())   // removed ones too
-        known = known || a.toMap().value(QStringLiteral("key")).toString() == key;
+        if (a.toMap().value(QStringLiteral("key")).toString() == key) {
+            known = true;
+            if (const QUrl own(a.toMap().value(QStringLiteral("icon")).toString()); !own.isEmpty())     // from outside reely
+                file = own.isLocalFile() ? own.toLocalFile() : QLatin1Char(':') + own.path();
+        }
     if (!known)
         return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
     QByteArray &png = kept[key];
     if (png.isEmpty()) {
-        const QImage tile(QStringLiteral(":/qt/qml/Reely/icons/wide/%1.png").arg(key));
+        const QImage tile(file);
         if (tile.isNull())
             return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
         QBuffer out(&png);

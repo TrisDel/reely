@@ -83,7 +83,8 @@ public:
     // audioUrl: a separate audio stream for this source (YouTube serves them
     // apart); empty = the container carries audio itself.
     Q_INVOKABLE void play(const QString &url, const QString &httpHeader, double startSeconds,
-                          const QVariantList &externalSubtitles = {}, const QString &audioUrl = {});
+                          const QVariantList &externalSubtitles = {}, const QString &audioUrl = {},
+                          double hlsBitrate = 0);     // of a playlist's versions, the best up to this (0: the best)
     Q_INVOKABLE void setAudioTrack(int id);
     Q_INVOKABLE void setSubtitleTrack(int id); // 0 = off
     // The viewer picked a track (track panel): select it and remember it.

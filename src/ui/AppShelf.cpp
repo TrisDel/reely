@@ -18,11 +18,11 @@ AppShelf::AppShelf(QObject *parent)
 
 AppShelf::~AppShelf() = default;
 
-void AppShelf::addApp(const QString &key, const QString &name, const QString &about)
+void AppShelf::addApp(const QString &key, const QString &name, const QString &about, const QVariantMap &outside)
 {
     if (has(key))
         return;
-    m_known.append({key, name, about});
+    m_known.append({key, name, about, outside});
     emit keysChanged();
     emit changed();
 }
@@ -32,6 +32,14 @@ bool AppShelf::has(const QString &key) const
     for (const App &a : m_known)
         if (a.key == key)
             return true;
+    return false;
+}
+
+bool AppShelf::isOn(const QString &key) const
+{
+    for (const App &a : m_known)
+        if (a.key == key)
+            return !m_removed.contains(key) && (a.outside.isEmpty() || m_order.contains(key));
     return false;
 }
 
@@ -59,7 +67,7 @@ QStringList AppShelf::removed() const
 {
     QStringList out;
     for (const App &a : m_known)
-        if (m_removed.contains(a.key))
+        if (!isOn(a.key))
             out << a.key;
     return out;
 }
@@ -70,8 +78,13 @@ QVariantList AppShelf::all() const
     const auto add = [&](const QStringList &keys, bool on) {
         for (const QString &key : keys)
             for (const App &a : m_known)
-                if (a.key == key)
-                    out << QVariantMap{{"key", a.key}, {"name", a.name}, {"about", a.about}, {"on", on}};
+                if (a.key == key) {
+                    QVariantMap m{{"key", a.key}, {"name", a.name}, {"about", a.about}, {"on", on}};
+                    for (const char *more : {"more", "sites", "icon"})
+                        if (a.outside.contains(QLatin1String(more)))
+                            m.insert(QLatin1String(more), a.outside.value(QLatin1String(more)));
+                    out << m;
+                }
     };
     add(shown(), true);
     add(removed(), false);

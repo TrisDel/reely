@@ -32,6 +32,17 @@ cmake -S "$W/src" -B "$W/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     || { tail -n 30 "$W/cmake.log"; exit 1; }
 cmake --build "$W/build" > "$W/build.log" 2>&1 || { tail -n 40 "$W/build.log"; exit 1; }
 if [ "$TESTS_FLAG" = ON ]; then
+    # The tests of the locks around apps from outside reely need Deno (they
+    # are skipped without it, but a release has to have run them). Not on the
+    # PATH: the installer's tests are about a box without one.
+    if [ -z "${REEL_DENO:-}" ] && [ "$ARCH" = amd64 ]; then
+        apt-get install -y -q --no-install-recommends curl >> "$W/apt.log"
+        if curl -fsSL -m 180 --retry 3 -o "$W/deno.zip" https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip; then
+            unzip -q -o "$W/deno.zip" deno -d "$W" && export REEL_DENO="$W/deno"
+        elif [ -n "${CI:-}" ]; then
+            echo "couldn't fetch Deno, which the tests need"; exit 1
+        fi
+    fi
     echo ">> tests"
     (cd "$W/build" && QT_QPA_PLATFORM=offscreen ctest --output-on-failure -LE slow) \
         || { echo "the tests failed: no package made (--no-tests to make one anyway)"; exit 1; }
