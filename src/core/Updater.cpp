@@ -167,6 +167,52 @@ bool Updater::send(const QString &action, bool overCheck)
 
 bool Updater::check() { return send(QStringLiteral("check")); }
 
+QString Updater::ask(const QString &action, const QJsonObject &fields)
+{
+    const bool updating = !m_pendingId.isEmpty() || state() == QLatin1String("working");
+    if (!m_supported || updating || !m_askId.isEmpty())
+        return {};
+    const QString id = QString::number(QRandomGenerator::global()->generate64(), 16);
+    QJsonObject request = fields;
+    request.insert(QStringLiteral("id"), id);
+    request.insert(QStringLiteral("action"), action);
+    QSaveFile file(updateDir().filePath(QStringLiteral("inbox/request")));
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly)) {
+        qWarning("reely: couldn't ask the helper: %s", qPrintable(file.errorString()));
+        return {};
+    }
+    // It may hold a password: only reely (and root) can read it, and the
+    // helper takes it away at once.
+    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (file.write(QJsonDocument(request).toJson(QJsonDocument::Compact)) < 0 || !file.commit()) {
+        qWarning("reely: couldn't ask the helper: %s", qPrintable(file.errorString()));
+        return {};
+    }
+    m_askId = id;
+    m_askClock.start();
+    if (!m_askPoll.property("wired").toBool()) {
+        m_askPoll.setProperty("wired", true);
+        m_askPoll.setInterval(400);
+        connect(&m_askPoll, &QTimer::timeout, this, [this] {
+            QFile f(updateDir().filePath(QStringLiteral("answer.json")));
+            const QJsonObject a = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+            const QString asked = m_askId;
+            if (a.value(QStringLiteral("id")).toString() == asked) {
+                m_askId.clear();
+                m_askPoll.stop();
+                emit answered(asked, a.value(QStringLiteral("ok")).toBool(), a.value(QStringLiteral("message")).toString());
+            } else if (m_askClock.elapsed() > 60000) {
+                m_askId.clear();
+                m_askPoll.stop();
+                emit answered(asked, false, QStringLiteral("The box's helper didn't answer."));
+            }
+        });
+    }
+    m_askPoll.start();
+    return id;
+}
+
 bool Updater::install()
 {
     if (!send(QStringLiteral("install")))

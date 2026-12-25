@@ -468,3 +468,27 @@ suite is the safety net — run it before every image build.
   screensaverVideos makes a root → intermediate → leaf chain with openssl
   and checks both the pinned and a wrong pin.
 - The NASA files stay nameable and removable (kNasaFiles), not offered.
+
+## Sound check and admin logins (0.25.0)
+- src/core/SoundCheck (made in main.cpp, web only): reads /proc/asound
+  (cards, pcm, cardN/eld*: monitor_present, monitor_name) and
+  /etc/asound.conf (hw:CARD=,DEV=) or [audio] device; REEL_ASOUND and
+  REEL_ASOUND_CONF in tests. test(): src/player/TestTone (its own libmpv,
+  vo=null, av://lavfi sine 660 then 880 Hz; the output in use through
+  alsa/default, others alsa/plughw:CARD=,DEV=). use(): Updater::ask
+  ("sound") → the helper writes asound.conf (reely-setup's template, for
+  an output in /proc/asound/pcm only) → [audio] device dropped → reely
+  restarts.
+- Updater::ask(action, fields): the helper's jobs other than updates,
+  answered in answer.json ({id, action, ok, message}), status.json left
+  alone; the request file 0600 (it can hold a password). answered()
+  within 60 s.
+- Admin: POST /api/admin (basic auth only) → ask("admin") → the helper:
+  the installer's name/password/key rules, getent passwd: an existing
+  login only if uid 1000-59999; useradd with sudo,adm,video,render,audio,
+  input; chpasswd on stdin; authorized_keys without doubles; systemctl
+  enable --now ssh. GET /api/admin lists uid ≥ 1000 logins with a shell
+  (REEL_PASSWD, REEL_SSHD in tests).
+- The page: Cache-Control: no-cache on / (0.24.0's cached page).
+- Tests: test_web soundAndAdmin (the test answers as the helper),
+  pageNotCached; tests/deploy/test_update_helper.sh: sound and admin.

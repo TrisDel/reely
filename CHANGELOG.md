@@ -5,6 +5,25 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.25.0
+Sound check and admin logins, from the phone page.
+- Settings → Sound → **Sound check**: reely's own volume (muted? one tap
+  turns it back on), which output the sound goes to, whether a TV is
+  connected over HDMI (and its name), and every output on the box with
+  **Test sound** (two short notes) and **Use this one**: the box points
+  its sound there (/etc/asound.conf, through the updater's helper) and
+  reely restarts with it.
+- Settings → The box → **Admin login**: add a login for SSH and sudo on a
+  box installed without one (or a new password or SSH key for one you
+  have). The helper checks it all again: never root, reely or a system
+  account; the password is never kept or shown.
+- The phone page is no longer kept by the browser: after an update it
+  always loads the new one. (After 0.24.0 a cached page showed
+  "undefined videos · about NaN MB" in Screensaver videos.)
+- API: GET /api/sound, POST /api/sound/test | use {"card", "dev"},
+  /api/sound/unmute; GET /api/admin, POST /api/admin {"name", "password",
+  "key"} (the web password only, not a phone's token).
+
 ## 0.24.0
 Apple TV's own aerials for the screensaver, instead of the NASA set.
 - Web page → Settings → Screensaver → **Screensaver videos** → From Apple:

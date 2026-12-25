@@ -9,6 +9,7 @@
 #include "LibraryApi.h"
 #include "core/Power.h"
 #include "core/ScreensaverClips.h"
+#include "core/SoundCheck.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
 
@@ -207,6 +208,23 @@ WebServer::WebServer(QObject *parent)
                     [this](const QString &action, const QHttpServerRequest &request) {
                         return authed(request, [&] { return powerAction(action, request); });
                     });
+    // Sound check: where the sound goes, test tones, choosing the output.
+    m_server->route(QStringLiteral("/api/sound"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return soundAction(QString(), request); });
+                    });
+    m_server->route(QStringLiteral("/api/sound/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return soundAction(action, request); });
+                    });
+    // Admin logins (SSH): which there are, and adding one. The web
+    // password only: a paired phone's token isn't enough for this.
+    m_server->route(QStringLiteral("/api/admin"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return adminLogins(request); });
+                    });
+    m_server->route(QStringLiteral("/api/admin"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) { return addAdmin(request); });
     // Screensaver videos kept on the box: the ready-made set, the viewer's
     // own (uploaded in pieces), removing them.
     m_server->route(QStringLiteral("/api/screensaver"), QHttpServerRequest::Method::Get,
@@ -435,6 +453,7 @@ Updater *WebServer::s_updater = nullptr;
 LibraryApi *WebServer::s_library = nullptr;
 Power *WebServer::s_power = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
+SoundCheck *WebServer::s_sound = nullptr;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -500,7 +519,13 @@ QHttpServerResponse WebServer::indexPage() const
     if (!QFile::exists(QStringLiteral(":/web/index.html")))
         return QHttpServerResponse(QStringLiteral("page missing"),
                                    QHttpServerResponse::StatusCode::NotFound);
-    return QHttpServerResponse::fromFile(QStringLiteral(":/web/index.html"));
+    // no-cache: the phone asks again each time, so after an update it never
+    // runs the old page against the new box (0.24.0 showed "undefined").
+    QHttpServerResponse response = QHttpServerResponse::fromFile(QStringLiteral(":/web/index.html"));
+    QHttpHeaders headers = response.headers();
+    headers.replaceOrAppend(QHttpHeaders::WellKnownHeader::CacheControl, "no-cache");
+    response.setHeaders(std::move(headers));
+    return response;
 }
 
 QHttpServerResponse WebServer::status() const
@@ -986,6 +1011,103 @@ QHttpServerResponse WebServer::powerAction(const QString &action, const QHttpSer
         return jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound);
     }
     return powerStatus();
+}
+
+namespace {
+QFuture<QHttpServerResponse> ready(QHttpServerResponse response); // below
+}
+
+// GET  /api/sound                            {volume, muted, now, outputs, tvs, test, use}
+// POST /api/sound/test   {"card": "PCH", "dev": 3}   a two-second tone there
+// POST /api/sound/use    {"card": "PCH", "dev": 3}   the sound there for good (reely restarts)
+// POST /api/sound/unmute                           reely's own volume back on
+QHttpServerResponse WebServer::soundAction(const QString &action, const QHttpServerRequest &request) const
+{
+    if (!s_sound)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonObject body = bodyObject(request);
+    const QString card = body.value(QStringLiteral("card")).toString();
+    const int dev = body.value(QStringLiteral("dev")).toInt(-1);
+    QString error;
+    if (action.isEmpty())
+        ;
+    else if (action == QLatin1String("test"))
+        error = s_sound->test(card, dev);
+    else if (action == QLatin1String("use"))
+        error = s_sound->use(card, dev);
+    else if (action == QLatin1String("unmute"))
+        s_sound->unmute();
+    else
+        return jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound);
+    if (!error.isEmpty())
+        return QHttpServerResponse(QJsonObject{{"error", error}}, QHttpServerResponse::StatusCode::BadRequest);
+    return QHttpServerResponse(QJsonObject::fromVariantMap(s_sound->status()));
+}
+
+// GET /api/admin: {logins: [names], ssh: SSH is on this box, canAdd}
+QHttpServerResponse WebServer::adminLogins(const QHttpServerRequest &) const
+{
+    QJsonArray logins;
+    QFile passwd(qEnvironmentVariable("REEL_PASSWD", QStringLiteral("/etc/passwd")));
+    if (passwd.open(QIODevice::ReadOnly))
+        for (const QByteArray &line : passwd.readAll().split('\n')) {
+            const QList<QByteArray> f = line.split(':');
+            bool ok = false;
+            const int uid = f.value(2).toInt(&ok);
+            if (f.size() >= 7 && ok && uid >= 1000 && uid < 60000 && f.first() != "reely"
+                && !f.at(6).endsWith("nologin") && !f.at(6).endsWith("false"))
+                logins.append(QString::fromUtf8(f.first()));
+        }
+    return QHttpServerResponse(QJsonObject{
+        {"logins", logins},
+        {"ssh", QFile::exists(qEnvironmentVariable("REEL_SSHD", QStringLiteral("/usr/sbin/sshd")))},
+        {"canAdd", s_updater && s_updater->supported()},
+    });
+}
+
+// POST /api/admin {"name", "password", "key"}: a login that can use sudo,
+// for SSH, made by the root helper (which checks everything again). The
+// answer waits for the helper (a few seconds).
+QFuture<QHttpServerResponse> WebServer::addAdmin(const QHttpServerRequest &request)
+{
+    if (!basicAuthOk(request))
+        return ready(QHttpServerResponse(QJsonObject{{"error", "Adding a login needs the web page's password"}},
+                                         QHttpServerResponse::StatusCode::Unauthorized));
+    if (!s_updater || !s_updater->supported())
+        return ready(jsonError("this box can't add logins from here (no updater helper)",
+                               QHttpServerResponse::StatusCode::ServiceUnavailable));
+    const QJsonObject body = bodyObject(request);
+    static const QRegularExpression name(QStringLiteral("[a-z][a-z0-9_-]{0,31}"));
+    const QString user = body.value(QStringLiteral("name")).toString();
+    const QString password = body.value(QStringLiteral("password")).toString();
+    const QString key = body.value(QStringLiteral("key")).toString().trimmed();
+    if (!name.match(user).hasMatch() || name.match(user).capturedLength() != user.size())
+        return ready(jsonError("the name: lower-case letters, digits, - and _, starting with a letter",
+                               QHttpServerResponse::StatusCode::BadRequest));
+    if (password.isEmpty() && key.isEmpty())
+        return ready(jsonError("give a password, an SSH key, or both", QHttpServerResponse::StatusCode::BadRequest));
+    if (!password.isEmpty() && password.size() < 6)
+        return ready(jsonError("the password needs 6 characters or more", QHttpServerResponse::StatusCode::BadRequest));
+    const QString id = s_updater->ask(QStringLiteral("admin"),
+                                      QJsonObject{{"name", user}, {"password", password}, {"key", key}});
+    if (id.isEmpty())
+        return ready(jsonError("the box is busy with updates; try again in a moment",
+                               QHttpServerResponse::StatusCode::Conflict));
+    auto promise = std::make_shared<QPromise<QHttpServerResponse>>();
+    QFuture<QHttpServerResponse> future = promise->future();
+    promise->start();
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    *connection = connect(s_updater, &Updater::answered, this,
+                          [promise, connection, id](const QString &answered, bool ok, const QString &message) {
+        if (answered != id)
+            return;
+        QObject::disconnect(*connection);
+        promise->addResult(QHttpServerResponse(QJsonObject{{"ok", ok}, {ok ? "message" : "error", message}},
+                                               ok ? QHttpServerResponse::StatusCode::Ok
+                                                  : QHttpServerResponse::StatusCode::BadRequest));
+        promise->finish();
+    });
+    return future;
 }
 
 // GET  /api/screensaver                       {sets, clips, freeBytes}

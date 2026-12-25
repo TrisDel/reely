@@ -3,15 +3,22 @@
 reely-update.path when reely drops a request into /var/lib/reely-update/inbox)
 and reely-update-check.service (daily, by its timer: `--check`).
 
-reely itself is a plain user. Through this helper it can do three things and
+reely itself is a plain user. Through this helper it can do these things and
 nothing else: look for updates (apt's package lists, then which installed
 packages have newer versions: reely from reely's own signed repository,
 Debian's from Debian), install all of them (apt-get full-upgrade, as Debian
 would), and restart the box (after a new kernel). Which packages and from
-where is decided by apt's sources, never by the request.
+where is decided by apt's sources, never by the request. Also, from the web
+page: send the sound to another output (/etc/asound.conf, for an output
+that exists), and add an admin login (a user in sudo, for SSH; never root,
+reely or a system account).
 
 Requests, written by reely (anything else is refused):
     {"id": "...", "action": "check" | "install" | "reboot" | "poweroff"}
+    {"id": "...", "action": "sound", "card": "PCH", "dev": 3}
+    {"id": "...", "action": "admin", "name": "...", "password": "...", "key": "ssh-ed25519 ..."}
+The last two answer in answer.json: {"id", "action", "ok", "message"}
+(never the password), not in status.json.
 
 Status, /var/lib/reely-update/status.json (readable by reely):
 {"id", "action", "state": working|done|failed, "step", "percent", "message",
@@ -44,6 +51,20 @@ DPKG_QUERY = os.environ.get("REEL_DPKG_QUERY", "dpkg-query")
 SYSTEMCTL = os.environ.get("REEL_SYSTEMCTL", "systemctl")
 BOOT = os.environ.get("REEL_BOOT", "/boot")
 RUNNING_KERNEL = os.environ.get("REEL_KERNEL") or os.uname().release
+ANSWER = os.path.join(STATE, "answer.json")
+ASOUND = os.environ.get("REEL_ASOUND", "/proc/asound")
+ASOUND_CONF = os.environ.get("REEL_ASOUND_CONF", "/etc/asound.conf")
+USERADD = os.environ.get("REEL_USERADD", "useradd")
+CHPASSWD = os.environ.get("REEL_CHPASSWD", "chpasswd")
+GETENT = os.environ.get("REEL_GETENT", "getent")
+HOMES = os.environ.get("REEL_HOMES", "/home")
+
+# Admin logins: the installer's rules (deploy/live/reely-install-helper).
+NAME_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+KEY_RE = re.compile(r"(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]{16,}( [^\r\n]{0,200})?")
+RESERVED = {"root", "reely", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp",
+            "proxy", "www-data", "backup", "list", "irc", "nobody", "messagebus", "avahi", "sshd",
+            "systemd-network", "systemd-resolve", "systemd-timesync", "admin", "sudo", "adm"}
 
 ENV = dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL="C", DEBIAN_FRONTEND="noninteractive",
            APT_LISTCHANGES_FRONTEND="none", NEEDRESTART_MODE="a", HOME="/root")
@@ -121,9 +142,140 @@ def take_request():
     rid, action = req.get("id"), req.get("action")
     if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid):
         return None
+    if action == "sound":
+        card, dev = req.get("card"), req.get("dev")
+        if not isinstance(card, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,32}", card):
+            return None
+        if not isinstance(dev, int) or isinstance(dev, bool) or not 0 <= dev <= 63:
+            return None
+        return {"id": rid, "action": action, "card": card, "dev": dev}
+    if action == "admin":
+        name, password, key = req.get("name"), req.get("password") or "", req.get("key") or ""
+        if not isinstance(name, str) or not isinstance(password, str) or not isinstance(key, str):
+            return None
+        return {"id": rid, "action": action, "name": name, "password": password, "key": key.strip()}
     if action not in ("check", "install", "reboot", "poweroff"):
         return None
     return {"id": rid, "action": action}
+
+
+def answer(rid, action, ok, message):
+    tmp = ANSWER + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"id": rid, "action": action, "ok": ok, "message": message, "at": int(time.time())}, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, ANSWER)
+
+
+# ---------------------------------------------------------------- sound
+def playback_outputs():
+    """{(card id, device): (card index, output name)} from ALSA's lists."""
+    cards = {}
+    out = {}
+    try:
+        with open(os.path.join(ASOUND, "cards")) as f:
+            for line in f:
+                m = re.match(r"\s*(\d+) \[(\S+)\s*\]", line)
+                if m:
+                    cards[int(m.group(1))] = m.group(2)
+        with open(os.path.join(ASOUND, "pcm")) as f:
+            for line in f:
+                m = re.match(r"(\d+)-(\d+): ([^:]*):", line)
+                if m and "playback" in line and int(m.group(1)) in cards:
+                    out[(cards[int(m.group(1))], int(m.group(2)))] = (int(m.group(1)), m.group(3).strip())
+    except OSError:
+        return {}
+    return out
+
+
+def set_sound(card, dev):
+    """The sound to this output: /etc/asound.conf as reely-setup writes it."""
+    outputs = playback_outputs()
+    if (card, dev) not in outputs:
+        return False, "There's no such sound output on this box."
+    name = re.sub(r"[^\w .()-]", "", outputs[(card, dev)][1])
+    text = """# Written by reely (web page, Sound check): the system's sound goes to
+# %(name)s of %(card)s, through ALSA's mixer with a large buffer.
+pcm.reely_hdmi {
+    type dmix
+    ipc_key 5005
+    ipc_perm 0666
+    slave {
+        pcm "hw:CARD=%(card)s,DEV=%(dev)d"
+        rate 48000
+        period_size 2048
+        buffer_size 16384
+    }
+}
+pcm.!default {
+    type plug
+    slave.pcm "reely_hdmi"
+}
+ctl.!default {
+    type hw
+    card %(card)s
+}
+""" % {"name": name, "card": card, "dev": dev}
+    tmp = ASOUND_CONF + ".reely-tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, ASOUND_CONF)
+    return True, "The sound now goes to %s." % name
+
+
+# ---------------------------------------------------------------- admin login
+def add_admin(name, password, key, log):
+    if not NAME_RE.fullmatch(name) or name in RESERVED:
+        return False, "That name can't be used: lower-case letters, digits, - and _, starting with a letter."
+    if not password and not key:
+        return False, "Give a password, an SSH key, or both."
+    if password and (len(password) < 6 or len(password) > 200 or "\n" in password or "\r" in password
+                     or ":" in password):
+        return False, "The password needs 6 to 200 characters (no colon)."
+    if key and not KEY_RE.fullmatch(key):
+        return False, "That doesn't look like an SSH public key (ssh-ed25519 AAAA...)."
+    entry = subprocess.run([GETENT, "passwd", name], env=ENV, capture_output=True, text=True)
+    if entry.returncode == 0:
+        # Only an ordinary login of its own: never a system account.
+        fields = entry.stdout.strip().split(":")
+        if len(fields) < 7 or not fields[2].isdigit() or not 1000 <= int(fields[2]) < 60000:
+            return False, "That name belongs to the system."
+        home = fields[5]
+    else:
+        groups = ",".join(g for g in ("sudo", "adm", "video", "render", "audio", "input")
+                          if subprocess.run([GETENT, "group", g], env=ENV, capture_output=True).returncode == 0)
+        args = [USERADD, "--create-home", "--shell", "/bin/bash"] + (["--groups", groups] if groups else []) + [name]
+        if run(args, log, check=False) != 0:
+            return False, "Couldn't create the login."
+        home = os.path.join(HOMES, name)
+    if password:
+        p = subprocess.run([CHPASSWD], env=ENV, input="%s:%s\n" % (name, password), text=True,
+                           capture_output=True)
+        if p.returncode != 0:
+            return False, "Couldn't set the password."
+        log.write("admin %s: password set\n" % name)
+    if key:
+        ssh = os.path.join(home, ".ssh")
+        keys = os.path.join(ssh, "authorized_keys")
+        os.makedirs(ssh, mode=0o700, exist_ok=True)
+        have = ""
+        try:
+            with open(keys) as f:
+                have = f.read()
+        except OSError:
+            pass
+        if key not in have.splitlines():
+            with open(keys, "a") as f:
+                f.write(("" if not have or have.endswith("\n") else "\n") + key + "\n")
+        os.chmod(keys, 0o600)
+        if os.geteuid() == 0:
+            st = os.stat(home)
+            for path in (ssh, keys):
+                os.chown(path, st.st_uid, st.st_gid)
+        log.write("admin %s: SSH key added\n" % name)
+    subprocess.run([SYSTEMCTL, "enable", "--now", "ssh"], env=ENV, capture_output=True)
+    return True, "Done: you can log in as %s over SSH." % name
 
 
 # ---------------------------------------------------------------- apt
@@ -314,6 +466,14 @@ def main():
             if req["id"] == "daily":
                 return 0
             fcntl.flock(lock, fcntl.LOCK_EX)
+        if req["action"] in ("sound", "admin"):
+            # Answered on their own: the update status stays as it was.
+            with open(os.path.join(STATE, "last-system.log"), "w") as log:
+                os.chmod(log.name, 0o600)
+                ok, message = (set_sound(req["card"], req["dev"]) if req["action"] == "sound"
+                               else add_admin(req["name"], req["password"], req["key"], log))
+            answer(req["id"], req["action"], ok, message)
+            return 0
         status = Status(req["id"], req["action"])
         status.set(force=True)
         if req["action"] == "reboot":

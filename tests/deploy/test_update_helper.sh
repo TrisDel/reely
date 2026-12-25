@@ -76,8 +76,11 @@ run() { # [--check | request-json] ; env FAKE_* passes through
     if [ "$1" = --check ]; then args=(--check); else printf '%s' "$1" > "$T/state/inbox/request"; args=(); fi
     env PATH="$T/bin:$PATH" T="$T" CALLS="$T/calls" BOOT="$T/boot" REEL_UPDATE_STATE="$T/state" \
         REEL_UPDATE_SOURCES="$T/reely.sources" REEL_BOOT="$T/boot" REEL_KERNEL=6.12.9-amd64 \
+        REEL_ASOUND="$T/asound" REEL_ASOUND_CONF="$T/asound.conf" REEL_HOMES="$T/homes" \
+        REEL_USERADD="$T/bin/useradd" REEL_CHPASSWD="$T/bin/chpasswd" REEL_GETENT="$T/bin/getent" \
         python3 -I "$HELPER" "${args[@]}" > "$T/out" 2>&1 || true
 }
+said() { python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); print(a.get(sys.argv[2]))' "$T/state/answer.json" "$1"; }
 
 # ---- The daily check
 FAKE_PENDING=$'reely 0.19.0\nlibc6 2.41-12\nlinux-image-6.12.10-amd64 6.12.10-1' run --check
@@ -140,6 +143,69 @@ grep -q "systemctl --no-block reboot" "$T/calls" && pass "restart asks systemd" 
 run '{"id":"p1","action":"poweroff"}'
 grep -q "systemctl --no-block poweroff" "$T/calls" && pass "shut down asks systemd" || failt "no poweroff"
 is step shutting-down "and says so"
+
+# ---- Sound to another output (Sound check on the web page)
+mkdir -p "$T/asound" "$T/homes"
+printf ' 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0xa1210000 irq 131\n' > "$T/asound/cards"
+printf '00-00: ALC233 Analog : ALC233 Analog : playback 1 : capture 1\n00-03: HDMI 0 : HDMI 0 : playback 1\n00-07: HDMI 1 : HDMI 1 : playback 1\n' > "$T/asound/pcm"
+cp "$T/state/status.json" "$T/before.json"
+run '{"id":"s1","action":"sound","card":"PCH","dev":7}'
+grep -q 'pcm "hw:CARD=PCH,DEV=7"' "$T/asound.conf" && pass "sound: asound.conf points at HDMI 1" || failt "sound: $(cat "$T/asound.conf" 2>&1)"
+[ "$(said ok)" = True ] && pass "sound: answered ok ($(said message))" || failt "sound answer: $(cat "$T/state/answer.json")"
+cmp -s "$T/before.json" "$T/state/status.json" && pass "sound: the update status is left alone" || failt "sound touched status.json"
+cp "$T/asound.conf" "$T/asound.before"
+run '{"id":"s2","action":"sound","card":"PCH","dev":9}'
+[ "$(said ok)" = False ] && cmp -s "$T/asound.before" "$T/asound.conf" && pass "sound: an output that isn't there is refused" || failt "sound: dev 9 accepted"
+for bad in '{"id":"s3","action":"sound","card":"PCH\"; rm","dev":3}' '{"id":"s4","action":"sound","card":"PCH","dev":"3"}' \
+           '{"id":"s5","action":"sound","card":"PCH","dev":true}'; do
+    rm -f "$T/state/answer.json"
+    run "$bad"
+    [ ! -e "$T/state/answer.json" ] && cmp -s "$T/asound.before" "$T/asound.conf" && pass "sound refused: ${bad:0:44}" || failt "sound accepted: $bad"
+done
+
+# ---- An admin login (web page)
+cat > "$T/bin/getent" <<'X'
+#!/bin/sh
+case "$1 $2" in
+  "passwd pat") [ -f "$T/passwd-pat" ] && cat "$T/passwd-pat" || exit 2 ;;
+  "passwd svc") echo "svc:x:999:999::/var/lib/svc:/usr/sbin/nologin" ;;
+  "group sudo"|"group audio") echo "$2:x:27:" ;;
+  *) exit 2 ;;
+esac
+X
+cat > "$T/bin/useradd" <<'X'
+#!/bin/sh
+echo "useradd $*" >> "$CALLS"
+for last; do :; done
+mkdir -p "$T/homes/$last"
+echo "$last:x:1001:1001::$T/homes/$last:/bin/bash" > "$T/passwd-$last"
+X
+cat > "$T/bin/chpasswd" <<'X'
+#!/bin/sh
+cat > "$T/chpasswd-in"
+echo "chpasswd" >> "$CALLS"
+X
+chmod +x "$T/bin/getent" "$T/bin/useradd" "$T/bin/chpasswd"
+KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExample pat@laptop"
+: > "$T/calls"
+run '{"id":"a1","action":"admin","name":"pat","password":"secret12","key":"'"$KEY"'"}'
+grep -q "useradd --create-home --shell /bin/bash --groups sudo,audio pat" "$T/calls" && pass "admin: login made, in sudo" || failt "admin useradd: $(cat "$T/calls")"
+[ "$(cat "$T/chpasswd-in")" = "pat:secret12" ] && pass "admin: password set" || failt "admin chpasswd: $(cat "$T/chpasswd-in")"
+grep -qxF "$KEY" "$T/homes/pat/.ssh/authorized_keys" && pass "admin: SSH key added" || failt "admin key"
+grep -q "systemctl enable --now ssh" "$T/calls" && pass "admin: SSH switched on" || failt "admin: ssh not enabled"
+[ "$(said ok)" = True ] && ! grep -q secret12 "$T/state/answer.json" "$T/state/last-system.log" && pass "admin: answered, without the password" || failt "admin answer: $(cat "$T/state/answer.json")"
+run '{"id":"a2","action":"admin","name":"pat","key":"'"$KEY"'"}'
+[ "$(grep -c "" "$T/homes/pat/.ssh/authorized_keys")" = 1 ] && pass "admin: the same key isn't added twice" || failt "admin: key twice"
+for bad in '{"id":"a3","action":"admin","name":"root","password":"secret12"}' \
+           '{"id":"a4","action":"admin","name":"svc","password":"secret12"}' \
+           '{"id":"a5","action":"admin","name":"bob","password":"abc"}' \
+           '{"id":"a6","action":"admin","name":"bob","key":"not a key"}' \
+           '{"id":"a7","action":"admin","name":"Bob;rm","password":"secret12"}' \
+           '{"id":"a8","action":"admin","name":"bob"}'; do
+    : > "$T/calls"; rm -f "$T/chpasswd-in"
+    run "$bad"
+    [ "$(said ok)" = False ] && ! grep -q "useradd" "$T/calls" && [ ! -e "$T/chpasswd-in" ] && pass "admin refused: ${bad:20:40}" || failt "admin accepted: $bad"
+done
 
 # ---- Requests it refuses
 cp "$T/state/status.json" "$T/before.json"

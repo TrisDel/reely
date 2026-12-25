@@ -154,6 +154,9 @@
   .listbtn { min-height: 48px; border-radius: 14px; border: 0; background: var(--surface); text-align: left;
              padding: 0 14px; font-size: 15px; }
   .listbtn.bad { color: var(--bad); }
+  .outbtn { min-height: 40px; border-radius: 12px; border: 1px solid var(--line2); background: transparent;
+            color: var(--text); padding: 0 14px; font-size: 14px; }
+  .outbtn.go { border-color: var(--accent); color: var(--accent); }
   .romrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; min-height: 40px; }
   .romrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .romrow button { border: 1px solid var(--line2); background: transparent; color: var(--dim);
@@ -496,6 +499,13 @@
         </button>
       </div>
       <div class="group">
+        <h3>Sound</h3>
+        <button class="gamesentry" id="soundEntry">
+          <span class="what"><b>Sound check</b><span>No sound? See where it goes, and test each output</span></span>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </button>
+      </div>
+      <div class="group">
         <h3>This phone</h3>
         <button class="listbtn" id="showCoach">How to use the pad</button>
         <button class="listbtn bad" id="forget">Forget this phone (sign out)</button>
@@ -516,6 +526,10 @@
         <p class="small" style="text-align:left">"Nothing happens": nothing playing, no remote, no game. The TV counts down a minute first; any button keeps it on.</p>
         <button class="listbtn bad" id="shutDown">Shut down the box</button>
         <p class="small" style="text-align:left">Start it again with its power button.</p>
+        <button class="gamesentry" id="adminEntry">
+          <span class="what"><b>Admin login</b><span id="adminLine">For SSH and sudo on the box</span></span>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </button>
       </div>
       <div class="group">
         <h3>Backup</h3>
@@ -551,6 +565,26 @@
       <button class="round" data-close="saverSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <div class="sheetbody" id="saverBody"><p class="small">Loading…</p></div>
     <input type="file" id="saverFile" accept="video/*,.mkv,.mov,.ts,.m2ts" multiple hidden>
+  </section>
+</div>
+
+<!-- Sound check -->
+<div id="soundSheet" class="overlay" hidden>
+  <button class="scrim" data-close="soundSheet" aria-label="Close"></button>
+  <section class="sheet" aria-label="Sound check" style="height: 92%">
+    <div class="sheethead"><h2>Sound check</h2>
+      <button class="round" data-close="soundSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody" id="soundBody"><p class="small">Loading…</p></div>
+  </section>
+</div>
+
+<!-- Admin login -->
+<div id="adminSheet" class="overlay" hidden>
+  <button class="scrim" data-close="adminSheet" aria-label="Close"></button>
+  <section class="sheet" aria-label="Admin login" style="height: 92%">
+    <div class="sheethead"><h2>Admin login</h2>
+      <button class="round" data-close="adminSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody" id="adminBody"><p class="small">Loading…</p></div>
   </section>
 </div>
 
@@ -2113,6 +2147,117 @@ $("saverEntry").addEventListener("click", () => {
   $("saverSheet").hidden = false
   refreshSaver()
 })
+
+// ---------------------------------------------------------------- sound check
+// Where reely's sound goes, which card the TV is on, a test tone on each
+// output and "use this one" (the box rewrites /etc/asound.conf, reely restarts).
+let sound = null, soundTimer = 0
+async function refreshSound() {
+  clearTimeout(soundTimer)
+  try { sound = await api("/api/sound") } catch (e) {
+    $("soundBody").replaceChildren(el("div", { class: "failed", text: "Couldn't look: " + e.message })); return
+  }
+  renderSound()
+  const busy = (sound.test && sound.test.state === "playing") || (sound.use && sound.use.state === "working")
+  if (!$("soundSheet").hidden && busy) soundTimer = setTimeout(refreshSound, 600)
+  if (sound.use && sound.use.state === "done") setTimeout(() => { if (!$("soundSheet").hidden) refreshSound() }, 6000)
+}
+async function soundDo(action, json) {
+  try { sound = await api("/api/sound/" + action, { method: "POST", json: json || {} }); renderSound(); refreshSound() }
+  catch (e) { toast(e.message) }
+}
+function soundRow(label, value, cls) {
+  return el("div", { class: "disk" }, el("span", { class: "what" }, el("b", { text: label }),
+    el("span", { style: cls === "bad" ? "color: var(--bad)" : "", text: value })))
+}
+function renderSound() {
+  const s = sound, parts = []
+  const now = s.outputs.find(o => o.current)
+  const quiet = s.muted || s.volume < 30
+  const right = el("div", { class: "card" }, el("h3", { text: "Right now" }))
+  right.append(soundRow("reely's own volume", s.muted ? "Muted" : s.volume + "%", quiet ? "bad" : ""))
+  if (quiet) right.append(el("div", { style: "padding: 0 16px 10px" },
+    el("button", { class: "wide", text: "Turn reely's sound on", onclick: () => soundDo("unmute") })))
+  right.append(soundRow("Sound goes to",
+    s.now.how === "config" ? s.now.device + " (set in reely.conf)"
+      : now ? now.name + (now.hdmi ? "" : " (not HDMI)") + (s.now.how === "default" ? ", the card's first output" : "")
+      : "no sound output found"))
+  right.append(soundRow("A TV is connected", s.tvs.length ? s.tvs.map(t => t.name).join(", ") : "No TV found on HDMI (is it switched on?)",
+    s.tvs.length ? "" : "bad"))
+  parts.push(right)
+
+  const list = el("div", { class: "card" }, el("h3", { text: "Outputs on this box" }))
+  for (const o of s.outputs) {
+    const t = s.test && s.test.card === o.card && s.test.dev === o.dev ? s.test : null
+    const u = s.use && s.use.card === o.card && s.use.dev === o.dev ? s.use : null
+    const what = [o.current ? "in use now" : "", o.hdmi ? "HDMI" : "not HDMI", s.outputs.some(x => x.card !== o.card) ? o.cardName : ""]
+      .filter(Boolean).join(" · ")
+    const buttons = el("div", { style: "display:flex; gap:8px; flex-wrap:wrap; padding: 0 16px 12px" },
+      el("button", { class: "outbtn", text: t && t.state === "playing" ? "Playing…" : "Test sound", onclick: () => soundDo("test", { card: o.card, dev: o.dev }) }))
+    if (!o.current && s.canUse)
+      buttons.append(el("button", { class: "outbtn go", text: u && u.state === "working" ? "Changing…" : "Use this one",
+        onclick: () => { if (confirm("Send reely's sound to " + o.name + "? reely restarts to use it.")) soundDo("use", { card: o.card, dev: o.dev }) } }))
+    list.append(el("div", { class: "disk" }, el("span", { class: "what" }, el("b", { text: o.name }), el("span", { text: what }))), buttons)
+    if (t && t.state === "failed") list.append(el("div", { style: "padding: 0 16px 10px" }, el("div", { class: "failed", text: "It didn't play: " + t.error })))
+    if (t && t.state === "done") list.append(el("p", { class: "note", text: "Played two short notes. Heard them? " + (o.current ? "Then the sound works: check the player's own volume." : "Tap Use this one.") }))
+    if (u && u.state === "done") list.append(el("p", { class: "note", text: u.message + " reely is restarting." }))
+    if (u && u.state === "failed") list.append(el("div", { style: "padding: 0 16px 10px" }, el("div", { class: "failed", text: u.message })))
+  }
+  if (!s.outputs.length) list.append(el("p", { class: "note", text: "This box has no sound card that ALSA knows of." }))
+  parts.push(list)
+  parts.push(el("p", { class: "small", text: "Test sound plays two short notes on that output. Turn the TV up a little first." +
+    (s.canUse ? "" : " Changing the output from here needs a box that updates from the TV.") }))
+  $("soundBody").replaceChildren(...parts)
+}
+$("soundEntry").addEventListener("click", () => {
+  $("drawer").hidden = true
+  $("soundSheet").hidden = false
+  refreshSound()
+})
+
+// ---------------------------------------------------------------- admin login
+// A login for SSH and sudo, made by the box's helper (for boxes installed
+// without one).
+async function openAdmin() {
+  $("drawer").hidden = true
+  $("adminSheet").hidden = false
+  let st
+  try { st = await api("/api/admin") } catch (e) {
+    $("adminBody").replaceChildren(el("div", { class: "failed", text: "Couldn't look: " + e.message })); return
+  }
+  const host = location.hostname
+  const parts = [el("div", { class: "card" }, el("h3", { text: "On this box" }),
+    st.logins.length ? el("p", { class: "note", text: "Logins: " + st.logins.join(", ") + ". Log in with ssh " + st.logins[0] + "@" + host + "." })
+      : el("p", { class: "note", text: "None yet, so nobody can log in to the box over SSH. reely itself doesn't need one." }))]
+  if (!st.canAdd) {
+    parts.push(el("p", { class: "small", text: "This box can't add logins from here (it doesn't update from the TV)." }))
+    $("adminBody").replaceChildren(...parts); return
+  }
+  const name = el("input", { type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "your name, like sam" })
+  const pass = el("input", { type: "password", autocomplete: "new-password", placeholder: "at least 6 characters" })
+  const keyIn = el("textarea", { placeholder: "ssh-ed25519 AAAA… you@laptop", autocapitalize: "none", spellcheck: "false" })
+  const result = el("div", {})
+  const add = el("button", { class: "wide", text: "Add this login" })
+  add.onclick = async () => {
+    add.disabled = true; add.textContent = "Adding…"
+    try {
+      const r = await api("/api/admin", { method: "POST", json: { name: name.value.trim(), password: pass.value, key: keyIn.value.trim() } })
+      result.replaceChildren(el("p", { class: "note", text: r.message + " From a computer on the same network: ssh " + name.value.trim() + "@" + host }))
+      pass.value = ""
+    } catch (e) { result.replaceChildren(el("div", { class: "failed", text: e.message })) }
+    add.disabled = false; add.textContent = "Add this login"
+  }
+  parts.push(el("div", { class: "card" }, el("h3", { text: "Add one" }),
+    el("div", { style: "display:flex; flex-direction:column; gap:12px; padding: 6px 16px 14px" },
+      el("p", { class: "small", style: "text-align:left", text: "It can use sudo, so anyone with it can change everything on the box: pick a good password." +
+        (st.ssh ? "" : " (SSH isn't installed on this box yet.)") }),
+      el("label", { class: "field" }, "Login name", name),
+      el("label", { class: "field" }, "Password", pass),
+      el("label", { class: "field" }, "SSH public key (optional)", keyIn),
+      add, result)))
+  $("adminBody").replaceChildren(...parts)
+}
+$("adminEntry").addEventListener("click", openAdmin)
 
 // ---------------------------------------------------------------- installing (live USB stick)
 let install = null, installTimer = 0, installDisk = "", installArmed = 0

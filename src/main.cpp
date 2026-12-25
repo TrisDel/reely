@@ -10,6 +10,8 @@
 #include "core/Updater.h"
 #include "core/Power.h"
 #include "core/ScreensaverClips.h"
+#include "core/SoundCheck.h"
+#include "player/TestTone.h"
 #include "input/RemoteControl.h"
 #include "library/LibraryClient.h"
 #ifdef REEL_WEB
@@ -90,6 +92,13 @@ int main(int argc, char *argv[])
     QObject::connect(power, &Power::shutDownNow, updater, [updater] { updater->shutDownBox(); });
     // Made now, so the web page can manage screensaver videos straight away.
     engine.singletonInstance<ScreensaverClips *>("Reely", "ScreensaverClips");
+#ifdef REEL_WEB
+    // The web page's Sound check: where the sound goes, test tones.
+    SoundCheck sound(updater);
+    sound.setTonePlayer(playTestTone);
+    WebServer::setSound(&sound);
+    QObject::connect(&sound, &SoundCheck::restartRequested, &app, [] { QCoreApplication::exit(0); });
+#endif
 
     return app.exec();
 }

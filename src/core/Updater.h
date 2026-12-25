@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QJsonObject>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
@@ -69,8 +70,15 @@ public:
     Q_INVOKABLE bool shutDownBox();
     Q_INVOKABLE void dismissJustUpdated();
 
+    // The helper's other jobs ("sound", "admin": see reely-update-helper),
+    // answered in answer.json, not in the update status. Returns the
+    // request's id (answered() comes with it within a minute), or an
+    // empty string when the helper isn't there or is busy with updates.
+    QString ask(const QString &action, const QJsonObject &fields);
+
 signals:
     void changed();
+    void answered(const QString &id, bool ok, const QString &message);
     void aboutToShutDown();
     void shutDownFailed();
 
@@ -87,4 +95,7 @@ private:
     QString m_justUpdated;
     QElapsedTimer m_clock;
     QTimer m_poll;
+    QString m_askId;
+    QElapsedTimer m_askClock;
+    QTimer m_askPoll;
 };

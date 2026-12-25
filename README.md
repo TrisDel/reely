@@ -195,6 +195,26 @@ explained in the [full guide](docs/GUIDE.md#settings).
 </details>
 
 <details>
+<summary><b>No sound?</b></summary>
+
+<br>
+
+On the phone page, ⚙️ → Sound → **Sound check**. It shows whether reely
+itself is muted, where the sound goes and whether the TV is found, and
+plays a test sound on each output. Hear it on another one? Tap **Use this
+one**.
+</details>
+
+<details>
+<summary><b>Logging in to the box (SSH)</b></summary>
+
+<br>
+
+Installed it without an admin login? ⚙️ → The box → **Admin login** adds
+one: then `ssh name@reely.local` from a computer on the same network.
+</details>
+
+<details>
 <summary><b>Screensaver videos</b></summary>
 
 <br>

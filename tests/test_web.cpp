@@ -34,6 +34,7 @@
 #include "core/Updater.h"
 #include "core/Power.h"
 #include "core/ScreensaverClips.h"
+#include "core/SoundCheck.h"
 #include "ui/BoxInfo.h"
 #include "games/GameLibrary.h"
 #include "input/RemoteControl.h"
@@ -482,6 +483,14 @@ private slots:
     // from a tar over HTTPS whose chain ends in a pinned intermediate, the
     // groups, downloads, a broken-off file resumed, a wrong pin refused),
     // the old NASA set, uploads in pieces, removing.
+    // The page is never kept by the browser past an update.
+    void pageNotCached()
+    {
+        QScopedPointer<QNetworkReply> r(request("/", "GET", {}, false));
+        QCOMPARE(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+        QCOMPARE(r->rawHeader("Cache-Control"), QByteArray("no-cache"));
+    }
+
     void screensaverVideos()
     {
         auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
@@ -931,6 +940,142 @@ private slots:
 
     // Updates: GET /api/update is the updater's status; check, install and
     // restart drop a request in its inbox; one at a time; not set up → 404.
+    // The Sound check (where the sound goes, test tones, choosing an
+    // output through the helper, unmuting) and admin logins, with the
+    // helper played by the test.
+    void soundAndAdmin()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QTemporaryDir dir;
+        auto write = [&](const QString &name, const QByteArray &text) {
+            QDir().mkpath(QFileInfo(dir.filePath(name)).path());
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(text);
+        };
+        write("asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0xa1210000\n");
+        write("asound/pcm", "00-00: ALC233 Analog : ALC233 Analog : playback 1 : capture 1\n"
+                            "00-03: HDMI 0 : HDMI 0 : playback 1\n00-07: HDMI 1 : HDMI 1 : playback 1\n");
+        write("asound/card0/eld#2.0", "monitor_present\t\t0\neld_valid\t\t0\n");
+        write("asound/card0/eld#2.1", "monitor_present\t\t1\neld_valid\t\t1\nmonitor_name\t\tLG TV SSCR2\n");
+        write("asound.conf", "pcm.reely_hdmi {\n type dmix\n slave { pcm \"hw:CARD=PCH,DEV=3\" }\n}\n");
+        write("passwd", "root:x:0:0:root:/root:/bin/bash\nreely:x:1000:1000::/home/reely:/bin/bash\n"
+                        "pat:x:1001:1001::/home/pat:/bin/bash\nnobody:x:65534:65534::/:/usr/sbin/nologin\n");
+        write("sshd", "");
+        QDir().mkpath(dir.filePath("upd/inbox"));
+        qputenv("REEL_ASOUND", dir.filePath("asound").toUtf8());
+        qputenv("REEL_ASOUND_CONF", dir.filePath("asound.conf").toUtf8());
+        qputenv("REEL_UPDATE_DIR", dir.filePath("upd").toUtf8());
+        qputenv("REEL_PASSWD", dir.filePath("passwd").toUtf8());
+        qputenv("REEL_SSHD", dir.filePath("sshd").toUtf8());
+
+        Updater up;
+        QVERIFY(up.supported());
+        SoundCheck sound(&up);
+        QStringList tones;
+        sound.setTonePlayer([&](const QString &device, std::function<void(const QString &)> done) {
+            tones << device;
+            QTimer::singleShot(50, [done, device] { done(device.contains("DEV=0") ? "no sound card there" : QString()); });
+        });
+        WebServer::setSound(&sound);
+
+        // What it shows.
+        AudioLevel::instance()->setMuted(true);
+        QScopedPointer<QNetworkReply> st(request("/api/sound"));
+        QJsonObject o = json(st.data());
+        QVERIFY(o.value("muted").toBool());
+        QCOMPARE(o.value("now").toObject().value("how").toString(), QStringLiteral("asound"));
+        const QJsonArray outs = o.value("outputs").toArray();
+        QCOMPARE(outs.size(), 3);
+        QVERIFY(!outs.at(0).toObject().value("hdmi").toBool());
+        QVERIFY(outs.at(1).toObject().value("current").toBool());
+        QCOMPARE(outs.at(1).toObject().value("tv").toString(), QStringLiteral("LG TV SSCR2"));
+        QCOMPARE(o.value("tvs").toArray().first().toObject().value("name").toString(), QStringLiteral("LG TV SSCR2"));
+        QScopedPointer<QNetworkReply> un(request("/api/sound/unmute", "POST", "{}"));
+        QVERIFY(!json(un.data()).value("muted").toBool());
+
+        // Test tones: the output in use through the mixer, the others straight.
+        QScopedPointer<QNetworkReply> t1(request("/api/sound/test", "POST", R"({"card":"PCH","dev":7})"));
+        QCOMPARE(code(t1.data()), 200);
+        QTRY_COMPARE(sound.status().value("test").toMap().value("state").toString(), QStringLiteral("done"));
+        QScopedPointer<QNetworkReply> t2(request("/api/sound/test", "POST", R"({"card":"PCH","dev":3})"));
+        QTRY_COMPARE(sound.status().value("test").toMap().value("state").toString(), QStringLiteral("done"));
+        QScopedPointer<QNetworkReply> t3(request("/api/sound/test", "POST", R"({"card":"PCH","dev":0})"));
+        QTRY_COMPARE(sound.status().value("test").toMap().value("state").toString(), QStringLiteral("failed"));
+        QCOMPARE(sound.status().value("test").toMap().value("error").toString(), QStringLiteral("no sound card there"));
+        QCOMPARE(tones, (QStringList{"alsa/plughw:CARD=PCH,DEV=7", "alsa/default", "alsa/plughw:CARD=PCH,DEV=0"}));
+        QScopedPointer<QNetworkReply> t4(request("/api/sound/test", "POST", R"({"card":"PCH","dev":9})"));
+        QCOMPARE(code(t4.data()), 400);
+
+        // The helper plays along: it answers whatever request appears.
+        QFile inbox(dir.filePath("upd/inbox/request"));
+        QJsonObject asked;
+        QFile::Permissions askedPerms;
+        bool helperOk = true;
+        QString helperSays = QStringLiteral("Done");
+        QTimer helper;
+        helper.setInterval(20);
+        connect(&helper, &QTimer::timeout, this, [&] {
+            if (!inbox.exists())
+                return;
+            askedPerms = inbox.permissions();
+            QVERIFY(inbox.open(QIODevice::ReadOnly));
+            asked = QJsonDocument::fromJson(inbox.readAll()).object();
+            inbox.close();
+            inbox.remove();
+            QFile a(dir.filePath("upd/answer.json"));
+            QVERIFY(a.open(QIODevice::WriteOnly));
+            a.write(QJsonDocument(QJsonObject{{"id", asked.value("id")}, {"ok", helperOk}, {"message", helperSays}}).toJson());
+        });
+        helper.start();
+
+        // Use HDMI 1: the helper is asked, reely restarts; an [audio] device in reely.conf goes.
+        QSettings().setValue("audio/device", "alsa/plughw:CARD=PCH,DEV=0");
+        QSignalSpy restart(&sound, &SoundCheck::restartRequested);
+        QScopedPointer<QNetworkReply> use(request("/api/sound/use", "POST", R"({"card":"PCH","dev":7})"));
+        QCOMPARE(code(use.data()), 200);
+        QVERIFY(restart.wait(4000));
+        QCOMPARE(asked.value("action").toString(), QStringLiteral("sound"));
+        QCOMPARE(asked.value("card").toString(), QStringLiteral("PCH"));
+        QCOMPARE(asked.value("dev").toInt(), 7);
+        QCOMPARE(sound.status().value("use").toMap().value("state").toString(), QStringLiteral("done"));
+        QVERIFY(!QSettings().contains("audio/device"));
+        QScopedPointer<QNetworkReply> useBad(request("/api/sound/use", "POST", R"({"card":"PCH","dev":9})"));
+        QCOMPARE(code(useBad.data()), 400);
+
+        // Admin logins.
+        QScopedPointer<QNetworkReply> list(request("/api/admin"));
+        o = json(list.data());
+        QCOMPARE(o.value("logins").toArray(), QJsonArray{"pat"});
+        QVERIFY(o.value("ssh").toBool());
+        QVERIFY(o.value("canAdd").toBool());
+        QScopedPointer<QNetworkReply> anon(request("/api/admin", "POST", R"({"name":"sam","password":"secret12"})", false));
+        QCOMPARE(code(anon.data()), 401);
+        for (const char *bad : {R"({"name":"Sam!","password":"secret12"})", R"({"name":"sam"})",
+                                R"({"name":"sam","password":"abc"})"}) {
+            QScopedPointer<QNetworkReply> r(request("/api/admin", "POST", bad));
+            QCOMPARE(code(r.data()), 400);
+        }
+        asked = {};
+        QScopedPointer<QNetworkReply> add(request("/api/admin", "POST", R"({"name":"sam","password":"secret12","key":" "})"));
+        QCOMPARE(code(add.data()), 200);
+        QCOMPARE(json(add.data()).value("message").toString(), QStringLiteral("Done"));
+        QCOMPARE(asked.value("action").toString(), QStringLiteral("admin"));
+        QCOMPARE(asked.value("name").toString(), QStringLiteral("sam"));
+        QCOMPARE(asked.value("password").toString(), QStringLiteral("secret12"));
+        QCOMPARE(askedPerms & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+        helperOk = false;
+        helperSays = QStringLiteral("That name belongs to the system.");
+        QScopedPointer<QNetworkReply> refused(request("/api/admin", "POST", R"({"name":"svc","password":"secret12"})"));
+        QCOMPARE(code(refused.data()), 400);
+        QCOMPARE(json(refused.data()).value("error").toString(), helperSays);
+
+        WebServer::setSound(nullptr);
+        for (const char *v : {"REEL_ASOUND", "REEL_ASOUND_CONF", "REEL_UPDATE_DIR", "REEL_PASSWD", "REEL_SSHD"})
+            qunsetenv(v);
+    }
+
     void updatesFromThePhone()
     {
         auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
