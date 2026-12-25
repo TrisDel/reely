@@ -5,6 +5,9 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.26.4
+- YouTube's tile is a film reel now, in the style of the TV and Games tiles.
+
 ## 0.26.3
 - A calmer home screen: wide, smaller tiles closer together, six to a row,
   filling up from the left. All icons are redrawn for the new shape, and
