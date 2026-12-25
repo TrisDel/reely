@@ -5,6 +5,14 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.28.0
+- **Weather** on the home screen: now, the next hours and the coming days, for
+  as many places as you like (Left and Right go between them). Type the town
+  on the TV or on your phone. OK opens the menu: add or remove a place, °C or
+  °F, and whether it shows on the screensaver, small under the clock.
+- The forecast comes from [Open-Meteo](https://open-meteo.com): no account or
+  key; only the place you pick is sent.
+
 ## 0.27.0
 reely's own music player.
 - **Music** on the home screen: the music on your Plex or Jellyfin server, by

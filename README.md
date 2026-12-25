@@ -210,6 +210,19 @@ album's names are sent.
 </details>
 
 <details>
+<summary><b>Weather</b></summary>
+
+<br>
+
+Pick your town once, on the TV or by typing on your phone. The Weather tile
+shows now, the next hours and the coming days; Left and Right go to your other
+places. OK opens the menu: add or remove a place, °C or °F, and the small
+weather under the screensaver's clock. Weather data by
+[Open-Meteo.com](https://open-meteo.com) (CC BY 4.0, free for non-commercial
+use); only the place you pick is sent.
+</details>
+
+<details>
 <summary><b>YouTube</b></summary>
 
 <br>

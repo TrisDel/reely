@@ -1707,8 +1707,13 @@ private slots:
         player.setProperty("searchText", "vale");
         QScopedPointer<QNetworkReply> typing(request("/api/remote/state"));
         QCOMPARE(json(typing.data()).value("search").toObject().value("text").toString(), QStringLiteral("vale"));
-        NowPlaying::player() = nullptr;
+        // The weather's search for a place, the same way.
+        WebServer::setWeather(&player);
         WebServer::setMusic(nullptr);
+        QScopedPointer<QNetworkReply> place(request("/api/remote/state"));
+        QVERIFY(json(place.data()).value("search").isObject());
+        WebServer::setWeather(nullptr);
+        NowPlaying::player() = nullptr;
     }
 
     void keysAndText()

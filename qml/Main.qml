@@ -106,6 +106,20 @@ ApplicationWindow {
         actionMenu.open(video.title, actions)
     }
 
+    function showWeatherMenu() {
+        const at = Weather.index, name = Weather.places[at].name
+        actionMenu.open(name, [
+            { label: qsTr("Add a place"), run: () => stack.push(weatherPlacePage) },
+            { label: qsTr("Remove %1").arg(name), run: () => Weather.removePlace(at) },
+            { label: Weather.onScreensaver ? qsTr("Not on the screensaver") : qsTr("Show on the screensaver"),
+              run: () => {
+                  Weather.onScreensaver = !Weather.onScreensaver
+                  toast.show(Weather.onScreensaver ? qsTr("On the screensaver, under the clock") : qsTr("Not on the screensaver any more"))
+              } },
+            { label: Weather.fahrenheit ? qsTr("Degrees in °C") : qsTr("Degrees in °F"), run: () => Weather.fahrenheit = !Weather.fahrenheit },
+        ])
+    }
+
     // ---- Music ---------------------------------------------------------------
     // The remote's play, stop and skip buttons, on any page that has no use
     // for them itself.
@@ -454,6 +468,7 @@ ApplicationWindow {
             onOpenUpdate: stack.push(updatePage)
             onOpenVideos: app => stack.push(videosPage, { app: app })
             onOpenMusic: stack.push(musicPage)
+            onOpenWeather: stack.push(weatherPage)
             onOpenHighlights: sport => stack.push(highlightsPage, {
                 title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),
                 model: sport === "nba" ? Highlights.nba : Highlights.mlb
@@ -502,6 +517,14 @@ ApplicationWindow {
             onPageRequested: page => stack.push(videosPage, { app: app, page: page })
         }
     }
+    Component {
+        id: weatherPage
+        WeatherView {
+            onMenuRequested: win.showWeatherMenu()
+            onPlaceWanted: stack.push(weatherPlacePage)
+        }
+    }
+    Component { id: weatherPlacePage; WeatherPlaceView { onChosen: stack.pop() } }
     Component {
         id: musicPage
         MusicView {
@@ -601,6 +624,7 @@ ApplicationWindow {
         id: miniBar
         readonly property var page: stack.currentItem
         readonly property bool wanted: Music.active && !player.showing && page && page.objectName !== "musicNow"
+                                       && page.objectName !== "weather"   // full to the edge
         anchors { right: parent.right; bottom: parent.bottom; margins: 40 * Theme.s }
         width: 500 * Theme.s
         height: 100 * Theme.s

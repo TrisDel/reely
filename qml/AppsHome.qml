@@ -20,6 +20,7 @@ FocusScope {
     signal openUpdate()
     signal openVideos(string app)  // YouTube, ...
     signal openMusic()
+    signal openWeather()
     signal connectRequested()      // hold OK on the TV tile: phone sign-in
 
     readonly property string nbaStatus: statusFor("nba")
@@ -62,11 +63,13 @@ FocusScope {
                                                                      : qsTr("Movies & Shows · hold OK to connect a phone")) : key === "nba" ? nbaStatus
              : key === "mlb" ? mlbStatus : key === "install" ? installStatus
              : key === "music" ? (Music.active ? Music.title : qsTr("Your albums and playlists"))
+             : key === "weather" ? (Weather.forecast.temp !== undefined
+                   ? Weather.places[Weather.index].name + " · " + Weather.forecast.temp + "°" : qsTr("Now and the coming days"))
              : key === "update" ? updateStatus : key === "games" ? gamesStatus
              : qsTr("Search, and new from your channels")
     }
     function enabledFor(key) {
-        return key === "tv" || key === "music" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
+        return key === "tv" || key === "music" || key === "weather" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
              : key === "mlb" ? Highlights.mlbEnabled
              : key !== "games" || Games.available || Games.canSetUp || gamesWorking
     }
@@ -101,6 +104,7 @@ FocusScope {
         if (Highlights.available)
             Highlights.refresh()
         Games.refresh()
+        Weather.refresh()
         if (Games.setupState === "done") Games.clearSetup()   // seen: the tile says so
     }
 
@@ -112,7 +116,7 @@ FocusScope {
         { key: "mlb", name: "MLB" },
         { key: "games", name: "Games" },
     ].concat(Videos.apps.map(a => ({ key: a.id, name: a.name, video: true })))
-     .concat([{ key: "music", name: qsTr("Music") }])
+     .concat([{ key: "music", name: qsTr("Music") }, { key: "weather", name: qsTr("Weather") }])
      .concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
      .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
     // A tile coming or going (Update, a video app switched off on the
@@ -267,6 +271,7 @@ FocusScope {
             } else if (Theme.isSelect(event.key) && root.enabledFor(app.key)) {
                 if (app.key === "tv") root.openTv()
                 else if (app.key === "music") root.openMusic()
+                else if (app.key === "weather") root.openWeather()
                 else if (app.key === "install") root.openInstall()
                 else if (app.key === "update") root.openUpdate()
                 else if (app.key === "games") {

@@ -13,6 +13,7 @@
 #include "core/SoundCheck.h"
 #include "highlights/HighlightsProvider.h"
 #include "music/MusicPlayer.h"
+#include "weather/Weather.h"
 #include "videos/VideoHub.h"
 #include "videos/YouTubeSource.h"
 #include "player/TestTone.h"
@@ -87,6 +88,7 @@ int main(int argc, char *argv[])
     PhoneLibrary phoneLibrary(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
     WebServer::setLibrary(&phoneLibrary);
     WebServer::setMusic(music);
+    WebServer::setWeather(engine.singletonInstance<Weather *>("Reely", "Weather"));
     // On the live stick, the page installs reely on the box (registers itself).
     engine.singletonInstance<Installer *>("Reely", "Installer");
     // The management UI: a phone/browser on the LAN configures the box.

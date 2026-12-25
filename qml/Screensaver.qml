@@ -464,4 +464,24 @@ FocusScope {
             }
         }
     }
+
+    // The weather, small under the clock (it moves along with it).
+    Timer { interval: 600000; repeat: true; triggeredOnStart: true; running: root.active && Weather.onScreensaver; onTriggered: Weather.refresh() }
+    Row {
+        anchors { right: clockBox.right; rightMargin: 6 * Theme.s; top: clockBox.bottom; topMargin: 14 * Theme.s }
+        transform: Translate { x: clockBox.driftX; y: clockBox.driftY }
+        visible: root.active && Weather.onScreensaver && Weather.forecast.temp !== undefined
+        spacing: 12 * Theme.s
+        opacity: 0.85
+        WeatherIcon { width: Math.round(56 * Theme.s); height: width; kind: Weather.forecast.icon || "" }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: Weather.forecast.temp !== undefined ? Weather.forecast.temp + "°" : ""
+            color: Theme.text
+            style: Text.Outline
+            styleColor: "#40000000"
+            font.pixelSize: 40 * Theme.s
+            font.weight: Font.DemiBold
+        }
+    }
 }

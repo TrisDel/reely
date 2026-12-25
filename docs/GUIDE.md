@@ -70,6 +70,9 @@ share the shelf.
   third, silent one that decodes the song ahead. Missing covers come from
   MusicBrainz and the Cover Art Archive and are kept in
   `~/.local/share/reely/covers`.
+- **Weather**: Open-Meteo's forecast for the places picked on the TV, asked
+  again after ten minutes while it's on screen. Places are kept in reely.conf
+  (`[weather]`).
 - **NBA & MLB highlights**: the last days' games from configured YouTube
   channels, listed per day as landscape shelves. Scores are never shown —
   every entry is "Team A vs Team B" (no final score, overtime or extra

@@ -66,6 +66,7 @@ public:
     static void setVideos(VideoHub *videos) { s_videos = videos; }
     // The music player (its search page and the found covers' folder).
     static void setMusic(QObject *music) { s_music = music; }
+    static void setWeather(QObject *weather) { s_weather = weather; }   // likewise its search page
     static void setSound(SoundCheck *sound) { s_sound = sound; }
     static void setScreensaver(ScreensaverClips *clips) { s_screensaver = clips; }
     static ScreensaverClips *screensaver() { return s_screensaver; }
@@ -169,7 +170,7 @@ private:
     static ScreensaverClips *s_screensaver;
     static SoundCheck *s_sound;
     static VideoHub *s_videos;
-    static QPointer<QObject> s_music;
+    static QPointer<QObject> s_music, s_weather;
     static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;

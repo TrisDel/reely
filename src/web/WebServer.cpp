@@ -469,7 +469,7 @@ Power *WebServer::s_power = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
 SoundCheck *WebServer::s_sound = nullptr;
 VideoHub *WebServer::s_videos = nullptr;
-QPointer<QObject> WebServer::s_music;
+QPointer<QObject> WebServer::s_music, WebServer::s_weather;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -1265,7 +1265,7 @@ QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) cons
     // up: typing is done, on to the results. (As a plain Enter it pressed
     // whatever letter was highlighted on the TV.)
     if (body.value(QStringLiteral("key")).toString() == QLatin1String("enter"))
-        for (QObject *search : {static_cast<QObject *>(s_jellyfin), static_cast<QObject *>(s_videos), s_music.data()})
+        for (QObject *search : {static_cast<QObject *>(s_jellyfin), static_cast<QObject *>(s_videos), s_music.data(), s_weather.data()})
             if (search && search->property("searchOpen").toBool()) {
                 QMetaObject::invokeMethod(search, "searchSubmitted");
                 return QHttpServerResponse(QJsonObject{{"ok", true}});
@@ -1333,9 +1333,10 @@ QHttpServerResponse WebServer::remoteState() const
         // A video app's search page: the phone's keyboard types there too.
         state[QStringLiteral("search")] = QJsonObject{
             {"text", s_videos->searchText()}, {"searching", s_videos->searching()}, {"results", QJsonArray()}};
-    } else if (s_music && s_music->property("searchActive").toBool()) {
+    } else if (const QObject *page = s_music && s_music->property("searchActive").toBool() ? s_music.data()
+                                     : s_weather && s_weather->property("searchActive").toBool() ? s_weather.data() : nullptr) {
         state[QStringLiteral("search")] = QJsonObject{
-            {"text", s_music->property("searchText").toString()}, {"searching", false}, {"results", QJsonArray()}};
+            {"text", page->property("searchText").toString()}, {"searching", false}, {"results", QJsonArray()}};
     } else {
         state[QStringLiteral("search")] = QJsonValue::Null;
     }

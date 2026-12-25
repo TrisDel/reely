@@ -108,6 +108,12 @@ target_compile_definitions(test_music PRIVATE
 target_link_libraries(test_music PRIVATE Qt6::Network Qt6::Qml Qt6::DBus Qt6::Test PkgConfig::VA PkgConfig::MPV)
 add_test(NAME music COMMAND test_music)
 
+qt_add_executable(test_weather test_weather.cpp ../src/weather/Weather.h ../src/weather/Weather.cpp)
+target_include_directories(test_weather PRIVATE ../src)
+target_compile_definitions(test_weather PRIVATE REEL_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(test_weather PRIVATE Qt6::Network Qt6::Qml Qt6::Test)
+add_test(NAME weather COMMAND test_weather)
+
 qt_add_executable(test_games test_games.cpp ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp
     ../src/games/BoxArt.h ../src/games/BoxArt.cpp)
 target_include_directories(test_games PRIVATE ../src ../src/games)

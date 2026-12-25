@@ -56,6 +56,7 @@ private slots:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName("reely-test-music");   // settings of its own: tests run side by side
         qputenv("REEL_MUSIC_AO", "null");
         QSettings().clear();
         QDir(CoverArt::folder()).removeRecursively();
