@@ -1260,6 +1260,15 @@ QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) cons
         return jsonError("the remote isn't available", QHttpServerResponse::StatusCode::ServiceUnavailable);
     const QJsonObject body = bodyObject(request);
     const int count = body.value(QStringLiteral("count")).toInt(1);
+    // The search key on the phone's keyboard while the TV's search page is
+    // up: typing is done, on to the results. (As a plain Enter it pressed
+    // whatever letter was highlighted on the TV.)
+    if (body.value(QStringLiteral("key")).toString() == QLatin1String("enter"))
+        for (QObject *search : {static_cast<QObject *>(s_jellyfin), static_cast<QObject *>(s_videos)})
+            if (search && search->property("searchOpen").toBool()) {
+                QMetaObject::invokeMethod(search, "searchSubmitted");
+                return QHttpServerResponse(QJsonObject{{"ok", true}});
+            }
     if (!s_remote->press(body.value(QStringLiteral("key")).toString(), count))
         return jsonError("unknown key", QHttpServerResponse::StatusCode::BadRequest);
     return QHttpServerResponse(QJsonObject{{"ok", true}});

@@ -5,6 +5,15 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.26.1
+- YouTube's search results: the arrows now reach every result (they stopped
+  at the first). In the library's search, Up and Down now go between Movies,
+  Shows and Episodes, and through the recent searches.
+- Typing a search on the phone: the keyboard's search key now ends the
+  typing. The TV goes to the results and the phone is a remote again (it
+  pressed the highlighted letter on the TV instead).
+- The video apps' names always show under their tiles.
+
 ## 0.26.0
 YouTube on the home screen, the first of the video apps.
 - A second row of tiles on the TV's home screen, with **YouTube**: no

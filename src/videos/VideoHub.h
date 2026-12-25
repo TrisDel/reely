@@ -28,7 +28,8 @@ class VideoHub : public QObject
     Q_PROPERTY(bool refreshing READ refreshing NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)       // why nothing new came
     // The TV's search page (searchActive: it's open, the phone offers its keyboard).
-    Q_PROPERTY(bool searchActive MEMBER m_searchActive NOTIFY searchChanged)
+    Q_PROPERTY(bool searchActive MEMBER m_searchActive NOTIFY searchActiveChanged)
+    Q_PROPERTY(bool searchOpen MEMBER m_searchOpen NOTIFY searchActiveChanged)   // also when typing is done
     Q_PROPERTY(QString searchText READ searchText NOTIFY searchChanged)
     Q_PROPERTY(bool searching READ searching NOTIFY searchChanged)
     Q_PROPERTY(QString searchError READ searchError NOTIFY searchChanged)
@@ -92,6 +93,8 @@ signals:
     void appsChanged();
     void changed();
     void searchChanged();
+    void searchActiveChanged();
+    void searchSubmitted();              // the search key on the phone's keyboard: on to the results
     void channelLoaded(const QString &app, const QString &channelId, const QVariantList &videos, const QString &error);
     void playRequested(const QVariantMap &video);
 
@@ -124,6 +127,7 @@ private:
     QPointer<QObject> m_searchJob;
     int m_searchGen = 0;
     bool m_searchActive = false;
+    bool m_searchOpen = false;
     bool m_searching = false;
     QString m_searchText, m_searchError;
     QVariantList m_results;

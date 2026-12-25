@@ -32,17 +32,44 @@ FocusScope {
 
     function type(s) { text = (text + s).replace(/^\s+/, "") }
     function erase() { text = text.slice(0, -1) }
+
+    // The search key on the phone: on to the results (see VideoSearchView).
+    property bool wantResults: false
+    property bool submitted: false
+    function typing() {   // the phone may bring its keyboard up again
+        submitted = false
+        Library.searchActive = true
+    }
+    function showResults() {
+        if (!wantResults || Library.searching) return
+        wantResults = false
+        if (shelves.count === 0) { typing(); return }   // nothing found: another try
+        shelves.currentIndex = 0
+        shelves.forceActiveFocus()
+    }
+    Connections {
+        target: Library
+        function onSearchSubmitted() {
+            root.submitted = true
+            root.wantResults = true
+            Library.searchActive = false
+            root.showResults()
+        }
+        function onSearchChanged() { Qt.callLater(root.showResults) }
+    }
     function open(item) {
         Library.rememberSearch(text)
         root.openItem(item)
     }
 
     StackView.onActivated: {
+        Library.searchOpen = true
+        if (submitted && shelves.count > 0) { shelves.forceActiveFocus(); return }   // back from a film
         Library.searchActive = true
         keyboard.forceActiveFocus()
     }
-    StackView.onDeactivated: Library.searchActive = false
-    Component.onDestruction: Library.searchActive = false
+    StackView.onDeactivated: { Library.searchActive = false; Library.searchOpen = false }
+    Component.onDestruction: { Library.searchActive = false; Library.searchOpen = false }
     Component.onCompleted: Library.search("")
 
     // Letters from the phone (or a keyboard): wherever the focus is.
@@ -51,6 +78,8 @@ FocusScope {
             erase()
         } else if (event.text.length === 1 && event.text.charCodeAt(0) >= 32
                    && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+            if (submitted) { submitted = false; text = "" }
+            wantResults = false
             type(event.text.toLowerCase())
         } else if (Theme.isBack(event.key) && root.inResults) {
             keyboard.forceActiveFocus()   // back to typing first, then out
@@ -110,11 +139,12 @@ FocusScope {
     // ---- the keyboard ----------------------------------------------------
     LetterKeys {
         id: keyboard
+        onActiveFocusChanged: if (activeFocus) root.typing()
         x: Theme.margin
         anchors { top: field.bottom; topMargin: 56 * Theme.s }
         opacity: root.inResults ? 0.45 : 1
-        onTyped: s => root.type(s)
-        onErased: root.erase()
+        onTyped: s => { root.submitted = false; root.type(s) }
+        onErased: { root.submitted = false; root.erase() }
         onLeftToRight: root.toResults()
     }
 
@@ -144,6 +174,7 @@ FocusScope {
             }
             ListView {
                 id: recent
+                keyNavigationEnabled: true   // interactive:false would also turn off arrow keys
                 width: parent.width
                 height: contentHeight
                 interactive: false
@@ -202,6 +233,7 @@ FocusScope {
         // Results
         ListView {
             id: shelves
+            keyNavigationEnabled: true   // interactive:false would also turn off arrow keys
             anchors.fill: parent
             visible: root.text.length > 0
             model: root.shelvesModel

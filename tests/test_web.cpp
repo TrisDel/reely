@@ -949,6 +949,7 @@ private slots:
         auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
         QTemporaryDir dir;
         QFile::remove(VideoHub::storePath());
+        QFile::remove(VideoHub::cachePath());   // a channel list left by an earlier run
         QFile f(dir.filePath("yt-dlp"));
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write("#!/bin/sh\necho '{\"id\":\"abcdefghijk\",\"title\":\"Night train\",\"url\":\"https://www.youtube.com/watch?v=abcdefghijk\","
@@ -982,6 +983,16 @@ private slots:
         hub.setProperty("searchActive", true);
         QScopedPointer<QNetworkReply> state(request("/api/remote/state"));
         QVERIFY(json(state.data()).value("search").isObject());
+        // Its search key: on to the results, not a key press on the TV.
+        hub.setProperty("searchOpen", true);
+        RemoteControl remote(nullptr);
+        WebServer::setRemote(&remote);
+        QSignalSpy submitted(&hub, &VideoHub::searchSubmitted);
+        QScopedPointer<QNetworkReply> enter(request("/api/remote/key", "POST", R"({"key":"enter"})"));
+        QCOMPARE(code(enter.data()), 200);
+        QCOMPARE(submitted.size(), 1);
+        WebServer::setRemote(nullptr);
+        hub.setProperty("searchOpen", false);
         hub.setProperty("searchActive", false);
         // What's followed is in a backup.
         QScopedPointer<QNetworkReply> saved(request("/api/backup"));

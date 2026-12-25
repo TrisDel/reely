@@ -715,7 +715,7 @@
       <button class="round" id="searchDone" aria-label="Done"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></button></div>
     <div class="sheetbody">
       <label class="searchfield"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
-        <input type="search" id="searchInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Movies, shows, episodes" enterkeyhint="search"></label>
+        <input type="search" id="searchInput" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Type to search" enterkeyhint="search"></label>
       <div id="searchResults"></div>
     </div>
   </section>
@@ -1433,8 +1433,13 @@ $("searchInput").addEventListener("input", () => {
   searchTyped = now
   clearTimeout(pollTimer); pollTimer = setTimeout(poll, 600)
 })
-// Enter only puts the phone's keyboard away (on the TV it would press a key).
-$("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("searchInput").blur() } })
+// Enter: typing is done. The TV goes on to its results, this becomes the
+// remote again.
+$("searchInput").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return
+  e.preventDefault(); $("searchInput").blur(); $("searchSheet").hidden = true
+  key("enter")
+})
 for (const id of ["searchDone", "searchScrim"])
   $(id).addEventListener("click", () => { $("searchSheet").hidden = true })
 

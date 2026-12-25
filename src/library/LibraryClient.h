@@ -53,6 +53,8 @@ class LibraryClient : public QObject
     Q_PROPERTY(bool searching READ searching NOTIFY searchChanged)
     // True while the search page is on screen (the phone opens its keyboard).
     Q_PROPERTY(bool searchActive READ searchActive WRITE setSearchActive NOTIFY searchActiveChanged)
+    // The page is up, also when typing is done (searchSubmitted).
+    Q_PROPERTY(bool searchOpen MEMBER m_searchOpen NOTIFY searchActiveChanged)
     Q_PROPERTY(QStringList recentSearches READ recentSearches NOTIFY recentSearchesChanged)
     // Audio/subtitle language settings from the user's Jellyfin profile.
     Q_PROPERTY(QVariantMap playbackPreferences READ playbackPreferences NOTIFY playbackPreferencesChanged)
@@ -182,6 +184,7 @@ signals:
     void playbackPreferencesChanged();
     void searchChanged();
     void searchActiveChanged();
+    void searchSubmitted();   // the search key on the phone's keyboard: on to the results
     void recentSearchesChanged();
     void openRequested(const QString &itemId);
     // The phone app's Play (PhoneLibrary): play this item on the TV now.
@@ -226,6 +229,7 @@ private:
     int m_searchGen = 0;
     int m_searchPending = 0;
     bool m_searchActive = false;
+    bool m_searchOpen = false;
     QTimer m_searchTimer;
 
     QString m_deviceId, m_deviceName;

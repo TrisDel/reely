@@ -240,7 +240,8 @@ FocusScope {
                     horizontalCenter: parent.horizontalCenter
                 }
                 spacing: 4 * Theme.s
-                opacity: tileFocused ? 1 : 0
+                // The video apps' names always show: their icons are reely's own.
+                opacity: tileFocused || modelData.video ? 1 : 0
                 Behavior on opacity {
                     enabled: tiles.launcher.entered
                     NumberAnimation { duration: Theme.fast }
@@ -255,6 +256,7 @@ FocusScope {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: sub.length > 0
+                    opacity: tileFocused ? 1 : 0
                     text: sub
                     color: Theme.textDim
                     font.pixelSize: 20 * Theme.s
