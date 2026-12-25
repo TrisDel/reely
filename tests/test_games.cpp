@@ -301,6 +301,37 @@ private slots:
         QCOMPARE(BoxArt::bestMatch("mario-final.sfc", names), QString());
     }
 
+    // Names as people have them, against real names of the box art project.
+    void boxArtLooseNames()
+    {
+        const QStringList names{"Pokemon - Red Version (USA, Europe) (SGB Enhanced)", "Pokemon - Blue Version (USA, Europe) (SGB Enhanced)",
+            "Pokemon - FireRed Version (USA, Europe)", "Legend of Zelda, The - Link's Awakening (USA, Europe)", "Legend of Zelda, The (USA)",
+            "Zelda II - The Adventure of Link (USA)", "Zelda II - Amida's Curse", "Super Mario Land 2 - 6 Golden Coins (USA, Europe)",
+            "Super Mario Land 2 DX [Hack by toruzz]", "Super Mario Land (World)", "Mega Man 2 (USA)", "Mega Man X (USA)",
+            "Castlevania II - Belmont's Revenge (USA, Europe)", "Sonic _ Knuckles (World)", "Super Mario World (Europe)",
+            "Super Mario World (USA)", "Wario Land II (USA, Europe)", "Final Fantasy VI (USA) [T-En by Somebody]", "Final Fantasy VI (Japan)"};
+        const QList<std::pair<QString, QString>> want{
+            {"Pokemon Red.gb", names[0]}, {"Pokemon Blue (UE) [S][!].gb", names[1]}, {"1636 - Pokemon Fire Red (U)(Squirrels).gba", names[2]},
+            {"Zelda - Links Awakening.gb", names[3]}, {"Zelda.nes", names[4]}, {"zelda 2.nes", names[5]},
+            {"Super Mario Land 2.gb", names[7]}, {"Super Mario Land.gb", names[9]}, {"Mega Man.nes", {}}, {"Mega Man 2.nes", names[10]},
+            {"Castlevania 2.gb", names[12]}, {"Sonic & Knuckles.md", names[13]}, {"Super Mario World.smc", names[15]},
+            {"Super Mario World (E).smc", names[15]}, {"Wario Land.gb", {}}, {"Pokemon.gb", {}}, {"Final Fantasy VI.smc", names[18]}};
+        for (const auto &[rom, name] : want)
+            QCOMPARE(std::pair(rom, BoxArt::bestMatch(rom, names)), std::pair(rom, name));
+    }
+
+    void boxArtChecksums()
+    {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("a.gb"), "123456789");
+        QCOMPARE(BoxArt::checksums(dir.filePath("a.gb")), QStringList{"CBF43926"});
+        writeFile(dir.filePath("a.nes"), QByteArray("NES\x1a") + QByteArray(12, '\0') + "123456789");
+        QCOMPARE(BoxArt::checksums(dir.filePath("a.nes")).last(), QStringLiteral("CBF43926"));
+        writeFile(dir.filePath("a.smc"), QByteArray(1536, 'x'));                       // a copier's header
+        QCOMPARE(BoxArt::checksums(dir.filePath("a.smc")).size(), 2);
+        QVERIFY(BoxArt::checksums(dir.filePath("nothere")).isEmpty());
+    }
+
     void boxArtFromTheServer()
     {
         QStandardPaths::setTestModeEnabled(true);
@@ -314,6 +345,19 @@ private slots:
         for (const char *n : {"Star Courier (USA)", "Star Courier (Japan)", "Legend of Moss, The (Europe)",
                               "Crystal Keep (Europe)", "Crystal Keep (USA) (Beta)", "Tom _ Jerry (USA)"})
             QVERIFY(img.save(boxes + "/" + QString::fromLatin1(n) + ".png"));
+        // The list of games by checksum ("123456789" is CBF43926), and GitHub:
+        // another console's pictures, which the first server doesn't have; one
+        // is only a pointer to the other's name.
+        QDir().mkpath(site.filePath("db"));
+        writeFile(site.filePath("db/Nintendo - Super Nintendo Entertainment System.dat"),
+                  "game (\n\tname \"Star Courier (Japan)\"\n\trom ( name \"Star Courier (Japan).sfc\" size 9 crc CBF43926 md5 00 )\n)\n");
+        const QString hub = "libretro-thumbnails/Sega_-_Mega_Drive_-_Genesis";
+        QDir().mkpath(site.filePath("repos/" + hub + "/git/trees"));
+        writeFile(site.filePath("repos/" + hub + "/git/trees/master:Named_Boxarts"),
+                  R"({"tree":[{"path":"Blue Hog (USA).png"},{"path":"Blue Hog (World).png"}]})");
+        QDir().mkpath(site.filePath(hub + "/master/Named_Boxarts"));
+        QVERIFY(img.save(site.filePath(hub + "/master/Named_Boxarts/Blue Hog (World).png")));
+        writeFile(site.filePath(hub + "/master/Named_Boxarts/Blue Hog (USA).png"), "Blue Hog (World).png");
         QProcess server;
         server.start("python3", {"-u", "-m", "http.server", "0", "--bind", "127.0.0.1", "--directory", site.path()});
         QVERIFY(server.waitForStarted());
@@ -329,13 +373,22 @@ private slots:
         }
         QVERIFY2(port > 0, out.constData());
         qputenv("REEL_BOXART_URL", QStringLiteral("http://127.0.0.1:%1").arg(port).toUtf8());
+        qputenv("REEL_BOXART_GITHUB", qgetenv("REEL_BOXART_URL"));
         qputenv("REEL_BOXART_DIR", art.path().toUtf8());
         qputenv("REEL_GAMES_DIR", games.path().toUtf8());
         qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
         writeFile(cores.filePath("snes9x_libretro.so"));
+        writeFile(cores.filePath("genesisplusgx_libretro.so"));
+        QDir().mkpath(games.filePath("genesis"));
+        writeFile(games.filePath("genesis/blue hog.md"));
+        // Looked for by an older reely, which found nothing: again.
+        QDir().mkpath(art.filePath("genesis"));
+        writeFile(art.filePath("genesis/blue hog.md.none"), "");
+        QCOMPARE(BoxArt::state("genesis", "blue hog.md"), QStringLiteral("pending"));
         QDir().mkpath(games.filePath("snes"));
         for (const char *n : {"star courier.sfc", "the legend of moss.sfc", "Crystal Keep (USA).smc", "mario-final.sfc"})
             writeFile(games.filePath("snes/" + QString::fromLatin1(n)));
+        writeFile(games.filePath("snes/zz-unknown-name.sfc"), "123456789");
         // the cached list from an earlier test run would hide the fetch
         QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/reely/boxart-index").removeRecursively();
 
@@ -346,8 +399,12 @@ private slots:
         // (Europe's box, not the USA beta's)
         QCOMPARE(QImage(BoxArt::pathFor("snes", "Crystal Keep (USA).smc")).size(), QSize(30, 40));
         QTRY_COMPARE_WITH_TIMEOUT(BoxArt::state("snes", "mario-final.sfc"), QStringLiteral("none"), 10000);
+        // By its contents, whatever it's called; and from GitHub.
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(BoxArt::pathFor("snes", "zz-unknown-name.sfc")), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(BoxArt::pathFor("genesis", "blue hog.md")), 10000);
+        QVERIFY(!QFile::exists(art.filePath("genesis/blue hog.md.none")));
         // The shelves carry it.
-        QTRY_VERIFY(library.systems().size() == 1
+        QTRY_VERIFY(library.systems().size() == 2
                     && library.systems().at(0).toMap().value("roms").toList().at(2).toMap().value("art").toString().startsWith("file:"));
         const QVariantMap rom = library.systems().at(0).toMap().value("roms").toList().at(0).toMap();
         QCOMPARE(rom.value("title").toString(), QStringLiteral("Crystal Keep"));   // no "(USA)"
@@ -378,7 +435,7 @@ private slots:
 
         server.kill();
         server.waitForFinished();
-        for (const char *v : {"REEL_BOXART_DIR", "REEL_GAMES_DIR", "REEL_LIBRETRO_DIR"})
+        for (const char *v : {"REEL_BOXART_GITHUB", "REEL_BOXART_DIR", "REEL_GAMES_DIR", "REEL_LIBRETRO_DIR"})
             qunsetenv(v);
         qputenv("REEL_BOXART_URL", "http://127.0.0.1:9");
     }

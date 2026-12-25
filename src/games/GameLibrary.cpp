@@ -9,6 +9,7 @@
 #endif
 
 #include <QDateTime>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -219,7 +220,7 @@ QVariantMap GameLibrary::romEntry(const System &system, const QString &file) con
         title = base;
     const QString art = BoxArt::state(system.id, file);
     if (art == QLatin1String("pending"))
-        m_art->want(system.id, file);
+        m_art->want(system.id, file, gamesRoot().filePath(system.folder + QLatin1Char('/') + file));
     static const QHash<QString, QString> shortNames{
         {QStringLiteral("nes"), QStringLiteral("NES")}, {QStringLiteral("snes"), QStringLiteral("SNES")},
         {QStringLiteral("gb"), QStringLiteral("Game Boy")}, {QStringLiteral("gba"), QStringLiteral("Game Boy Advance")},
@@ -523,8 +524,33 @@ void GameLibrary::writeControllerProfile(const QString &dir) const
                    "input_up_btn = \"8\"\ninput_down_btn = \"9\"\ninput_left_btn = \"10\"\ninput_right_btn = \"11\"\n");
         file.commit();
     }
-    // Real controllers keep the profiles the system has (if it ships any;
-    // RetroArch's built-in ones apply otherwise): linked in, one by one.
+    // Real controllers (PlayStation, Xbox, Switch Pro...): RetroArch's own
+    // layouts, which Debian doesn't have. Written out once per version.
+    QFile all(QStringLiteral(":/qt/qml/Reely/data/controllers.txt"));
+    QFile mark(udev + QStringLiteral("/.from-reely"));
+    const QByteArray version = QCoreApplication::applicationVersion().toUtf8();
+    if (!(mark.open(QIODevice::ReadOnly) && mark.readAll() == version) && all.open(QIODevice::ReadOnly)) {
+        mark.close();
+        QFile f;                                    // "@@name", then its lines
+        for (QByteArray line = all.readLine(); !line.isEmpty(); line = all.readLine()) {
+            if (line.startsWith("@@")) {
+                const QString name = QString::fromUtf8(line.mid(2)).trimmed();
+                f.close();
+                f.setFileName(udev + QLatin1Char('/') + name);
+                if (!name.endsWith(QLatin1String(".cfg")) || !isPlainName(name))
+                    continue;
+                f.remove();                         // maybe a link
+                if (!f.open(QIODevice::WriteOnly))
+                    qWarning("reely: couldn't write the layout of %s", qPrintable(name));
+            } else if (f.isOpen()) {
+                f.write(line);
+            }
+        }
+        f.close();
+        if (mark.open(QIODevice::WriteOnly))
+            mark.write(version);
+    }
+    // And the system's, if it does ship some: linked in, one by one.
     for (const char *system : {"/usr/share/libretro/autoconfig/udev", "/usr/share/retroarch/autoconfig/udev"}) {
         const QDir from(QString::fromLatin1(system));
         if (!from.exists())

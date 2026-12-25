@@ -4,12 +4,17 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+#include <algorithm>
+#include <array>
 
 namespace {
 
@@ -17,6 +22,31 @@ QString baseUrl()
 {
     const QByteArray u = qgetenv("REEL_BOXART_URL");
     return u.isEmpty() ? QStringLiteral("https://thumbnails.libretro.com") : QString::fromUtf8(u);
+}
+
+// The same project on GitHub, for when that server is away ("": none).
+QString githubUrl(const QString &rest, bool api)
+{
+    const QByteArray u = qgetenv("REEL_BOXART_GITHUB");
+    if (!u.isEmpty())
+        return QString::fromUtf8(u) + rest;
+    if (qEnvironmentVariableIsSet("REEL_BOXART_URL"))
+        return {};
+    return (api ? QStringLiteral("https://api.github.com") : QStringLiteral("https://raw.githubusercontent.com")) + rest;
+}
+
+QString repoOf(const QString &folder)
+{
+    return QStringLiteral("libretro-thumbnails/") + QString(folder).replace(QLatin1Char(' '), QLatin1Char('_'));
+}
+
+QString databaseUrl(const QString &folder)
+{
+    const QByteArray u = qgetenv("REEL_GAMEDB_URL");
+    const QString base = !u.isEmpty() ? QString::fromUtf8(u)
+                       : qEnvironmentVariableIsSet("REEL_BOXART_URL") ? baseUrl() + QStringLiteral("/db")
+                       : QStringLiteral("https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro");
+    return base + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder)) + QStringLiteral(".dat");
 }
 
 QString indexDir()
@@ -32,15 +62,116 @@ QString fileSafe(QString name)
 }
 
 constexpr qint64 kIndexDays = 7;
+constexpr qint64 kDatabaseDays = 30;
 constexpr qint64 kRetryDays = 14;
+// In a .none file: which version of the looking up found nothing. Another
+// one (or an older reely's empty file) is looked up again.
+constexpr char kLooked[] = "2", kLookedByNameOnly[] = "2 by name";
 constexpr int kMaxPicture = 4 * 1024 * 1024;
 
 QString regionOf(const QString &name)
 {
+    const QString tags = name.mid(name.indexOf(QLatin1Char('(')));     // not Super Mario World's
     for (const char *r : {"USA", "World", "Europe", "Japan"})
-        if (name.contains(QLatin1String(r)))
+        if (name.contains(QLatin1Char('(')) && tags.contains(QLatin1String(r)))
             return QString::fromLatin1(r);
     return {};
+}
+
+// Looked for, found nothing, and too soon to look again.
+bool lookedLately(const QString &noneFile)
+{
+    QFile f(noneFile);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray how = f.readAll();
+    const qint64 days = QFileInfo(noneFile).lastModified().daysTo(QDateTime::currentDateTime());
+    return (how == kLooked && days < kRetryDays) || (how == kLookedByNameOnly && days < 1);
+}
+
+// The words of a name that say which game it is: small letters without
+// accents, no brackets, articles, "and" or "version", and II as 2.
+QStringList gameWords(QString s)
+{
+    static const QRegularExpression ext(QStringLiteral("\\.(nes|fds|sfc|smc|gb|gbc|gba|md|bin|gen|smd|png)$"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression brackets(QStringLiteral("\\([^)]*\\)|\\[[^\\]]*\\]"));
+    static const QRegularExpression number(QStringLiteral("^\\d{3,4}\\s*-\\s*"));      // "0001 - Name"
+    static const QRegularExpression release(QStringLiteral("^v\\d+$"));
+    static const QSet<QString> small{QStringLiteral("the"), QStringLiteral("a"), QStringLiteral("an"),
+                                     QStringLiteral("and"), QStringLiteral("version")};
+    static const QHash<QString, QString> roman{{"ii", "2"}, {"iii", "3"}, {"iv", "4"}, {"v", "5"}, {"vi", "6"},
+                                               {"vii", "7"}, {"viii", "8"}, {"ix", "9"}};
+    s.remove(ext).remove(brackets).remove(number);
+    QString flat;
+    const QString apart = s.normalized(QString::NormalizationForm_KD);
+    for (const QChar c : apart) {
+        if (c == QLatin1Char('\'') || c == QChar(0x2019) || c.category() == QChar::Mark_NonSpacing)
+            continue;                                // Link's = Links, é = e
+        flat += c.unicode() < 128 && c.isLetterOrNumber() ? c.toLower() : QLatin1Char(' ');
+    }
+    QStringList out;
+    for (const QString &w : flat.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        if (!small.contains(w) && !release.match(w).hasMatch())
+            out << roman.value(w, w);
+    return out;
+}
+
+bool isNumber(const QString &w)
+{
+    bool ok = false;
+    w.toInt(&ok);
+    return ok;
+}
+
+// How well a picture's name fits what's wanted: 0 not at all, 1000 the same.
+int fit(const QStringList &want, const QString &wantJoined, const QStringList &have, const QString &haveJoined)
+{
+    if (want == have)
+        return 1000;
+    if (wantJoined == haveJoined)
+        return 950;                                  // Fire Red, FireRed
+    // Everything wanted is there, in order, with more around it.
+    int at = 0, extra = 0;
+    for (int i = 0; i < have.size(); ++i) {
+        if (at < want.size() && have.at(i) == want.at(at)) {
+            ++at;
+            continue;
+        }
+        // Another number is another game: Mega Man isn't Mega Man 2, or X.
+        if ((isNumber(have.at(i)) || have.at(i) == QLatin1String("x")) && (at < want.size() || (i > 0 && have.at(i - 1) == want.last() && !isNumber(want.last()))))
+            return 0;
+        ++extra;
+    }
+    if (at == want.size()) {
+        if (want.size() == 1) {                      // one word says little; "Zelda" will do
+            for (const QString &w : have)
+                if (w != want.first() && w != QLatin1String("legend") && w != QLatin1String("of"))
+                    return 0;
+        }
+        return extra <= 6 ? 800 - 40 * extra : 0;
+    }
+    if (wantJoined.size() >= 8 && haveJoined.startsWith(wantJoined) && !haveJoined.at(wantJoined.size()).isDigit())
+        return qMax(0, 700 - 10 * int(haveJoined.size() - wantJoined.size()));
+    return 0;
+}
+
+quint32 crc32(const QByteArray &data, qsizetype from)
+{
+    static const auto table = [] {
+        std::array<quint32, 256> t{};
+        for (quint32 i = 0; i < 256; ++i) {
+            quint32 c = i;
+            for (int k = 0; k < 8; ++k)
+                c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[i] = c;
+        }
+        return t;
+    }();
+    quint32 c = 0xFFFFFFFFu;
+    for (qsizetype i = from; i < data.size(); ++i)
+        c = table[(c ^ quint8(data.at(i))) & 0xFF] ^ (c >> 8);
+    return ~c;
 }
 
 } // namespace
@@ -69,7 +200,7 @@ QString BoxArt::state(const QString &system, const QString &romFile)
     const QString png = pathFor(system, romFile);
     if (QFile::exists(png))
         return QStringLiteral("found");
-    if (QFile::exists(png.chopped(4) + QStringLiteral(".keep")) || QFile::exists(png.chopped(4) + QStringLiteral(".none")))
+    if (QFile::exists(png.chopped(4) + QStringLiteral(".keep")) || lookedLately(png.chopped(4) + QStringLiteral(".none")))
         return QStringLiteral("none");
     return QStringLiteral("pending");
 }
@@ -119,39 +250,101 @@ QString BoxArt::normalized(const QString &name)
     return s.simplified();
 }
 
-QString BoxArt::bestMatch(const QString &romFile, const QStringList &names)
+BoxArt::Names::Names(const QStringList &list)
+    : names(list)
+    , all(list.cbegin(), list.cend())
+{
+    words.reserve(names.size());
+    joined.reserve(names.size());
+    for (const QString &name : names) {
+        words << gameWords(name);
+        joined << words.constLast().join(QString());
+    }
+}
+
+QString BoxArt::Names::find(const QString &romFile) const
 {
     const QString base = QFileInfo(romFile).completeBaseName();
-    if (names.contains(base))
+    if (all.contains(base))
         return base;
-    if (names.contains(fileSafe(base)))
+    if (all.contains(fileSafe(base)))
         return fileSafe(base);
-    const QString want = normalized(base);
+    const QStringList want = gameWords(base);
     if (want.isEmpty())
         return {};
-    const QString ownRegion = regionOf(base);
-    static const QRegularExpression unwanted(QStringLiteral("\\((Beta|Proto|Demo|Sample|Pirate|Unl|Hack)[^)]*\\)"),
-                                             QRegularExpression::CaseInsensitiveOption);
-    QString best;
-    int bestScore = -1;
-    for (const QString &name : names) {
-        if (normalized(name) != want)
-            continue;
-        int score = 0;
+    const QString wantJoined = want.join(QString()), ownRegion = regionOf(base);
+    static const QRegularExpression unfinished(QStringLiteral("\\((Beta|Proto|Demo|Sample|Pirate|Hack)[^)]*\\)"),
+                                               QRegularExpression::CaseInsensitiveOption);
+    qsizetype best = -1;
+    int bestScore = 0;
+    for (qsizetype i = 0; i < names.size(); ++i) {
+        int fits = fit(want, wantJoined, words.at(i), joined.at(i));
+        const QString &name = names.at(i);
+        // Fans' hacks and translations have [remarks], or no region at all:
+        // only when there's nothing official.
+        if (fits > 0 && (name.contains(QLatin1Char('[')) || !name.contains(QLatin1Char('('))))
+            fits = qMax(1, fits - 400);
+        if (fits == 0 || unfinished.match(name).hasMatch())
+            continue;       // a beta's box for the real game: never
         const QString region = regionOf(name);
-        if (!ownRegion.isEmpty() && region == ownRegion)
-            score += 100;
-        score += region == QLatin1String("USA") ? 40 : region == QLatin1String("World") ? 30
-               : region == QLatin1String("Europe") ? 20 : region == QLatin1String("Japan") ? 10 : 0;
-        if (unwanted.match(name).hasMatch())
-            score -= 200;   // a beta's box for the real game: never
-        score -= int(name.size() / 8);   // fewer extra tags
+        const int score = fits * 1000 + (!ownRegion.isEmpty() && region == ownRegion ? 500 : 0)
+            + (region == QLatin1String("USA") ? 400 : region == QLatin1String("World") ? 300
+               : region == QLatin1String("Europe") ? 200 : region == QLatin1String("Japan") ? 100 : 0)
+            - (name.contains(QLatin1String("(Unl")) ? 90 : 0) - int(name.size() / 4);   // fewer extra tags
         if (score > bestScore) {
             bestScore = score;
-            best = name;
+            best = i;
         }
     }
-    return best;
+    return best < 0 ? QString() : names.at(best);
+}
+
+QString BoxArt::bestMatch(const QString &romFile, const QStringList &names)
+{
+    return Names(names).find(romFile);
+}
+
+const BoxArt::Names &BoxArt::names(const QString &folder)
+{
+    std::shared_ptr<Names> &n = m_names[folder];
+    if (!n)
+        n = std::make_shared<Names>(index(folder));
+    return *n;
+}
+
+QStringList BoxArt::checksums(const QString &path)
+{
+    QFile f(path);
+    if (f.size() > 64 * 1024 * 1024 || !f.open(QIODevice::ReadOnly))
+        return {};
+    const QByteArray data = f.readAll();
+    const auto text = [&data](qsizetype from) {
+        return QStringLiteral("%1").arg(crc32(data, from), 8, 16, QLatin1Char('0')).toUpper();
+    };
+    QStringList out{text(0)};
+    if (data.startsWith("NES\x1a"))
+        out << text(16);
+    else if (data.size() % 1024 == 512)          // a copier's header (.smc)
+        out << text(512);
+    return out;
+}
+
+// What this ROM officially is, by its contents.
+QString BoxArt::officialName(const Job &job, const QStringList &folders)
+{
+    const QStringList sums = checksums(job.path);
+    for (const QString &folder : sums.isEmpty() ? QStringList() : folders) {
+        QFile f(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".crc"));
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        const QByteArray list = '\n' + f.readAll();
+        for (const QString &sum : sums) {
+            const qsizetype at = list.indexOf('\n' + sum.toLatin1() + '\t');
+            if (at >= 0)
+                return QString::fromUtf8(list.mid(at + 10, list.indexOf('\n', at + 10) - at - 10));
+        }
+    }
+    return {};
 }
 
 QStringList BoxArt::search(const QString &system, const QString &query, int count, bool *loading)
@@ -218,55 +411,106 @@ bool BoxArt::needsIndex(const QString &folder) const
 
 // The folder's listing (an HTML index of .png files), boiled down to names
 // and kept a week: a few thousand names per console.
-void BoxArt::fetchIndex(const QString &folder, const std::function<void()> &then)
+void BoxArt::fetchIndex(const QString &folder, const std::function<void()> &then, bool github)
 {
     m_indexTried.insert(folder, QDateTime::currentDateTimeUtc());
-    QNetworkRequest req(QUrl(baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder))
-                             + QStringLiteral("/Named_Boxarts/")));
+    const QString other = githubUrl(QStringLiteral("/repos/") + repoOf(folder) + QStringLiteral("/git/trees/master:Named_Boxarts"), true);
+    QNetworkRequest req(QUrl(github ? other : baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder))
+                                              + QStringLiteral("/Named_Boxarts/")));
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("reely"));   // GitHub wants one
     QNetworkReply *reply = m_nam->get(req);
-    connect(reply, &QNetworkReply::finished, this, [reply, folder, then] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, folder, then, github, other] {
         reply->deleteLater();
+        QStringList names;
         if (reply->error() != QNetworkReply::NoError) {
             qInfo("reely: box art: couldn't list %s: %s", qPrintable(folder), qPrintable(reply->errorString()));
+        } else if (github) {
+            for (const QJsonValue &v : QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("tree")).toArray())
+                if (const QString path = v.toObject().value(QStringLiteral("path")).toString(); path.endsWith(QLatin1String(".png")))
+                    names << path.chopped(4);
         } else {
             static const QRegularExpression href(QStringLiteral("href=\"([^\"/?]+)\\.png\""),
                                                  QRegularExpression::CaseInsensitiveOption);
-            QStringList names;
             auto it = href.globalMatch(QString::fromUtf8(reply->readAll()));
             while (it.hasNext())
                 names << QUrl::fromPercentEncoding(it.next().captured(1).toUtf8())
                              .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-            names.removeDuplicates();
-            if (!names.isEmpty()) {
-                QDir().mkpath(indexDir());
-                QSaveFile f(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".txt"));
-                if (f.open(QIODevice::WriteOnly)) {
-                    f.write(names.join(QLatin1Char('\n')).toUtf8());
-                    f.commit();
-                }
-                qInfo("reely: box art: %lld pictures listed for %s", qlonglong(names.size()), qPrintable(folder));
+        }
+        names.removeDuplicates();
+        if (names.isEmpty() && !github && !other.isEmpty()) {
+            fetchIndex(folder, then, true);
+            return;
+        }
+        if (!names.isEmpty()) {
+            QDir().mkpath(indexDir());
+            QSaveFile f(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".txt"));
+            if (f.open(QIODevice::WriteOnly)) {
+                f.write(names.join(QLatin1Char('\n')).toUtf8());
+                f.commit();
             }
+            m_names.remove(folder);
+            qInfo("reely: box art: %lld pictures listed for %s%s", qlonglong(names.size()), qPrintable(folder), github ? " (GitHub)" : "");
         }
         if (then)
             then();
     });
 }
 
-void BoxArt::want(const QString &system, const QString &romFile)
+bool BoxArt::needsDatabase(const QString &folder) const
+{
+    const QFileInfo kept(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".crc"));
+    if (kept.exists() && kept.lastModified().daysTo(QDateTime::currentDateTime()) < kDatabaseDays)
+        return false;
+    return !(m_databaseTried.contains(folder) && m_databaseTried.value(folder).secsTo(QDateTime::currentDateTimeUtc()) < 600);
+}
+
+// The console's games by checksum, boiled down to "checksum<tab>name".
+void BoxArt::fetchDatabase(const QString &folder, const std::function<void()> &then)
+{
+    m_databaseTried.insert(folder, QDateTime::currentDateTimeUtc());
+    QNetworkReply *reply = m_nam->get(QNetworkRequest(QUrl(databaseUrl(folder))));
+    connect(reply, &QNetworkReply::finished, this, [reply, folder, then] {
+        reply->deleteLater();
+        QByteArray out, name;
+        if (reply->error() != QNetworkReply::NoError)
+            qInfo("reely: box art: no list of games for %s: %s", qPrintable(folder), qPrintable(reply->errorString()));
+        else
+            for (QByteArray line : reply->readAll().split('\n')) {
+                line = line.trimmed();
+                if (line.startsWith("name \"")) {
+                    name = line.mid(6, line.lastIndexOf('"') - 6);
+                } else if (line.startsWith("rom (")) {
+                    const qsizetype at = line.lastIndexOf(" crc ");
+                    if (at > 0 && !name.isEmpty())
+                        out += line.mid(at + 5, 8).toUpper() + '\t' + name + '\n';
+                }
+            }
+        if (!out.isEmpty()) {
+            QDir().mkpath(indexDir());
+            QSaveFile f(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".crc"));
+            if (f.open(QIODevice::WriteOnly)) {
+                f.write(out);
+                f.commit();
+            }
+        }
+        then();
+    });
+}
+
+void BoxArt::want(const QString &system, const QString &romFile, const QString &path)
 {
     if (folders(system, romFile).isEmpty())
         return;
     const QString png = pathFor(system, romFile);
     if (QFile::exists(png) || QFile::exists(png.chopped(4) + QStringLiteral(".keep")))
         return;
-    const QFileInfo none(png.chopped(4) + QStringLiteral(".none"));
-    if (none.exists() && none.lastModified().daysTo(QDateTime::currentDateTime()) < kRetryDays)
+    if (lookedLately(png.chopped(4) + QStringLiteral(".none")))
         return;
     for (const Job &j : std::as_const(m_queue))
         if (j.system == system && j.romFile == romFile)
             return;
-    m_queue.append({system, romFile, QString()});
+    m_queue.append({system, romFile, QString(), path});
     if (!m_busy)
         QMetaObject::invokeMethod(this, &BoxArt::next, Qt::QueuedConnection);
 }
@@ -287,58 +531,100 @@ void BoxArt::next()
             return;
         }
     }
-    const Job job = m_queue.takeFirst();
-    QStringList candidates;
-    QString chosen = job.pictureName;
-    QStringList folderOrder;
-    for (const QString &folder : order) {
-        const QStringList names = index(folder);
-        if (chosen.isEmpty()) {
-            const QString m = bestMatch(job.romFile, names);
-            if (!m.isEmpty()) {
-                chosen = m;
-                folderOrder = {folder};
-            }
-        } else if (names.contains(chosen)) {
-            folderOrder = {folder};
+    // Not by exactly its name: then by what's in it.
+    const auto named = [this, &order](const Job &j) {
+        const QString base = QFileInfo(j.romFile).completeBaseName();
+        return std::any_of(order.cbegin(), order.cend(), [&](const QString &f) {
+            return names(f).all.contains(base) || names(f).all.contains(fileSafe(base));
+        });
+    };
+    const Job &first = m_queue.constFirst();
+    const bool byContents = first.pictureName.isEmpty() && !first.path.isEmpty() && !named(first);
+    for (const QString &folder : byContents ? order : QStringList()) {
+        if (needsDatabase(folder)) {
+            m_busy = true;
+            fetchDatabase(folder, [this] {
+                m_busy = false;
+                next();
+            });
+            return;
         }
-        candidates << names;
     }
+    const Job job = m_queue.takeFirst();
+    QString chosen = job.pictureName;
+    QStringList from;                       // the folders to get it from
+    bool listed = false;
+    const QString official = byContents ? officialName(job, order) : QString();
+    for (const QString &name : {official, job.romFile}) {
+        for (const QString &folder : order) {
+            listed = listed || !names(folder).names.isEmpty();
+            if (!job.pictureName.isEmpty()) {
+                if (names(folder).all.contains(chosen) && !from.contains(folder))
+                    from << folder;
+            } else if (chosen.isEmpty() && !name.isEmpty()) {
+                // (.rom: an official name may hold dots)
+                chosen = names(folder).find(name == official ? name + QStringLiteral(".rom") : name);
+                if (!chosen.isEmpty())
+                    from << folder;
+            }
+        }
+    }
+    const bool last = m_queue.isEmpty();
     if (chosen.isEmpty()) {
-        if (!candidates.isEmpty()) {   // listed, and nothing fits: remember for a while
+        if (listed) {   // nothing fits: remember for a while
             const QString none = pathFor(job.system, job.romFile).chopped(4) + QStringLiteral(".none");
             QDir().mkpath(QFileInfo(none).absolutePath());
+            const bool contents = std::any_of(order.cbegin(), order.cend(), [](const QString &folder) {
+                return QFile::exists(indexDir() + QLatin1Char('/') + folder + QStringLiteral(".crc"));
+            });
             QFile f(none);
             if (f.open(QIODevice::WriteOnly))
-                f.close();
+                f.write(contents ? kLooked : kLookedByNameOnly);
+            f.close();
+            qInfo("reely: box art for %s: nothing fits%s%s", qPrintable(job.romFile), official.isEmpty() ? "" : ", it is ", qPrintable(official));
             emit artChanged(job.system, job.romFile);
         }
+        if (last)
+            m_names.clear();
         QMetaObject::invokeMethod(this, &BoxArt::next, Qt::QueuedConnection);
         return;
     }
-    if (folderOrder.isEmpty())
-        folderOrder = order;
-    download({job.system, job.romFile, chosen}, folderOrder);
+    if (last)
+        m_names.clear();                    // a megabyte or two, until the next time
+    QStringList urls;
+    const QString file = QString::fromUtf8(QUrl::toPercentEncoding(fileSafe(chosen))) + QStringLiteral(".png");
+    for (const QString &folder : from.isEmpty() ? order : from) {
+        urls << baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder)) + QStringLiteral("/Named_Boxarts/") + file;
+        if (const QString other = githubUrl(QLatin1Char('/') + repoOf(folder) + QStringLiteral("/master/Named_Boxarts/") + file, false); !other.isEmpty())
+            urls << other;
+    }
+    download({job.system, job.romFile, chosen, job.path}, urls);
 }
 
-void BoxArt::download(const Job &job, const QStringList &folderOrder)
+void BoxArt::download(const Job &job, const QStringList &urls)
 {
     m_busy = true;
-    const QString url = baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folderOrder.constFirst()))
-                      + QStringLiteral("/Named_Boxarts/") + QString::fromUtf8(QUrl::toPercentEncoding(fileSafe(job.pictureName)))
-                      + QStringLiteral(".png");
+    const QString url = urls.constFirst();
     QNetworkRequest req{QUrl(url)};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *reply = m_nam->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, job, folderOrder] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, job, urls, url] {
         reply->deleteLater();
         m_busy = false;
         const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->read(kMaxPicture + 1) : QByteArray();
+        // On GitHub a second name for a picture is a file with the first one in it.
+        if (data.size() < 300 && data.endsWith(".png") && !data.contains('/') && !data.contains('\n') && !job.link) {
+            Job target = job;
+            target.link = true;
+            download(target, QStringList{url.left(url.lastIndexOf(QLatin1Char('/')) + 1)
+                                         + QString::fromUtf8(QUrl::toPercentEncoding(QString::fromUtf8(data)))} + urls.mid(1));
+            return;
+        }
         if (!data.isEmpty() && data.size() <= kMaxPicture && savePicture(job.system, job.romFile, data)) {
             qInfo("reely: box art for %s: %s", qPrintable(job.romFile), qPrintable(job.pictureName));
             emit artChanged(job.system, job.romFile);
-        } else if (folderOrder.size() > 1) {
-            download(job, folderOrder.mid(1));
+        } else if (urls.size() > 1) {
+            download(job, urls.mid(1));
             return;
         } else {
             qInfo("reely: box art for %s: download failed (%s)", qPrintable(job.romFile), qPrintable(reply->errorString()));
@@ -369,7 +655,7 @@ bool BoxArt::useName(const QString &system, const QString &romFile, const QStrin
 {
     if (folders(system, romFile).isEmpty() || pictureName.isEmpty() || pictureName.size() > 200)
         return false;
-    m_queue.prepend({system, romFile, pictureName});
+    m_queue.prepend({system, romFile, pictureName, QString()});
     QMetaObject::invokeMethod(this, &BoxArt::next, Qt::QueuedConnection);
     return true;
 }

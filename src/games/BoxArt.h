@@ -3,8 +3,10 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <functional>
+#include <memory>
 
 class QNetworkAccessManager;
 
@@ -12,13 +14,19 @@ class QNetworkAccessManager;
 // RetroArch itself shows): https://thumbnails.libretro.com/<system>/Named_Boxarts/
 // (REEL_BOXART_URL in tests).
 //
-// For each ROM without a picture, the system's list of pictures is fetched
-// once (cached a week) and the ROM's name looked up in it: by the exact
-// name first, then by the name without its brackets and punctuation
-// ("super mario world" for "Super Mario World (USA).sfc"), preferring the
-// ROM's own region, then USA, World, Europe, Japan. Nothing close enough:
-// no picture (the TV shows a name tile), tried again after two weeks, or
-// chosen on the phone (search, or a photo).
+// For each ROM without a picture, the console's list of pictures is fetched
+// once (kept a week) and the ROM looked up in it:
+//   1. by exactly its file name;
+//   2. by what it is, whatever the file is called: its checksum in the
+//      libretro database (REEL_GAMEDB_URL in tests) gives the official name;
+//   3. by its name, loosely: "Pokemon Red" is "Pokemon - Red Version", "Zelda
+//      - Links Awakening" is "Legend of Zelda, The - Link's Awakening".
+// Preferring the ROM's own region, then USA, World, Europe, Japan. Nothing
+// close enough: no picture (the TV shows a name tile), tried again after two
+// weeks, or chosen on the phone (search, or a photo).
+//
+// When the thumbnails server doesn't answer, the same pictures come from
+// the project on GitHub (REEL_BOXART_GITHUB in tests).
 //
 // Pictures live in ~/.local/share/reely/boxart/<system>/<rom file>.png
 // (REEL_BOXART_DIR in tests); beside them <rom file>.none (none found) or
@@ -35,7 +43,7 @@ public:
     static QString state(const QString &system, const QString &romFile);
 
     // Look for a picture for this ROM (no-op when it has one or was looked for).
-    void want(const QString &system, const QString &romFile);
+    void want(const QString &system, const QString &romFile, const QString &path = {});
     // The phone: the closest picture names to a search, best first. While
     // a console's list of pictures is still being fetched, *loading is set
     // (ask again in a moment).
@@ -53,22 +61,41 @@ public:
     static QString normalized(const QString &name);
     // Which of these names fits the ROM best; empty when none does.
     static QString bestMatch(const QString &romFile, const QStringList &names);
+    // The checksums this ROM may be listed under (without a copier's or
+    // an iNES header too).
+    static QStringList checksums(const QString &path);
 
 signals:
     void artChanged(const QString &system, const QString &romFile);
 
 private:
-    struct Job { QString system, romFile, pictureName; };
+    struct Job { QString system, romFile, pictureName, path; bool link = false; };
+    // A list of names, made ready for many look-ups.
+    struct Names {
+        explicit Names(const QStringList &names);
+        QString find(const QString &romFile) const;
+        QStringList names;
+        QList<QStringList> words;
+        QStringList joined;
+        QSet<QString> all;
+    };
+    const Names &names(const QString &folder);
+    QString officialName(const Job &job, const QStringList &folders);
     static QStringList folders(const QString &system, const QString &romFile);
     static QStringList index(const QString &folder);  // cached list, maybe empty
     bool needsIndex(const QString &folder) const;      // missing or old, and not tried just now
-    void fetchIndex(const QString &folder, const std::function<void()> &then = {});
+    void fetchIndex(const QString &folder, const std::function<void()> &then = {}, bool github = false);
+    bool needsDatabase(const QString &folder) const;
+    void fetchDatabase(const QString &folder, const std::function<void()> &then);
     void next();
-    void download(const Job &job, const QStringList &folderOrder);
+    // From these addresses, the first that has it.
+    void download(const Job &job, const QStringList &urls);
     bool savePicture(const QString &system, const QString &romFile, const QByteArray &data);
 
     QNetworkAccessManager *m_nam;
     QList<Job> m_queue;
     bool m_busy = false;
     QHash<QString, QDateTime> m_indexTried;   // folder -> last fetch try (failed or not)
+    QHash<QString, QDateTime> m_databaseTried;
+    QHash<QString, std::shared_ptr<Names>> m_names;   // while there's something to look up
 };

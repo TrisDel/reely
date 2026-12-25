@@ -5,6 +5,15 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.33.1
+- Many more games get their box art. reely knows a game by its contents now,
+  whatever the file is called, and by looser names: "Pokemon Red" and "Zelda -
+  Links Awakening" were too different from the official ones before. Games it
+  didn't find earlier are looked up again by themselves.
+- When the picture server doesn't answer, the pictures come from GitHub.
+- Button layouts for PlayStation, Xbox, Switch Pro and hundreds of other
+  controllers, so they can be used in games on a cable.
+
 ## 0.33.0
 - The Apps manager: an Apps tile at the end of the home screen shows every
   app. Remove what you don't use, add it back, or move it. Holding OK on a
