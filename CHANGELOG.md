@@ -5,6 +5,11 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.26.3
+- A calmer home screen: wide, smaller tiles closer together, six to a row,
+  filling up from the left. All icons are redrawn for the new shape, and
+  YouTube has one of its own: an old television.
+
 ## 0.26.2
 - Typing on the TV from the phone: every letter arrives. In the searches and
   the admin login, C, X and the space got lost (they counted as buttons of a

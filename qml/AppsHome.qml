@@ -3,9 +3,9 @@ import QtQuick.Controls
 import QtQuick.Effects
 import Reely
 
-// The app launcher, Apple TV style: full-bleed app icons in a row near the
-// top. Focus enlarges the icon and lifts it with a soft shadow (the artwork
-// keeps its colors; no white fill), and the app's name and status appear
+// The app launcher, Apple TV style: wide tiles, six to a row, filling up
+// from the left. Focus enlarges the tile and lifts it with a soft shadow
+// (the artwork keeps its colors), and the app's name and status appear
 // underneath. A tile whose source isn't configured sits there dimmed and
 // inert.
 FocusScope {
@@ -82,14 +82,6 @@ FocusScope {
     // Animations only once the page has settled: everything pops in static
     // when the launcher appears, and only your key presses animate after.
     property bool entered: false
-    readonly property alias ownRow: apps
-    readonly property alias videoRow: videoApps
-    property bool inVideoRow: false     // the row last used
-    Connections { target: apps; function onActiveFocusChanged() { if (apps.activeFocus) root.inVideoRow = false } }
-    Connections { target: videoApps; function onActiveFocusChanged() { if (videoApps.activeFocus) root.inVideoRow = true } }
-    // The last video app switched off on the phone while on its tile.
-    Connections { target: Videos; function onAppsChanged() { if (Videos.apps.length === 0 && root.inVideoRow && root.StackView.status === StackView.Active) apps.forceActiveFocus() } }
-
     // The window can gain focus several hundred ms after the page first
     // paints (compositor activation, mpv startup), and the focused tile's
     // scale must land instantly when it does: keep animations off until
@@ -103,9 +95,7 @@ FocusScope {
     StackView.onActivated: {
         entered = false
         settle.restart()
-        // Back on the tile it was opened from.
-        if (videoApps.count > 0 && root.inVideoRow) videoApps.forceActiveFocus()
-        else apps.forceActiveFocus()
+        tiles.forceActiveFocus()
         if (Highlights.available)
             Highlights.refresh()
         Games.refresh()
@@ -114,65 +104,52 @@ FocusScope {
 
     Rectangle { anchors.fill: parent; color: Theme.background }
 
-    // The tiles: reely's own on top, the video apps (YouTube, ...) in a
-    // second row. The labels hang below the focused icon.
-    Column {
-        anchors.centerIn: parent
-        spacing: 20 * Theme.s
-        TileRow {
-            id: apps
-            launcher: root
-            focus: true
-            model: [
-                { key: "tv", name: "TV" },
-                { key: "nba", name: "NBA" },
-                { key: "mlb", name: "MLB" },
-                { key: "games", name: "Games" },
-            ].concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
-             .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
-        }
-        TileRow {
-            id: videoApps
-            launcher: root
-            visible: count > 0
-            model: Videos.apps.map(a => ({ key: a.id, name: a.name, video: true }))
-        }
-    }
+    readonly property var apps: [
+        { key: "tv", name: "TV" },
+        { key: "nba", name: "NBA" },
+        { key: "mlb", name: "MLB" },
+        { key: "games", name: "Games" },
+    ].concat(Videos.apps.map(a => ({ key: a.id, name: a.name, video: true })))
+     .concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
+     .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
+    // A tile coming or going (Update, a video app switched off on the
+    // phone) leaves the focus on the tile it was on.
+    property string currentKey: "tv"
+    onAppsChanged: tiles.show()
 
-    // Up and Down between the rows, to the tile nearest above or below.
-    function toRow(from, to) {
-        if (to.count === 0) return
-        const x = from.currentItem.mapToItem(root, from.currentItem.width / 2, 0).x
-        let best = 0, dist = Infinity
-        for (let i = 0; i < to.count; ++i) {
-            const it = to.itemAtIndex(i)
-            const d = it ? Math.abs(it.mapToItem(root, it.width / 2, 0).x - x) : Infinity
-            if (d < dist) { dist = d; best = i }
-        }
-        to.currentIndex = best
-        to.forceActiveFocus()
-    }
-
-    component TileRow: ListView {
+    GridView {
         id: tiles
-        property var launcher      // the page (a component of its own can't see its ids)
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: contentWidth
-        height: 400 * Theme.s
-        orientation: ListView.Horizontal
-        // narrower gaps when five tiles would run off a narrow screen
-        spacing: Math.max(24 * Theme.s, Math.min(72 * Theme.s, (tiles.launcher.width - count * 300 * Theme.s - 120 * Theme.s) / Math.max(1, count - 1)))
+        readonly property real gap: 44 * Theme.s
+        readonly property int columns: Math.max(2, Math.min(6, Math.floor((root.width + gap - 100 * Theme.s) / cellWidth)))
+        x: Math.round((root.width - columns * cellWidth) / 2)   // each cell has half a gap on both sides
+        y: 160 * Theme.s
+        width: columns * cellWidth
+        height: root.height - y
+        cellWidth: 260 * Theme.s + gap
+        cellHeight: 280 * Theme.s
+        focus: true
         interactive: false
-        keyNavigationEnabled: true
-        keyNavigationWraps: true
+        keyNavigationEnabled: false      // see Keys below
+        highlightFollowsCurrentItem: true
+        model: root.apps
+        function show() {
+            const i = root.apps.findIndex(a => a.key === root.currentKey)
+            currentIndex = i < 0 ? Math.min(Math.max(currentIndex, 0), root.apps.length - 1) : i
+        }
+        onModelChanged: show()
+        function go(i) {
+            currentIndex = i
+            root.currentKey = root.apps[i].key
+        }
 
         delegate: Item {
             required property var modelData
-            readonly property string sub: tiles.launcher.subFor(modelData.key)
-            readonly property bool appEnabled: tiles.launcher.enabledFor(modelData.key)
-            readonly property bool tileFocused: tiles.activeFocus && ListView.isCurrentItem
-            width: 300 * Theme.s
-            height: tiles.height
+            readonly property string sub: root.subFor(modelData.key)
+            readonly property bool appEnabled: root.enabledFor(modelData.key)
+            readonly property bool tileFocused: tiles.activeFocus && GridView.isCurrentItem
+            width: tiles.cellWidth
+            height: tiles.cellHeight
+            z: tileFocused ? 1 : 0
 
             // soft shadow under the focused icon (the PosterCard pattern)
             Rectangle {
@@ -194,7 +171,7 @@ FocusScope {
                 opacity: tileFocused ? 1 : 0
                 visible: opacity > 0
                 Behavior on opacity {
-                    enabled: tiles.launcher.entered
+                    enabled: root.entered
                     NumberAnimation { duration: Theme.fast }
                 }
             }
@@ -202,48 +179,50 @@ FocusScope {
             Rectangle {
                 id: iconBox
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 280 * Theme.s
-                height: width
-                radius: width * 0.225
-                color: "transparent" // artwork carries its own background; corners may be transparent
+                width: 260 * Theme.s
+                height: 160 * Theme.s
+                radius: 33 * Theme.s
+                color: "transparent" // the artwork carries its own background
                 clip: true
                 scale: tileFocused ? 1.09 : 1
                 opacity: appEnabled ? 1 : 0.45
                 Behavior on scale {
-                    enabled: tiles.launcher.entered
+                    enabled: root.entered
                     NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic }
                 }
                 AppIcon {
                     anchors.fill: parent
                     kind: modelData.key
+                    wide: true
                 }
             }
 
             // Games not set up yet: a small "+" on its icon.
             Rectangle {
-                visible: modelData.key === "games" && tiles.launcher.gamesNotSetUp
+                visible: modelData.key === "games" && root.gamesNotSetUp
                 x: iconBox.x + iconBox.width - width * 0.75
                 y: iconBox.y - height * 0.25
-                width: 64 * Theme.s; height: width; radius: width / 2
+                width: 48 * Theme.s; height: width; radius: width / 2
                 color: Theme.accent
                 scale: iconBox.scale
-                border.width: 5 * Theme.s
+                border.width: 4 * Theme.s
                 border.color: Theme.background
-                Rectangle { anchors.centerIn: parent; width: parent.width * 0.42; height: 6 * Theme.s; radius: height / 2; color: Theme.background }
-                Rectangle { anchors.centerIn: parent; width: 6 * Theme.s; height: parent.width * 0.42; radius: width / 2; color: Theme.background }
+                Rectangle { anchors.centerIn: parent; width: parent.width * 0.42; height: 5 * Theme.s; radius: height / 2; color: Theme.background }
+                Rectangle { anchors.centerIn: parent; width: 5 * Theme.s; height: parent.width * 0.42; radius: width / 2; color: Theme.background }
             }
 
             Column {
                 anchors {
                     top: iconBox.bottom
-                    topMargin: 26 * Theme.s
+                    topMargin: 20 * Theme.s
                     horizontalCenter: parent.horizontalCenter
                 }
+                width: 392 * Theme.s     // as far as the outer tiles leave room
                 spacing: 4 * Theme.s
                 // The video apps' names always show: their icons are reely's own.
                 opacity: tileFocused || modelData.video ? 1 : 0
                 Behavior on opacity {
-                    enabled: tiles.launcher.entered
+                    enabled: root.entered
                     NumberAnimation { duration: Theme.fast }
                 }
                 Text {
@@ -260,31 +239,41 @@ FocusScope {
                     text: sub
                     color: Theme.textDim
                     font.pixelSize: 20 * Theme.s
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
                 }
             }
         }
 
         Keys.onPressed: event => {
-            const app = model[currentIndex]
-            if (event.key === Qt.Key_Down && tiles === tiles.launcher.ownRow) {
-                tiles.launcher.toRow(tiles, tiles.launcher.videoRow)
-            } else if (event.key === Qt.Key_Up && tiles === tiles.launcher.videoRow) {
-                tiles.launcher.toRow(tiles, tiles.launcher.ownRow)
+            const app = root.apps[currentIndex]
+            const last = count - 1, row = Math.floor(currentIndex / columns)
+            if (event.key === Qt.Key_Right) {
+                go(currentIndex === last ? 0 : currentIndex + 1)
+            } else if (event.key === Qt.Key_Left) {
+                go(currentIndex === 0 ? last : currentIndex - 1)
+            } else if (event.key === Qt.Key_Down) {      // a shorter row below: its last tile
+                if (row < Math.floor(last / columns)) go(Math.min(currentIndex + columns, last))
+            } else if (event.key === Qt.Key_Up) {
+                if (row > 0) go(currentIndex - columns)
             } else if (app.video && Theme.isSelect(event.key)) {
-                tiles.launcher.openVideos(app.key)
-            } else if (Theme.isSelect(event.key) && tiles.launcher.enabledFor(app.key)) {
-                if (app.key === "tv") tiles.launcher.openTv()
-                else if (app.key === "install") tiles.launcher.openInstall()
-                else if (app.key === "update") tiles.launcher.openUpdate()
+                root.openVideos(app.key)
+            } else if (Theme.isSelect(event.key) && root.enabledFor(app.key)) {
+                if (app.key === "tv") root.openTv()
+                else if (app.key === "install") root.openInstall()
+                else if (app.key === "update") root.openUpdate()
                 else if (app.key === "games") {
-                    if (Games.available && !tiles.launcher.gamesWorking && Games.setupState !== "failed") tiles.launcher.openGames()
-                    else tiles.launcher.openGamesSetup()
+                    if (Games.available && !root.gamesWorking && Games.setupState !== "failed") root.openGames()
+                    else root.openGamesSetup()
                 }
-                else tiles.launcher.openHighlights(app.key)
+                else root.openHighlights(app.key)
             } else if (Theme.isMenu(event.key) && app.key === "tv") {
-                tiles.launcher.connectRequested()
-            } else if (Theme.isMenu(event.key) && app.key === "games" && Games.available && !tiles.launcher.gamesWorking) {
-                tiles.launcher.gamesMenuRequested()
+                root.connectRequested()
+            } else if (Theme.isMenu(event.key) && app.key === "games" && Games.available && !root.gamesWorking) {
+                root.gamesMenuRequested()
             } else return
             event.accepted = true
         }

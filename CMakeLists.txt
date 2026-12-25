@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.26.2 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.26.3 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -124,11 +124,13 @@ qt_add_qml_module(reely
         qml/Intro.qml
         qml/segments.js
     RESOURCES
-        icons/reely.png
-        icons/nba.png
-        icons/mlb.png
-        icons/games.png
-        icons/youtube.png
+        icons/wide/tv.png
+        icons/wide/nba.png
+        icons/wide/mlb.png
+        icons/wide/games.png
+        icons/wide/youtube.png
+        icons/wide/install.png
+        icons/wide/update.png
         icons/install.png
         icons/update.png
         intro/end.png
