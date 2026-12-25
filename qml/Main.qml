@@ -200,6 +200,26 @@ ApplicationWindow {
         if (stack.depth > 1) stack.pop(null)
     }
 
+    // A tile tapped on the phone: home, and in there. What plays stops first
+    // (its place is saved).
+    function openFromPhone(key) {
+        if (Games.running || Installer.state === "working" || win.shuttingDown) return
+        win.lastActivity = Date.now()
+        Power.activity()
+        if (screensaver.active) screensaver.stop()
+        if (player.showing) {
+            win.pendingPlay = { app: key }
+            player.stop()
+            return
+        }
+        actionMenu.close()
+        serverPicker.close()
+        if (stack.depth > 1) stack.pop(null, StackView.Immediate)
+        const page = stack.currentItem
+        if (page && page.objectName === "apps") page.openKey(key)
+    }
+    Connections { target: Shelf; function onOpenRequested(key) { win.openFromPhone(key) } }
+
     function showStart() {
         stack.clear()
         stack.push(appsHomePage)
@@ -684,6 +704,7 @@ ApplicationWindow {
             if (win.pendingPlay) {
                 const next = win.pendingPlay
                 win.pendingPlay = null
+                if (next.app) { win.openFromPhone(next.app); return }
                 if (next.video) win.playVideo(next.video, false)
                 else win.play(next.item, next.fromStart)
                 return

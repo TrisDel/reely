@@ -16,11 +16,16 @@ export type Playing = {
   position: number;
   duration: number;
   paused: boolean;
+  /** Songs: previous and next make sense. */
+  music?: boolean;
   /** A key for the picture (changes with it), "" when there is none. */
   artwork: string;
   audio: Track[];
   subtitles: Track[];
 };
+
+/** A tile of the TV's home screen. */
+export type TvApp = { key: string; name: string; sub: string; enabled: boolean };
 
 export type SearchState = {
   text: string;
@@ -83,7 +88,7 @@ export type Key =
   | 'menu' | 'home' | 'stop' | 'enter' | 'backspace';
 
 export type PlayerAction =
-  | { action: 'pause' | 'play' | 'toggle' | 'stop' }
+  | { action: 'pause' | 'play' | 'toggle' | 'stop' | 'next' | 'previous' }
   | { action: 'seek'; delta: number }
   | { action: 'seek'; position: number }
   | { action: 'audio' | 'subtitles'; id: number };
@@ -219,6 +224,12 @@ export const api = {
   setFavorite: (box: Box, id: string, favorite: boolean) =>
     call(box.host, '/api/library/favorite', { method: 'POST', token: box.token, body: { id, favorite } }),
 
+  /** The TV's home screen: its tiles, and opening one there. */
+  apps: async (box: Box) =>
+    (await call<{ apps: TvApp[] }>(box.host, '/api/remote/apps', { token: box.token, timeoutMs: 3000 })).apps,
+  openApp: (box: Box, key: string) =>
+    call(box.host, '/api/remote/apps', { method: 'POST', token: box.token, body: { key } }),
+
   /** Open a search result on the TV. */
   open: (box: Box, id: string) =>
     call(box.host, '/api/remote/open', { method: 'POST', token: box.token, body: { id } }),
@@ -229,6 +240,14 @@ export function pictureSource(box: Box, key: string | undefined) {
   if (!key) return undefined;
   return {
     uri: `${baseUrl(box.host)}/api/library/image/${encodeURIComponent(key)}`,
+    headers: { Authorization: `Bearer ${box.token}` },
+  };
+}
+
+/** A tile's picture; `version` (the box's) fetches it anew after an update. */
+export function appIconSource(box: Box, key: string, version: string) {
+  return {
+    uri: `${baseUrl(box.host)}/api/remote/app-icon/${encodeURIComponent(key)}?v=${encodeURIComponent(version)}`,
     headers: { Authorization: `Bearer ${box.token}` },
   };
 }

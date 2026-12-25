@@ -1,4 +1,4 @@
-// The remote: the pad, the buttons under it, typing for the TV's search,
+// The remote: the TV's tiles to tap, the pad, the buttons under it, typing for the TV's search,
 // the phone's volume buttons for the TV's volume, and what's playing.
 
 import { ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
@@ -11,13 +11,14 @@ import { MaterialIcons } from '@expo/vector-icons';
 
 import { Pad } from '@/components/Pad.tsx';
 import { BoxTabs } from '@/components/library.tsx';
+import { TvApps } from '@/components/TvApps.tsx';
 import { BoxMenu } from '@/components/BoxMenu.tsx';
 import ReelyWake from '../../../modules/reely-wake';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
-import { api, Key, CONSOLE_NAMES } from '@/lib/api.ts';
+import { api, Key, CONSOLE_NAMES, TvApp } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
-import { tick, useRemoteState, useUpdates, useVolumeButtons } from '@/lib/hooks.ts';
-import { clock, textChange, updateLine } from '@/lib/logic.ts';
+import { tick, useRemoteState, useTvApps, useUpdates, useVolumeButtons } from '@/lib/hooks.ts';
+import { clock, homeLayout, textChange, updateLine } from '@/lib/logic.ts';
 import { C } from '@/lib/theme.ts';
 
 export default function Remote() {
@@ -27,6 +28,8 @@ export default function Remote() {
   const [focused, setFocused] = useState(true);
   const { state, setState, reach, refresh } = useRemoteState(box, focused);
   const { status: updates, act: updateAct, check: checkUpdates } = useUpdates(box, focused && reach === 'ok');
+  const apps = useTvApps(box, focused && reach === 'ok');
+  const [room, setRoom] = useState(0);   // the height there is for the tiles and the pad
   const [menuOpen, setMenuOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const { width } = useWindowDimensions();
@@ -159,7 +162,17 @@ export default function Remote() {
     if (change.insert) inLine(() => api.text(box, change.insert));
   };
 
-  const padSize = Math.min(width - 72, 300);
+  const layout = homeLayout(width - 32, room, apps.length);
+  const openApp = (app: TvApp) => {
+    if (!app.enabled) { showNote(app.sub || `${app.name} isn’t set up yet`, 2500); return; }
+    tick(true);
+    api.openApp(box, app.key).then(() => { showNote(`${app.name} is on the TV`); refresh(); })
+      .catch((e) => showNote(e instanceof Error ? e.message : String(e), 3000));
+  };
+  const skip = (action: 'previous' | 'next') => {
+    tick();
+    api.player(box, { action }).then(refresh).catch(() => {});
+  };
 
   const update = reach === 'ok' && !typing ? updateLine(updates) : null;
   const onUpdate = () => {
@@ -223,6 +236,28 @@ export default function Remote() {
           </Banner>
         )}
 
+        {playing && !typing && (
+          <Pressable style={styles.np} onPress={() => router.push(`/playing/${box.id}`)} accessibilityLabel="Now playing">
+            <Artwork box={box} artKey={playing.artwork} size={44} radius={8} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.npTitle} numberOfLines={1}>{playing.title || 'Playing'}</Text>
+              <Text style={styles.npSub}>{clock(playing.position)} / {clock(playing.duration)}</Text>
+            </View>
+            {playing.music && (
+              <Pressable hitSlop={8} onPress={() => skip('previous')} accessibilityLabel="Previous song">
+                <MaterialIcons name="skip-previous" size={28} color={C.text} />
+              </Pressable>
+            )}
+            <Pressable hitSlop={12} onPress={() => press('play')} accessibilityLabel={playing.paused ? 'Play' : 'Pause'}>
+              <MaterialIcons name={playing.paused ? 'play-arrow' : 'pause'} size={30} color={C.text} />
+            </Pressable>
+            {playing.music && (
+              <Pressable hitSlop={8} onPress={() => skip('next')} accessibilityLabel="Next song">
+                <MaterialIcons name="skip-next" size={28} color={C.text} />
+              </Pressable>
+            )}
+          </Pressable>
+        )}
         {state?.game && !typing && (
           <Pressable style={({ pressed }) => [styles.game, pressed && { opacity: 0.8 }]}
                      onPress={() => router.push(`/pad/${box.id}`)} accessibilityLabel="Play along as a controller">
@@ -281,8 +316,14 @@ export default function Remote() {
             )}
           </View>
         ) : (
-          <View style={{ flex: 1, justifyContent: 'center', paddingBottom: (playing ? 70 : 0) + bottomInset }}>
-            <Pad size={padSize} onKey={(k, n) => press(k, n)} />
+          <View style={{ flex: 1 }}>
+            <View style={styles.room} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
+              {room > 0 && apps.length > 0 && (
+                <TvApps box={box} apps={apps} version={updates?.current ?? ''} columns={layout.columns}
+                        tileWidth={layout.tileWidth} tileHeight={layout.tileHeight} height={layout.tilesHeight} onOpen={openApp} />
+              )}
+              {room > 0 && <View style={styles.padPlace}><Pad size={layout.pad} onKey={(k, n) => press(k, n)} /></View>}
+            </View>
             <View style={styles.keys}>
               <View style={styles.keyRow}>
                 <KeyButton icon="arrow-back" label="Back" onPress={() => press('back')} onLongPress={() => press('home')} />
@@ -305,18 +346,6 @@ export default function Remote() {
 
         {volumeNote && <View style={styles.volume}><Text style={styles.volumeText}>{volumeNote}</Text></View>}
 
-        {playing && !typing && (
-          <Pressable style={[styles.np, { bottom: 12 + bottomInset }]} onPress={() => router.push(`/playing/${box.id}`)} accessibilityLabel="Now playing">
-            <Artwork box={box} artKey={playing.artwork} size={44} radius={8} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.npTitle} numberOfLines={1}>{playing.title || 'Playing'}</Text>
-              <Text style={styles.npSub}>{clock(playing.position)} / {clock(playing.duration)}</Text>
-            </View>
-            <Pressable hitSlop={12} onPress={() => press('play')} accessibilityLabel={playing.paused ? 'Play' : 'Pause'}>
-              <MaterialIcons name={playing.paused ? 'play-arrow' : 'pause'} size={30} color={C.text} />
-            </Pressable>
-          </Pressable>
-        )}
       </KeyboardAvoidingView>
       <BoxMenu box={box} version={updates?.current} open={menuOpen} onClose={() => setMenuOpen(false)}
                onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking}
@@ -332,7 +361,9 @@ const styles = StyleSheet.create({
   boxName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   title: { color: C.text, fontSize: 20, fontWeight: '600', flexShrink: 1 },
-  keys: { marginTop: 28, gap: 12, paddingHorizontal: 8 },
+  room: { flex: 1, paddingTop: 6 },
+  padPlace: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  keys: { marginTop: 8, marginBottom: 10, gap: 10, paddingHorizontal: 8 },
   keyRow: { flexDirection: 'row', gap: 12 },
   search: { backgroundColor: C.surface, color: C.text, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, fontSize: 18, marginTop: 6 },
   searchNote: { color: C.dim, textAlign: 'center', marginTop: 24 },
@@ -340,8 +371,8 @@ const styles = StyleSheet.create({
   resultName: { color: C.text, fontSize: 16 },
   resultSub: { color: C.dim, fontSize: 13, marginTop: 2 },
   np: {
-    position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: '#1f232a', borderRadius: 16, padding: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: '#1f232a', borderRadius: 16, padding: 8, marginBottom: 10,
   },
   npTitle: { color: C.text, fontSize: 15, fontWeight: '500' },
   npSub: { color: C.dim, fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },

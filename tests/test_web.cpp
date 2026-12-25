@@ -119,6 +119,18 @@ signals:
     void addServerFinished(bool ok, const QString &message);
 };
 
+// What WebServer needs of AppShelf.
+class ShelfStandIn : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantList apps MEMBER apps)
+public:
+    QVariantList apps;
+    QStringList opened;
+public slots:
+    void openRequested(const QString &key) { opened << key; }
+};
+
 // What WebServer needs of MusicPlayer.
 class MusicStandIn : public QObject
 {
@@ -1687,6 +1699,28 @@ private slots:
         QCOMPARE(QSettings().value("state/volume").toInt(), 0);   // kept for the next start
         QCOMPARE(post(R"({"loud": 1})").value("_status").toInt(), 400);
         QCOMPARE(post("not json").value("_status").toInt(), 400);
+    }
+
+    // The TV's tiles on the phone.
+    void apps()
+    {
+        struct Guard { ~Guard() { WebServer::setShelf(nullptr); } } guard;
+        QCOMPARE(statusOf("/api/remote/apps", m_auth, "POST", R"({"key":"music"})"), 404);
+        ShelfStandIn shelf;
+        shelf.apps = {QVariantMap{{"key", "music"}, {"name", "Music"}, {"sub", ""}, {"enabled", true}},
+                      QVariantMap{{"key", "games"}, {"name", "Games"}, {"sub", "RetroArch not installed"}, {"enabled", false}}};
+        WebServer::setShelf(&shelf);
+        QScopedPointer<QNetworkReply> anon(request("/api/remote/apps", "GET", {}, false));
+        QCOMPARE(anon->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 401);
+        QScopedPointer<QNetworkReply> list(request("/api/remote/apps"));
+        const QJsonArray apps = QJsonDocument::fromJson(list->readAll()).object().value("apps").toArray();
+        QCOMPARE(apps.size(), 2);
+        QCOMPARE(apps.first().toObject().value("name").toString(), QStringLiteral("Music"));
+        QCOMPARE(statusOf("/api/remote/apps", m_auth, "POST", R"({"key":"music"})"), 200);
+        QCOMPARE(statusOf("/api/remote/apps", m_auth, "POST", R"({"key":"games"})"), 409);
+        QCOMPARE(statusOf("/api/remote/apps", m_auth, "POST", R"({"key":"../x"})"), 404);
+        QCOMPARE(shelf.opened, QStringList{"music"});
+        QCOMPARE(statusOf("/api/remote/app-icon/nothere", m_auth), 404);
     }
 
     // Music on the TV: the phone sees songs, skips them, and types in its search.

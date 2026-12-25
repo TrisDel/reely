@@ -6,7 +6,7 @@ import { AppState } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { VolumeManager } from 'react-native-volume-manager';
 
-import { api, Box, ReelyError, RemoteState, UpdateStatus } from './api.ts';
+import { api, Box, ReelyError, RemoteState, TvApp, UpdateStatus } from './api.ts';
 import { VOLUME_HOME, volumeStep } from './logic.ts';
 
 export type Reach = 'ok' | 'unreachable' | 'unpaired' | 'connecting';
@@ -54,6 +54,21 @@ export function useRemoteState(box: Box | undefined, active: boolean) {
   const refresh = useCallback(() => setNudge((n) => n + 1), []);
 
   return { state, setState, reach, refresh };
+}
+
+/** The TV's tiles: when the screen shows, and now and then. [] on an older box. */
+export function useTvApps(box: Box | undefined, active: boolean) {
+  const [apps, setApps] = useState<TvApp[]>([]);
+  useEffect(() => {
+    if (!box || !active) return;
+    let alive = true;
+    const ask = () => api.apps(box).then((a) => { if (alive) setApps(a); })
+      .catch((e: ReelyError) => { if (alive && e.status === 404) setApps([]); });
+    ask();
+    const timer = setInterval(ask, 15000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [box, active]);
+  return apps;
 }
 
 /** The box's updates: every minute while the remote shows, every 2 s while it updates. */

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import {
   clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep, runtime, factsLine, endsAt, episodeLine, playLabel,
-  PAD_BIT, PAD_REACH, padLayout, padBitsAt,
+  homeLayout, PAD_BIT, PAD_REACH, padLayout, padBitsAt,
 } from '../src/lib/logic.ts';
 import { baseUrl } from '../src/lib/api.ts';
 
@@ -147,4 +147,20 @@ test('the gamepad: what a finger presses', () => {
   const lr = l.rects.find((k) => k.bit === 'l')!;
   assert.equal(padBitsAt(l, lr.x + 20, lr.y + 10), bit('l'));
   assert.equal(padBitsAt(l, 844 / 2, 60), 0);                                       // empty space
+});
+
+test('the first screen: tiles and pad fit', () => {
+  // A tall phone: three to a row, as on the drawing.
+  const tall = homeLayout(380, 640, 8);
+  assert.equal(tall.columns, 3);
+  assert.ok(tall.tilesHeight + tall.pad <= 640);
+  // A Galaxy S8 (328 wide inside the margins): four to a row, a good pad.
+  const s8 = homeLayout(328, 440, 8);
+  assert.equal(s8.columns, 4);
+  assert.ok(s8.pad >= 240 && s8.tilesHeight + s8.pad <= 440, JSON.stringify(s8));
+  // Very many apps: they scroll, the pad stays usable.
+  const many = homeLayout(328, 420, 40);
+  assert.ok(many.pad >= 190 && many.tilesHeight + many.pad <= 420);
+  // An older box without tiles: all for the pad.
+  assert.deepEqual([homeLayout(328, 440, 0).tilesHeight, homeLayout(328, 440, 0).pad], [0, 288]);
 });

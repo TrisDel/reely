@@ -5,6 +5,14 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.30.0
+- The home screen shows the name under every app.
+- The phone app (1.4.0, a new build) opens on the TV's own apps: tap one and it opens
+  on the TV, with the pad below as before. What plays is on top, with
+  previous and next for music. Android's own buttons at the bottom stay
+  hidden while the app is open; a swipe up from the edge shows them for a
+  moment.
+
 ## 0.29.0
 - **PeerTube** on the home screen: videos from free sites run by people and
   groups all over the world, without ads or an account. Search them all at

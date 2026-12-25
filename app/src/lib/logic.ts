@@ -250,3 +250,25 @@ export function padBitsAt(layout: PadLayout, x: number, y: number): number {
   }
   return best && bestD <= best.r * 1.5 ? 1 << PAD_BIT[best.bit] : 0;
 }
+
+/**
+ * The first screen: the TV's tiles above the pad. Three tiles to a row where
+ * there's room for them and a good pad; four (smaller) on a shorter phone.
+ * If they still don't fit, the tiles scroll. All sizes in dp.
+ */
+export function homeLayout(width: number, height: number, tiles: number): {
+  columns: number; tileWidth: number; tileHeight: number; tilesHeight: number; pad: number;
+} {
+  const gap = 10, label = 24, smallest = 190, between = 18;
+  const make = (columns: number) => {
+    const tileWidth = Math.floor((width - (columns - 1) * gap) / columns);
+    const tileHeight = Math.round(tileWidth * 160 / 260);
+    const rows = Math.ceil(tiles / columns);
+    return { columns, tileWidth, tileHeight, tilesHeight: rows * (tileHeight + label) };
+  };
+  let grid = make(3);
+  if (height - grid.tilesHeight - between < 220) grid = make(4);
+  const tilesHeight = Math.min(grid.tilesHeight, Math.max(0, height - smallest - between));
+  const pad = Math.max(smallest, Math.min(300, width - 40, height - tilesHeight - between));
+  return { ...grid, tilesHeight, pad };
+}

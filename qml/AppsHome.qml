@@ -123,6 +123,30 @@ FocusScope {
     // phone) leaves the focus on the tile it was on.
     property string currentKey: "tv"
     onAppsChanged: tiles.show()
+    // The phone shows the same tiles; one tapped there opens here.
+    Binding {
+        target: Shelf
+        property: "apps"
+        value: root.apps.map(a => ({ key: a.key, name: a.name, sub: root.subFor(a.key), enabled: root.enabledFor(a.key) }))
+    }
+    function openKey(key) {
+        const i = apps.findIndex(a => a.key === key)
+        if (i < 0 || !enabledFor(key)) return
+        tiles.go(i)
+        openApp(apps[i])
+    }
+    function openApp(app) {
+        if (app.video) openVideos(app.key)
+        else if (app.key === "tv") openTv()
+        else if (app.key === "music") openMusic()
+        else if (app.key === "weather") openWeather()
+        else if (app.key === "install") openInstall()
+        else if (app.key === "update") openUpdate()
+        else if (app.key === "games") {
+            if (Games.available && !gamesWorking && Games.setupState !== "failed") openGames()
+            else openGamesSetup()
+        } else openHighlights(app.key)
+    }
 
     GridView {
         id: tiles
@@ -226,17 +250,12 @@ FocusScope {
                 }
                 width: 392 * Theme.s     // as far as the outer tiles leave room
                 spacing: 4 * Theme.s
-                // The video apps' names always show: their icons are reely's own.
-                opacity: tileFocused || modelData.video ? 1 : 0
-                Behavior on opacity {
-                    enabled: root.entered
-                    NumberAnimation { duration: Theme.fast }
-                }
+                opacity: appEnabled || tileFocused ? 1 : 0.5
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: modelData.name
-                    color: Theme.text
-                    font.pixelSize: 30 * Theme.s
+                    text: modelData.name        // under every tile; brighter where you are
+                    color: tileFocused ? Theme.text : "#b9bcc4"
+                    font.pixelSize: 28 * Theme.s
                     font.weight: Font.DemiBold
                 }
                 Text {
@@ -266,19 +285,8 @@ FocusScope {
                 if (row < Math.floor(last / columns)) go(Math.min(currentIndex + columns, last))
             } else if (event.key === Qt.Key_Up) {
                 if (row > 0) go(currentIndex - columns)
-            } else if (app.video && Theme.isSelect(event.key)) {
-                root.openVideos(app.key)
             } else if (Theme.isSelect(event.key) && root.enabledFor(app.key)) {
-                if (app.key === "tv") root.openTv()
-                else if (app.key === "music") root.openMusic()
-                else if (app.key === "weather") root.openWeather()
-                else if (app.key === "install") root.openInstall()
-                else if (app.key === "update") root.openUpdate()
-                else if (app.key === "games") {
-                    if (Games.available && !root.gamesWorking && Games.setupState !== "failed") root.openGames()
-                    else root.openGamesSetup()
-                }
-                else root.openHighlights(app.key)
+                root.openApp(app)
             } else if (Theme.isMenu(event.key) && app.key === "tv") {
                 root.connectRequested()
             } else if (Theme.isMenu(event.key) && app.key === "games" && Games.available && !root.gamesWorking) {

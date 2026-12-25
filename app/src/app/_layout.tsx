@@ -1,4 +1,7 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { useEffect } from 'react';
+import { AppState, Keyboard, Platform } from 'react-native';
+import { NavigationBar, setVisibilityAsync } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 
 import { BoxesProvider } from '@/lib/boxes.tsx';
@@ -9,7 +12,23 @@ const theme = {
   colors: { ...DarkTheme.colors, background: C.bg, card: C.bg, text: C.text, primary: C.accent, border: C.line },
 };
 
+// Android's own buttons at the bottom are out of the way while reely is open
+// (a swipe up from the edge shows them for a moment). Android brings them
+// back with the keyboard and after another app: put away again.
+function useNoAndroidBar() {
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    NavigationBar.setHidden(true);
+    // setHidden(true) again does nothing (it's hidden, it thinks): this always asks Android.
+    const hide = () => { setVisibilityAsync('hidden').catch(() => {}); };
+    const app = AppState.addEventListener('change', (s) => { if (s === 'active') hide(); });
+    const keyboard = Keyboard.addListener('keyboardDidHide', hide);
+    return () => { app.remove(); keyboard.remove(); };
+  }, []);
+}
+
 export default function Layout() {
+  useNoAndroidBar();
   return (
     <BoxesProvider>
       <ThemeProvider value={theme}>

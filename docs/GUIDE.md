@@ -140,6 +140,7 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `POST /api/remote/pair` | `{"code"}` from the TV's QR code (or the password) → the phone's token |
 | `GET /api/remote/state` | volume, what's playing (with its tracks and a picture key), the TV's search |
 | `POST /api/remote/key`, `/text`, `/volume`, `/open` | as the web remote |
+| `GET /api/remote/apps`, `POST /api/remote/apps` `{"key"}`, `GET /api/remote/app-icon/<key>` | the tiles on the TV's home screen, opening one there, a tile's picture |
 | `POST /api/remote/player` | `{"action": "pause"/"play"/"toggle"/"stop"}` (music also `"next"`/`"previous"`), `{"action": "seek", "position" or "delta"}`, `{"action": "audio"/"subtitles", "id"}` |
 | `GET /api/remote/artwork` | the playing item's picture |
 | `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |

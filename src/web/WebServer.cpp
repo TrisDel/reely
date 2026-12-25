@@ -19,6 +19,9 @@
 #include <QDirIterator>
 #include <QStandardPaths>
 #include <QRandomGenerator>
+#include <QBuffer>
+#include <QHash>
+#include <QImage>
 #include <QFile>
 #include <QHttpServer>
 #include <QTcpServer>
@@ -208,6 +211,16 @@ WebServer::WebServer(QObject *parent)
     m_server->route(QStringLiteral("/api/power/<arg>"), QHttpServerRequest::Method::Post,
                     [this](const QString &action, const QHttpServerRequest &request) {
                         return authed(request, [&] { return powerAction(action, request); });
+                    });
+    // The TV's home screen on the phone: its tiles, their pictures, and
+    // opening one on the TV.
+    m_server->route(QStringLiteral("/api/remote/apps"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) { return authed(request, [this] { return remoteApps(); }); });
+    m_server->route(QStringLiteral("/api/remote/apps"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) { return authed(request, [&] { return openApp(request); }); });
+    m_server->route(QStringLiteral("/api/remote/app-icon/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &key, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return appIcon(key); });
                     });
     // The video apps. Searching and following ask YouTube first (a future).
     m_server->route(QStringLiteral("/api/videos"), QHttpServerRequest::Method::Get,
@@ -469,7 +482,7 @@ Power *WebServer::s_power = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
 SoundCheck *WebServer::s_sound = nullptr;
 VideoHub *WebServer::s_videos = nullptr;
-QPointer<QObject> WebServer::s_music, WebServer::s_weather;
+QPointer<QObject> WebServer::s_music, WebServer::s_weather, WebServer::s_shelf;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -1348,6 +1361,56 @@ QHttpServerResponse WebServer::remoteState() const
         state.insert(QStringLiteral("power"), QJsonObject{{"warningSeconds", s_power->warningSeconds()},
                                                            {"warningReason", s_power->warningReason()}});
     return QHttpServerResponse(state);
+}
+
+QVariantMap WebServer::shelfApp(const QString &key)
+{
+    if (s_shelf)
+        for (const QVariant &a : s_shelf->property("apps").toList())
+            if (a.toMap().value(QStringLiteral("key")).toString() == key)
+                return a.toMap();
+    return {};
+}
+
+QHttpServerResponse WebServer::remoteApps() const
+{
+    return QHttpServerResponse(QJsonObject{{"apps", s_shelf ? QJsonArray::fromVariantList(s_shelf->property("apps").toList()) : QJsonArray()}});
+}
+
+// {"key": "youtube"}: as if OK was pressed on that tile. What plays stops.
+QHttpServerResponse WebServer::openApp(const QHttpServerRequest &request) const
+{
+    const QVariantMap app = shelfApp(bodyObject(request).value(QStringLiteral("key")).toString());
+    if (app.isEmpty())
+        return jsonError("there's no such app on the TV", QHttpServerResponse::StatusCode::NotFound);
+    if (!app.value(QStringLiteral("enabled")).toBool())
+        return jsonError(app.value(QStringLiteral("sub")).toString().toUtf8().constData(), QHttpServerResponse::StatusCode::Conflict);
+    if (m_pads && !m_pads->gameState().isEmpty())
+        return jsonError("a game is on: leave it first", QHttpServerResponse::StatusCode::Conflict);
+    QMetaObject::invokeMethod(s_shelf, "openRequested", Q_ARG(QString, app.value(QStringLiteral("key")).toString()));
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
+}
+
+// The tile's picture, at the size a phone shows it.
+QHttpServerResponse WebServer::appIcon(const QString &key) const
+{
+    static QHash<QString, QByteArray> kept;
+    if (shelfApp(key).isEmpty())
+        return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+    QByteArray &png = kept[key];
+    if (png.isEmpty()) {
+        const QImage tile(QStringLiteral(":/qt/qml/Reely/icons/wide/%1.png").arg(key));
+        if (tile.isNull())
+            return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
+        QBuffer out(&png);
+        out.open(QIODevice::WriteOnly);
+        tile.scaledToWidth(416, Qt::SmoothTransformation).save(&out, "PNG");
+    }
+    QHttpServerResponse response("image/png", png);
+    QHttpHeaders headers = response.headers();
+    headers.replaceOrAppend(QHttpHeaders::WellKnownHeader::CacheControl, "private, max-age=86400");
+    response.setHeaders(std::move(headers));
+    return response;
 }
 
 QHttpServerResponse WebServer::remoteVolume(const QHttpServerRequest &request) const

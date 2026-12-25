@@ -67,6 +67,8 @@ public:
     // The music player (its search page and the found covers' folder).
     static void setMusic(QObject *music) { s_music = music; }
     static void setWeather(QObject *weather) { s_weather = weather; }   // likewise its search page
+    // The home screen's tiles (AppShelf: apps, openRequested).
+    static void setShelf(QObject *shelf) { s_shelf = shelf; }
     static void setSound(SoundCheck *sound) { s_sound = sound; }
     static void setScreensaver(ScreensaverClips *clips) { s_screensaver = clips; }
     static ScreensaverClips *screensaver() { return s_screensaver; }
@@ -170,7 +172,11 @@ private:
     static ScreensaverClips *s_screensaver;
     static SoundCheck *s_sound;
     static VideoHub *s_videos;
-    static QPointer<QObject> s_music, s_weather;
+    static QPointer<QObject> s_music, s_weather, s_shelf;
+    QHttpServerResponse remoteApps() const;
+    QHttpServerResponse openApp(const QHttpServerRequest &request) const;
+    QHttpServerResponse appIcon(const QString &key) const;
+    static QVariantMap shelfApp(const QString &key);
     static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;
