@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  keptLong, keptShort,
   clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep, runtime, factsLine, endsAt, episodeLine, playLabel,
   homeLayout, moved, PAD_BIT, PAD_REACH, padLayout, padBitsAt,
 } from '../src/lib/logic.ts';
@@ -170,4 +171,12 @@ test('moving an app in the list', () => {
   assert.deepEqual(moved(['a', 'b', 'c', 'd'], 3, 0), ['d', 'a', 'b', 'c']);
   assert.deepEqual(moved(['a', 'b'], 0, 9), ['b', 'a']);
   assert.deepEqual(moved(['a', 'b'], 1, -3), ['b', 'a']);
+});
+
+test('what an app keeps, in words', () => {
+  assert.equal(keptShort({ channels: 0, later: 0, started: 0 }), '');
+  assert.equal(keptLong({ channels: 0, later: 0, started: 0 }), '');
+  assert.equal(keptShort({ channels: 7, later: 12, started: 3 }), 'your channels, Watch later and where you were');
+  assert.equal(keptLong({ channels: 7, later: 1, started: 1 }), 'the 7 channels you follow, the video in Watch later and where you were in 1 video');
+  assert.equal(keptLong({ channels: 1, later: 0, started: 0 }), 'the channel you follow');
 });

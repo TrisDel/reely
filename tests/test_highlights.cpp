@@ -775,6 +775,23 @@ private slots:
         HighlightsProvider other;
         QCOMPARE(other.nba()->rowCount(), 0);
         QVERIFY(other.mlb()->rowCount() > 0);
+
+        // MLB removed completely, while it was looking for new videos: its
+        // list is gone from the screen and the disk, and stays gone.
+        const QString kept = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/highlights-%1.json");
+        QVERIFY(QFile::exists(kept.arg("mlb")));
+        other.refresh(true);
+        other.setFeedOn("mlb", false);
+        other.forget("mlb");
+        QCOMPARE(other.mlb()->rowCount(), 0);
+        QTRY_VERIFY(other.nba()->rowCount() > 0);          // that one was finished
+        QTest::qWait(300);
+        QCOMPARE(other.mlb()->rowCount(), 0);
+        QVERIFY(!QFile::exists(kept.arg("mlb")));
+        QVERIFY(QFile::exists(kept.arg("nba")));
+        other.setFeedOn("mlb", true);                      // added again: looks again
+        other.refresh();
+        QTRY_VERIFY(other.mlb()->rowCount() > 0);
         qunsetenv("REEL_YTDLP");
     }
 

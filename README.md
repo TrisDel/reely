@@ -60,8 +60,9 @@ more. Keep the apps you like on your home screen and take the others off.
 | **Old Films** | Films up to 1930 from the Internet Archive, free to watch. Not on your home screen yet: add it in **Apps** |
 
 The **Apps** tile adds, removes and moves them; holding **OK** on any tile does
-too. What you remove keeps its things (followed channels, game saves), so
-adding it back brings everything back.
+too. What you remove from the home screen keeps its things (followed channels,
+game saves), so adding it back brings everything back. YouTube, PeerTube, NBA,
+MLB and Old Films can also be **removed completely**, with everything they kept.
 
 **Old Films** is the first app that isn't part of reely itself. Apps like that
 run locked up on their own: they reach only the websites they name, which

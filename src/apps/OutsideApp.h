@@ -26,6 +26,7 @@ public:
     bool outside() const override { return true; }
     QVariantMap about() const override;       // {key, name, about, more, version, sites, icon}
     void rest() override;
+    void forget() override;
 
     void home(PageReply reply) override;
     void page(const QString &id, PageReply reply) override;

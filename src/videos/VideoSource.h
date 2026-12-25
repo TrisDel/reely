@@ -52,6 +52,7 @@ public:
     virtual void home(PageReply reply) { reply({}, {}); }
     virtual void page(const QString &videoId, PageReply reply) { Q_UNUSED(videoId) reply({}, {}); }
     virtual void rest() {}               // off the home screen: nothing runs
+    virtual void forget() {}             // removed completely: what it keeps itself goes
 
     // The streams of a video: {url, audioUrl, bitrate}. false: this source leaves it
     // to yt-dlp. simple: the first try didn't play, take the plainest.

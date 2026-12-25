@@ -223,6 +223,26 @@ private slots:
         QCOMPARE(again->position(key), 0);
         again->setLater(v, false);
         QVERIFY(again->homeRows("youtube").isEmpty());
+        // Removed completely: all of it goes, of this app only.
+        const QVariantMap other{{"key", "peertube:p"}, {"app", "peertube"}, {"title", "P"}, {"watchUrl", "https://t/p"}};
+        again->setLater(v, true);
+        again->setLater(other, true);
+        again->savePosition(v, 300, 600);
+        again->savePosition(other, 300, 600);
+        again->setFollowed("youtube", kChan, "Slow Rails", true);
+        QCOMPARE(again->kept("youtube"), (QVariantMap{{"channels", 1}, {"later", 1}, {"started", 1}}));
+        QVERIFY(again->setAppOn("youtube", false));
+        again->forget("youtube");                          // its channel is being asked right now
+        QTest::qWait(500);
+        again->savePosition(v, 400, 600);                  // it was still playing
+        for (VideoHub *x : {again, hub()}) {               // also after a restart
+            QCOMPARE(x->kept("youtube"), (QVariantMap{{"channels", 0}, {"later", 0}, {"started", 0}}));
+            QVERIFY(x->homeRows("youtube").isEmpty());
+            QVERIFY(x->known(key).isEmpty());
+            QVERIFY(x->isLater("peertube:p"));
+            QCOMPARE(x->position("peertube:p"), 300);
+        }
+        QVERIFY(again->setAppOn("youtube", true));
         // Not a video: nothing kept.
         again->setLater({{"key", "youtube:x"}, {"watchUrl", "file:///etc/passwd"}}, true);
         QVERIFY(again->laterRows("youtube").isEmpty());

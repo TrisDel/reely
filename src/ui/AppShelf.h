@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
+#include <functional>
 
 // The apps on the TV's home screen, QML singleton `Shelf`: which there are,
 // which are on the home screen, and in what order (kept in reely.conf,
@@ -21,7 +22,9 @@ class AppShelf : public QObject
     QML_SINGLETON
     Q_PROPERTY(QVariantList apps MEMBER m_apps NOTIFY appsChanged)
     // Every app: [{key, name, about, on}], those on the home screen first,
-    // in its order. One from outside reely also has more, sites and icon.
+    // in its order. One from outside reely also has more, sites and icon;
+    // one that can be removed completely has kept: what would go, counted
+    // ({channels, later, started}).
     Q_PROPERTY(QVariantList all READ all NOTIFY changed)
     Q_PROPERTY(QStringList keys READ keys NOTIFY keysChanged)      // the same, in a fixed order
     Q_PROPERTY(QStringList removed READ removed NOTIFY changed)
@@ -38,6 +41,14 @@ public:
     QStringList keys() const;
     QStringList removed() const;
     bool isOn(const QString &key) const;
+
+    // These can be removed completely: what the box keeps for one, and
+    // letting go of it (main.cpp).
+    void setErasable(const QStringList &keys, std::function<QVariantMap(const QString &)> kept,
+                     std::function<void(const QString &)> forget);
+    // Off the home screen, and everything that belongs to it deleted. false:
+    // no such app, or one that stays.
+    Q_INVOKABLE bool erase(const QString &key);
 
     // Onto the home screen (at the end) or off it; false: no such app.
     Q_INVOKABLE bool setOn(const QString &key, bool on);
@@ -60,6 +71,9 @@ private:
     QStringList shown() const;                 // on the home screen, in order
     void keep();
 
+    QStringList m_erasable;
+    std::function<QVariantMap(const QString &)> m_kept;
+    std::function<void(const QString &)> m_forget;
     QVariantList m_apps;
     QList<App> m_known;
     QStringList m_order, m_removed;            // may name apps that aren't there (now)

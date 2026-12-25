@@ -386,6 +386,20 @@ void HighlightsProvider::setFeedOn(const QString &key, bool on)
         m_off.append(key);
 }
 
+void HighlightsProvider::forget(const QString &key)
+{
+    for (Feed &f : m_feeds) {
+        if (f.key != key)
+            continue;
+        f.kept.clear();
+        f.seen.clear();
+        f.fetchedAt = {};
+        f.failed = false;
+        f.model->setEntries({});
+        QFile::remove(cachePath(f));
+    }
+}
+
 void HighlightsProvider::refresh(bool force)
 {
     if (!available() || m_pending > 0)
@@ -544,7 +558,9 @@ void HighlightsProvider::show(Feed &f)
 void HighlightsProvider::feedFinished(int index, const QString &output, const QString &error)
 {
     Feed &f = m_feeds[index];
-    if (error.isEmpty()) {
+    if (m_off.contains(f.key)) {
+        // Taken off the home screen while it was looking: nothing is kept.
+    } else if (error.isEmpty()) {
         QList<Highlights::Entry> fetched;
         QStringList ids;
         for (const QString &line : output.split('\n')) {

@@ -34,7 +34,10 @@ export type AnyApp = {
   key: string; name: string; about: string; on: boolean;
   /** Not made by reely: what it is, and the websites it can reach. */
   more?: string; sites?: string[];
+  /** It can be removed completely; this much of yours would go with it. */
+  kept?: Kept;
 };
+export type Kept = { channels: number; later: number; started: number };
 
 export type SearchState = {
   text: string;
@@ -260,6 +263,9 @@ export const api = {
   allApps: async (box: Box) => (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { token: box.token })).apps,
   setAppOn: async (box: Box, key: string, on: boolean) =>
     (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { key, on } })).apps,
+  /** Off the home screen, and everything it keeps deleted. */
+  eraseApp: async (box: Box, key: string) =>
+    (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { key, erase: true } })).apps,
   setAppOrder: async (box: Box, order: string[]) =>
     (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { order } })).apps,
 

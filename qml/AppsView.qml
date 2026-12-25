@@ -10,6 +10,7 @@ FocusScope {
     objectName: "appsPage"
 
     signal menuRequested(var app)
+    signal leftMenuRequested(var app)      // one you can add, that still keeps something
     signal added(var app)
     signal asked(var app)      // one from outside reely: first what it reaches
 
@@ -37,6 +38,11 @@ FocusScope {
         }
         index = Math.max(0, Math.min(index, list.length - 1))
         if (inOff) moving = false
+    }
+
+    function add(app) {
+        if (app.sites) asked(app)
+        else { Shelf.setOn(app.key, true); added(app) }
     }
 
     property bool moving: false
@@ -114,9 +120,10 @@ FocusScope {
                     root.index = Math.min((root.rowsOn - 1) * root.columns + column, root.on.length - 1)
                 }
             } else if (app && (Theme.isSelect(event.key) || Theme.isMenu(event.key))) {
+                const kept = app.kept || {}
                 if (!root.inOff) root.menuRequested(app)
-                else if (app.sites) root.asked(app)
-                else { Shelf.setOn(app.key, true); root.added(app) }
+                else if (Theme.isMenu(event.key) && (kept.channels || kept.later || kept.started)) root.leftMenuRequested(app)
+                else root.add(app)
             } else return
             event.accepted = true
         }

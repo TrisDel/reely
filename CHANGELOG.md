@@ -5,6 +5,18 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.37.0
+- YouTube, PeerTube, NBA, MLB and Old Films can be removed completely: hold OK
+  on the tile, or OK on the Apps page. That also deletes the channels you
+  follow there, Watch later, where you were in each video and everything the
+  app saved. reely first says exactly what goes, and starts on Keep it.
+  Removing one from the home screen still keeps all of that.
+- An app you took off earlier can still be cleared: hold OK on it under "You
+  can add".
+- An app that's taken off while it is looking for something new, or while one
+  of its videos plays, doesn't save anything any more.
+- Phone app 1.9.0: Remove asks which of the two you want.
+
 ## 0.36.0
 - PeerTube videos start right away. Most sites only have files that are cut in
   pieces, and reely read through all of the pieces before it began, which

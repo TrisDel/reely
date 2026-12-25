@@ -3,7 +3,7 @@
 // to it; adding it back brings it all back.
 
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/library.tsx';
 import { AnyApp, api, appIconSource, Box, ReelyError } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
 import { tick } from '@/lib/hooks.ts';
-import { moved } from '@/lib/logic.ts';
+import { keptLong, keptShort, moved } from '@/lib/logic.ts';
 import { C } from '@/lib/theme.ts';
 
 const ROW = 66;
@@ -31,6 +31,8 @@ export default function Apps() {
       .catch((e) => setError(e instanceof ReelyError ? e.message : String(e)));
   }, []);
   useFocusEffect(useCallback(() => { if (box) show(api.allApps(box)); }, [box, show]));
+
+  const [removing, setRemoving] = useState<AnyApp | null>(null);   // which way?
 
   if (!box) return <SafeAreaView style={styles.page} />;
   const on = (apps ?? []).filter((a) => a.on), off = (apps ?? []).filter((a) => !a.on);
@@ -54,6 +56,14 @@ export default function Apps() {
     ].filter(Boolean).join('\n\n'), [{ text: 'Not now', style: 'cancel' }, { text: 'Add', onPress: () => change(app, true) }]);
   };
 
+  const remove = (app: AnyApp) => { if (app.kept) { tick(); setRemoving(app); } else change(app, false); };
+  const erase = (app: AnyApp) => {
+    const gone = keptLong(app.kept!), go = () => { tick(true); show(api.eraseApp(box, app.key)); };
+    if (!gone) return go();
+    Alert.alert(`Remove ${app.name} completely?`, `This also deletes ${gone}. It can't be undone.`,
+      [{ text: 'Keep it', style: 'cancel' }, { text: 'Remove completely', style: 'destructive', onPress: go }]);
+  };
+
   return (
     <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
       <PageHeader title="Apps" />
@@ -74,7 +84,7 @@ export default function Apps() {
               <View key={app.key} style={[styles.row, { position: 'absolute', left: 0, right: 0,
                 top: held ? drag.from * ROW + (drag.y - drag.start) : at * ROW }, held && styles.held]}>
                 <AppLine box={box} app={app} />
-                <Pressable hitSlop={8} onPress={() => change(app, false)} accessibilityLabel={`Remove ${app.name}`}>
+                <Pressable hitSlop={8} onPress={() => remove(app)} accessibilityLabel={`Remove ${app.name}`}>
                   <Text style={styles.remove}>Remove</Text>
                 </Pressable>
                 <View
@@ -111,9 +121,33 @@ export default function Apps() {
             </Pressable>
           </View>
         ))}
-        {apps && <Text style={styles.hint}>Removing an app keeps its channels, games and settings. Add it back at any time.</Text>}
+        {apps && <Text style={styles.hint}>What you remove from the home screen keeps its channels, games and settings. Add it back at any time.</Text>}
       </ScrollView>
+      <Modal visible={!!removing} transparent animationType="slide" onRequestClose={() => setRemoving(null)}>
+        <Pressable style={styles.scrim} onPress={() => setRemoving(null)} accessibilityLabel="Cancel" />
+        {removing && (
+          <View style={styles.sheet}>
+            <Text style={styles.sheetTitle}>Remove {removing.name}</Text>
+            <Choice title="Remove from the home screen"
+                    sub={keptShort(removing.kept!) ? `Keeps ${keptShort(removing.kept!)}` : 'Add it back at any time'}
+                    onPress={() => { setRemoving(null); change(removing, false); }} />
+            <Choice title="Remove completely" color={C.bad}
+                    sub={keptShort(removing.kept!) ? 'Deletes those too' : 'Deletes everything it saved'}
+                    onPress={() => { setRemoving(null); erase(removing); }} />
+            <Choice title="Cancel" color={C.dim} onPress={() => setRemoving(null)} />
+          </View>
+        )}
+      </Modal>
     </SafeAreaView>
+  );
+}
+
+function Choice({ title, sub, color, onPress }: { title: string; sub?: string; color?: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [styles.choice, pressed && { opacity: 0.7 }]}>
+      <Text style={[styles.choiceText, color ? { color } : null]}>{title}</Text>
+      {sub ? <Text style={styles.choiceSub}>{sub}</Text> : null}
+    </Pressable>
   );
 }
 
@@ -141,6 +175,12 @@ const styles = StyleSheet.create({
   handle: { width: 44, height: ROW - 8, alignItems: 'center', justifyContent: 'center' },
   add: { backgroundColor: C.accent, borderRadius: 16, paddingHorizontal: 18, paddingVertical: 8, marginRight: 8 },
   addText: { color: C.onAccent, fontSize: 14, fontWeight: '700' },
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
+  sheet: { backgroundColor: C.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 22, paddingBottom: 56, gap: 10 },
+  sheetTitle: { color: C.text, fontSize: 19, fontWeight: '700' },
+  choice: { minHeight: 56, borderRadius: 14, backgroundColor: C.surfaceHi, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
+  choiceText: { color: C.text, fontSize: 16, fontWeight: '600' },
+  choiceSub: { color: C.dim, fontSize: 12, marginTop: 1 },
   error: { color: C.warn, fontSize: 14, marginVertical: 10 },
   hint: { color: C.dim, fontSize: 13, lineHeight: 18, marginTop: 14 },
 });

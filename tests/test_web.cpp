@@ -154,6 +154,7 @@ public:
 public slots:
     void openRequested(const QString &key) { opened << key; }
     bool setOn(const QString &key, bool on) { done << key + (on ? "+" : "-"); return key == QLatin1String("weather"); }
+    bool erase(const QString &key) { done << key + "!"; return key == QLatin1String("weather"); }
     void setOrder(const QStringList &keys) { done << keys.join(QLatin1Char(',')); }
 };
 
@@ -1777,7 +1778,10 @@ private slots:
         QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"key":"nope","on":true})"), 404);
         QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"key":"weather"})"), 400);
         QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"order":["weather","music"]})"), 200);
-        QCOMPARE(shelf.done, (QStringList{"weather+", "nope+", "weather,music"}));
+        QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"key":"weather","erase":true})"), 200);
+        QCOMPARE(statusOf("/api/apps", m_auth, "POST", R"({"key":"music","erase":true})"), 404);
+        QCOMPARE(statusOf("/api/apps", "Basic bm9wZTpub3Bl", "POST", R"({"key":"weather","erase":true})"), 401);
+        QCOMPARE(shelf.done, (QStringList{"weather+", "nope+", "weather,music", "weather!", "music!"}));
     }
 
     // Music on the TV: the phone sees songs, skips them, and types in its search.

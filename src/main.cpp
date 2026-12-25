@@ -171,6 +171,12 @@ int main(int argc, char *argv[])
     });
     for (const QString &key : shelf->removed())
         highlights->setFeedOn(key, false);
+    // TV, Games, Music and Weather belong to reely; the others can go for good.
+    QStringList erasable{QStringLiteral("nba"), QStringLiteral("mlb")};
+    for (const QVariant &v : videos->allApps())
+        erasable << v.toMap().value(QStringLiteral("id")).toString();
+    shelf->setErasable(erasable, [videos](const QString &key) { return videos->kept(key); },
+                       [videos, highlights](const QString &key) { videos->forget(key); highlights->forget(key); });
     // Searching all of it at once, from the home screen or the phone.
     auto *finder = engine.singletonInstance<Finder *>("Reely", "Finder");
     addFinderSources(finder, engine.singletonInstance<LibraryClient *>("Reely", "Library"), highlights,

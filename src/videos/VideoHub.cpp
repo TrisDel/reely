@@ -146,6 +146,37 @@ QVariantMap VideoHub::about(const QString &app) const
     return s ? s->about() : QVariantMap();
 }
 
+QVariantMap VideoHub::kept(const QString &app) const
+{
+    const auto mine = [&](const QVariant &v) { return v.toMap().value(QStringLiteral("app")) == app; };
+    return {{"channels", int(channels(app).size())}, {"later", int(std::count_if(m_later.cbegin(), m_later.cend(), mine))},
+            {"started", int(std::count_if(m_watched.cbegin(), m_watched.cend(), [&](const Watched &w) { return mine(w.video); }))}};
+}
+
+void VideoHub::forget(const QString &app)
+{
+    VideoSource *s = source(app);
+    if (!s)
+        return;
+    const auto mine = [&](const QVariant &v) { return v.toMap().value(QStringLiteral("app")) == app; };
+    m_channels.removeIf(mine);
+    m_later.removeIf(mine);
+    m_feedQueue.removeIf(mine);
+    m_watched.removeIf([&](const auto &it) { return mine(it.value().video); });
+    m_known.removeIf([&](const auto &it) { return mine(it.value()); });
+    m_feeds.removeIf([&](const auto &it) { return it.key().startsWith(app + QLatin1Char(':')); });
+    m_homes.remove(app);
+    if (std::any_of(m_results.cbegin(), m_results.cend(), mine)) {
+        m_results.clear();
+        m_searchText.clear();
+        emit searchChanged();
+    }
+    s->forget();
+    save();
+    saveFeeds();
+    emit changed();
+}
+
 // ---------------------------------------------------------------------------
 // Kept on disk
 
@@ -384,7 +415,10 @@ void VideoHub::nextFeed()
     s->channel(id, kFeedVideos, [this, ticket, app, id](const QVariantList &videos, const QString &error) {
         m_feedJobs.removeAll(ticket);
         ticket->deleteLater();
-        if (error.isEmpty()) {
+        const VideoSource *asked = source(app);
+        if (error.isEmpty() && !isFollowed(app, id) && !(asked && asked->featured().id == id && !m_off.contains(app))) {
+            // Not followed any more, or its app was removed meanwhile.
+        } else if (error.isEmpty()) {
             m_feeds.insert(feedKey(app, id), {QDateTime::currentDateTime(), videos});
             remember(videos);
         } else {
@@ -597,6 +631,10 @@ void VideoHub::savePosition(const QVariantMap &video, double position, double du
     const QVariantMap v = clean(video);
     const QString key = v.value(QStringLiteral("key")).toString();
     if (key.isEmpty() || v.value(QStringLiteral("live")).toBool())
+        return;
+    // Its app was removed while it played: nothing new is kept.
+    const QString app = v.value(QStringLiteral("app")).toString();
+    if (const VideoSource *s = source(app); s && (s->outside() ? !m_added.contains(app) : m_off.contains(app)))
         return;
     // Hardly begun: as it was. (Nearly) finished: done with it.
     if (duration > 0 && position >= std::max(duration * 0.95, duration - 60)) {

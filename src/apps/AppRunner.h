@@ -31,6 +31,7 @@ public:
     int ask(const QString &what, const QString &of, Reply reply);
     void cancel(int id);
     void stop();                              // whatever was asked fails
+    void forget();                            // and its folder goes
 
     bool running() const { return m_process != nullptr; }
     QStringList can() const { return m_can; }     // known once it has started

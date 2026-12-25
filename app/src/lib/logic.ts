@@ -279,3 +279,20 @@ export function moved<T>(list: T[], from: number, to: number): T[] {
   out.splice(Math.max(0, Math.min(list.length - 1, to)), 0, ...out.splice(from, 1));
   return out;
 }
+
+const listed = (parts: string[]) =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+
+/** What an app keeps, for "Remove from the home screen": '' when it's nothing of yours. */
+export function keptShort(k: { channels: number; later: number; started: number }): string {
+  return listed([k.channels ? 'your channels' : '', k.later ? 'Watch later' : '', k.started ? 'where you were' : ''].filter(Boolean));
+}
+
+/** The same, counted, for the question before it's all deleted. */
+export function keptLong(k: { channels: number; later: number; started: number }): string {
+  return listed([
+    k.channels === 1 ? 'the channel you follow' : k.channels ? `the ${k.channels} channels you follow` : '',
+    k.later === 1 ? 'the video in Watch later' : k.later ? `the ${k.later} videos in Watch later` : '',
+    k.started ? `where you were in ${k.started} video${k.started === 1 ? '' : 's'}` : '',
+  ].filter(Boolean));
+}

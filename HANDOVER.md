@@ -527,3 +527,11 @@ suite is the safety net — run it before every image build.
   OutsideRows (posters or wide cards), AddAppSheet (which websites).
 - Trying one out: REEL_APPS_SITE="https://archive.org=http://127.0.0.1:18095"
   puts tests/fake_archive.py in the place of its website.
+
+## Removing an app completely (0.37.0)
+- AppShelf::setErasable (main.cpp): which apps, what they keep (counted) and
+  how to let go of it: VideoHub::forget, HighlightsProvider::forget and, for an
+  app from outside, its folder in the cache. A new app that keeps something
+  has to delete it there.
+- Agreed with the owner: TV, Games, Music and Weather stay part of reely. The
+  others move to the store once it's there; a box that uses them keeps them.

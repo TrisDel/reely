@@ -94,6 +94,7 @@ QVariantMap OutsideApp::about() const
 }
 
 void OutsideApp::rest() { m_runner->stop(); }
+void OutsideApp::forget() { m_runner->forget(); }
 
 QString OutsideApp::silent(const QString &error) const
 {

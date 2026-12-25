@@ -7,13 +7,15 @@ FocusScope {
     id: root
 
     property string title
+    property string note              // a question's explanation, under the title
     property var actions: []        // [{ label, run }], and if wanted detail (a second line), ticked
     property bool isOpen: false
 
     signal closed()
 
-    function open(menuTitle, menuActions) {
+    function open(menuTitle, menuActions, menuNote) {
         title = menuTitle || ""
+        note = menuNote || ""
         actions = menuActions
         list.currentIndex = Math.max(0, menuActions.findIndex(a => a.ticked))   // on what's set now
         isOpen = true   // enable first: a disabled item can't take focus
@@ -36,7 +38,7 @@ FocusScope {
     Rectangle {
         id: panel
         anchors.centerIn: parent
-        width: 640 * Theme.s
+        width: 760 * Theme.s
         height: column.implicitHeight + 64 * Theme.s
         radius: 28 * Theme.s
         color: "#f21d1f25"
@@ -52,12 +54,25 @@ FocusScope {
                 width: parent.width
                 visible: root.title.length > 0
                 text: root.title
-                color: Theme.textDim
-                font.pixelSize: 26 * Theme.s
+                color: root.note ? Theme.text : Theme.textDim
+                font.pixelSize: (root.note ? 32 : 26) * Theme.s
+                font.weight: root.note ? Font.Bold : Font.Normal
                 wrapMode: Text.WordWrap
                 maximumLineCount: 3
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+                width: parent.width
+                visible: text.length > 0
+                text: root.note
+                textFormat: Text.PlainText
+                color: Theme.textDim
+                font.pixelSize: 25 * Theme.s
+                lineHeight: 1.25
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                bottomPadding: 8 * Theme.s
             }
 
             ListView {

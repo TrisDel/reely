@@ -83,6 +83,8 @@ QVariantList AppShelf::all() const
                     for (const char *more : {"more", "sites", "icon"})
                         if (a.outside.contains(QLatin1String(more)))
                             m.insert(QLatin1String(more), a.outside.value(QLatin1String(more)));
+                    if (m_erasable.contains(key))
+                        m.insert(QStringLiteral("kept"), m_kept(key));
                     out << m;
                 }
     };
@@ -108,6 +110,24 @@ bool AppShelf::setOn(const QString &key, bool on)
     m_order = order;
     keep();
     emit switched(key, on);
+    return true;
+}
+
+void AppShelf::setErasable(const QStringList &keys, std::function<QVariantMap(const QString &)> kept,
+                           std::function<void(const QString &)> forget)
+{
+    m_erasable = keys;
+    m_kept = std::move(kept);
+    m_forget = std::move(forget);
+    emit changed();
+}
+
+bool AppShelf::erase(const QString &key)
+{
+    if (!m_erasable.contains(key) || !setOn(key, false))
+        return false;
+    m_forget(key);                       // after its work has stopped
+    emit changed();
     return true;
 }
 

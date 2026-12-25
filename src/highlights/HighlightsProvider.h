@@ -74,6 +74,8 @@ public:
     Q_INVOKABLE void refresh(bool force = false);
     // Its app is off the home screen ("nba", "mlb"): not asked for any more.
     void setFeedOn(const QString &key, bool on);
+    // Removed completely: its list goes, here and on disk.
+    void forget(const QString &key);
     // Runs `yt-dlp -U` on the reely-owned copy. Called on a timer (every
     // updateMinutes) and once after a fresh bootstrap; harmless no-op when
     // updates aren't managed here.

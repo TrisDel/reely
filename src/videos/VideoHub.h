@@ -49,6 +49,10 @@ public:
     // An app from outside reely: {key, name, about, more, version, sites,
     // icon}; empty for one of reely's own.
     Q_INVOKABLE QVariantMap about(const QString &app) const;
+    // What the box keeps for an app: {channels, later, started}, how many of
+    // each. forget: all of it goes, for good.
+    QVariantMap kept(const QString &app) const;
+    void forget(const QString &app);
     // Its first page: being asked for, or why it isn't there.
     Q_INVOKABLE bool homeLoading(const QString &app) const { return m_homes.value(app).loading; }
     Q_INVOKABLE QString homeError(const QString &app) const { return m_homes.value(app).error; }

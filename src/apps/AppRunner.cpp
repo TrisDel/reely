@@ -234,6 +234,12 @@ void AppRunner::read()
     }
 }
 
+void AppRunner::forget()
+{
+    stop();
+    QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/apps/") + m_id).removeRecursively();
+}
+
 void AppRunner::ended(const QString &why)
 {
     if (!m_asked.isEmpty())

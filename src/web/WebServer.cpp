@@ -1432,7 +1432,8 @@ QHttpServerResponse WebServer::allApps() const
     return QHttpServerResponse(QJsonObject{{"apps", QJsonArray::fromVariantList(s_shelf->property("all").toList())}});
 }
 
-// {"key", "on"}: onto the home screen or off it. {"order": [keys]}: their order.
+// {"key", "on"}: onto the home screen or off it. {"key", "erase": true}: off
+// it, with everything it keeps (those with "kept"). {"order": [keys]}: their order.
 QHttpServerResponse WebServer::changeApps(const QHttpServerRequest &request) const
 {
     if (!s_shelf)
@@ -1444,6 +1445,11 @@ QHttpServerResponse WebServer::changeApps(const QHttpServerRequest &request) con
             keys << v.toString();
         QMetaObject::invokeMethod(s_shelf, "setOrder", Q_ARG(QStringList, keys.mid(0, 200)));
         return allApps();
+    }
+    if (body.value(QStringLiteral("erase")).toBool()) {
+        bool gone = false;
+        QMetaObject::invokeMethod(s_shelf, "erase", Q_RETURN_ARG(bool, gone), Q_ARG(QString, body.value(QStringLiteral("key")).toString()));
+        return gone ? allApps() : jsonError("that one can't be removed completely", QHttpServerResponse::StatusCode::NotFound);
     }
     if (!body.value(QStringLiteral("on")).isBool())
         return jsonError("expected {\"key\", \"on\"} or {\"order\": [...]}", QHttpServerResponse::StatusCode::BadRequest);

@@ -63,6 +63,23 @@ private slots:
         QCOMPARE(on(s), (QStringList{"nba", "tv", "music", "games", "radio"}));
     }
 
+    void removedCompletely()
+    {
+        AppShelf s;
+        fill(s);
+        QStringList gone;
+        s.setErasable({"nba"}, [](const QString &) { return QVariantMap{{"later", 3}}; },
+                      [&](const QString &key) { QVERIFY(!s.isOn(key)); gone << key; });
+        for (const QVariant &a : s.all())
+            QCOMPARE(a.toMap().contains("kept"), a.toMap()["key"].toString() == "nba");
+        QVERIFY(!s.erase("tv") && !s.erase("nope"));       // reely's own stay
+        QVERIFY(s.isOn("tv"));
+        QVERIFY(s.erase("nba"));
+        QVERIFY(s.erase("nba"));                           // off already: what it kept can still go
+        QCOMPARE(gone, (QStringList{"nba", "nba"}));
+        QCOMPARE(s.removed(), QStringList{"nba"});         // it can be added again
+    }
+
     void allCanGo()
     {
         AppShelf s;
