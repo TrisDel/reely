@@ -5,6 +5,14 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.39.1
+- NBA and NFL open much faster. While you are on the home screen, reely already
+  looks for new games, so the page is usually ready when you open it.
+- If something is still being looked up, you see the first videos right away and
+  the rest appears by itself.
+- After an update of reely, the box checks the store for new versions of your
+  apps straight away, instead of within a day.
+
 ## 0.39.0
 - The NBA app is new, and it now comes from the store. Every evening has its own
   row, with a short recap of two or three minutes for each game. You can also

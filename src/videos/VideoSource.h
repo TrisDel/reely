@@ -44,7 +44,8 @@ public:
 
     // An app from outside reely (src/apps): it's only there once it was
     // added, and has a first page and pages of its own instead of channels.
-    //   home: {rows: [{id, title, videos}]}
+    //   home: {rows: [{id, title, videos}]}; with more: true there's a fuller
+    //         answer to come
     //   page: {title, facts, text, art, from, rows}
     using PageReply = std::function<void(const QVariantMap &page, const QString &error)>;
     virtual bool outside() const { return false; }

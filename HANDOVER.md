@@ -549,6 +549,9 @@ suite is the safety net — run it before every image build.
   that used it gets it back by itself (AppStore::moveOut, called in main.cpp).
   Its feed in HighlightsProvider is still there but switched off; remove it
   together with MLB.
+- "reely": 3 (0.39.1): home may be a generator, each yield is the page so far
+  (AppRunner "part", VideoHub::Home::partly). VideoHub::lookAhead asks the
+  added apps while the home screen shows.
 - "reely": 2 in app.json (OutsideApp::kKit) means the app may use youtube.*
   and from/to. reely runs yt-dlp for it (AppRunner::setHelper,
   OutsideApp::help, YouTubeSource::details). tests/fake_ytdlp.py stands in for

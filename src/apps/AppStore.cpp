@@ -3,6 +3,7 @@
 #include "OutsideApp.h"
 #include "videos/VideoHub.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -156,7 +157,9 @@ void AppStore::setHub(VideoHub *hub)
         m_hub->addSource(a);
     }
     take(contents(cache() + QStringLiteral("/index.json")), false);     // as it was yesterday
-    QTimer::singleShot(qEnvironmentVariableIsSet("REEL_STORE") ? 0 : waiting() ? 3000 : 60000, this, [this] { refresh(waiting()); });
+    // A new reely may be able to run newer versions: look now, not tomorrow.
+    const bool renewed = QSettings().value(QStringLiteral("store/reely")).toString() != QCoreApplication::applicationVersion();
+    QTimer::singleShot(qEnvironmentVariableIsSet("REEL_STORE") ? 0 : waiting() ? 3000 : 60000, this, [this, renewed] { refresh(waiting() || renewed); });
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +210,7 @@ void AppStore::refresh(bool force)
                 QSettings s;
                 s.setValue(QStringLiteral("store/serial"), m_serial);
                 s.setValue(QStringLiteral("store/checkedAt"), m_checkedAt);
+                s.setValue(QStringLiteral("store/reely"), QCoreApplication::applicationVersion());
                 done({});
                 settle();
             });

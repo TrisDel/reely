@@ -73,6 +73,9 @@ public:
     // Ask the followed channels for new videos: those not asked in the last
     // half hour (force: all).
     Q_INVOKABLE void refresh(const QString &app, bool force = false);
+    // The first pages of the apps from outside, one app after another: while
+    // the home screen shows, so a page is there when it's opened.
+    Q_INVOKABLE void lookAhead();
 
     // One channel's page: channelLoaded answers.
     Q_INVOKABLE void openChannel(const QString &app, const QString &channelId);
@@ -126,7 +129,7 @@ signals:
 
 private:
     struct Feed { QDateTime at; QVariantList videos; };
-    struct Home { QDateTime at; QVariantList rows; bool loading = false; QString error; };
+    struct Home { QDateTime at; QVariantList rows; bool loading = false, partly = false; QString error; };
     struct Watched { double position = 0, duration = 0; qint64 at = 0; QVariantMap video; };
 
     VideoSource *source(const QString &app) const;
@@ -136,6 +139,7 @@ private:
     void saveFeeds() const;
     void saveHomes() const;                  // the first pages of the apps from outside
     void nextFeed();
+    void nextAhead();
     void remember(const QVariantList &videos);
     static QVariantMap clean(const QVariantMap &video);
 
@@ -143,6 +147,7 @@ private:
     QStringList m_off;                       // of reely's own
     QStringList m_added;                     // from outside
     QHash<QString, Home> m_homes;
+    QStringList m_ahead;                     // still to look at
     QVariantList m_channels;                 // newest followed first
     QVariantList m_later;                    // newest first
     QHash<QString, Watched> m_watched;

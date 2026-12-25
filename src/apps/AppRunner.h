@@ -29,7 +29,9 @@ public:
 
     // Answered once, later; error is in words for the TV ("" for "it didn't
     // answer"). The number is for cancel(): then nothing comes.
-    int ask(const QString &what, const QString &of, Reply reply);
+    // part: what it has so far, before the answer (never after it).
+    using Part = std::function<void(const QJsonValue &soFar)>;
+    int ask(const QString &what, const QString &of, Reply reply, Part part = {});
     void cancel(int id);
     void stop();                              // whatever was asked fails
     void forget();                            // and its folder goes
@@ -48,7 +50,7 @@ public:
     void setTimes(int answerMs, int restMs) { m_answerMs = answerMs; m_idle.setInterval(restMs); }
 
 private:
-    struct Asked { Reply reply; qint64 at; };
+    struct Asked { Reply reply; Part part; qint64 at; };
     bool start();
     void read();
     void ended(const QString &why);

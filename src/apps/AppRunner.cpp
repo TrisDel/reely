@@ -183,10 +183,10 @@ bool AppRunner::start()
     return true;
 }
 
-int AppRunner::ask(const QString &what, const QString &of, Reply reply)
+int AppRunner::ask(const QString &what, const QString &of, Reply reply, Part part)
 {
     const int id = ++m_last;
-    m_asked.insert(id, {std::move(reply), m_clock.elapsed()});
+    m_asked.insert(id, {std::move(reply), std::move(part), m_clock.elapsed()});
     if (!start()) {
         QTimer::singleShot(0, this, [this, id] {
             if (const Asked a = m_asked.take(id); a.reply)
@@ -228,6 +228,18 @@ void AppRunner::read()
         if (o.contains(QStringLiteral("want"))) {
             help(o);
             if (!m_process)
+                return;
+            continue;
+        }
+        if (o.contains(QStringLiteral("part"))) {
+            const auto it = m_asked.find(o.value(QStringLiteral("id")).toInt());
+            if (it == m_asked.end())
+                continue;
+            it->at = m_clock.elapsed();
+            const QPointer<AppRunner> alive(this);
+            if (const Part part = it->part)
+                part(o.value(QStringLiteral("part")));
+            if (!alive || !m_process)
                 return;
             continue;
         }

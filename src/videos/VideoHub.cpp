@@ -84,7 +84,7 @@ void VideoHub::addSource(VideoSource *source)
             s->deleteLater();
             s = source;
             if (const auto h = m_homes.find(source->id()); h != m_homes.end())
-                *h = {{}, h->rows, false, {}};       // the new version is asked; until then what was there
+                *h = {{}, h->rows, false, false, {}};       // the new version is asked; until then what was there
             emit appsChanged();
             emit changed();
             return;
@@ -423,15 +423,22 @@ void VideoHub::refresh(const QString &app, bool force)
             if (!m_homes.contains(app))
                 return;                      // taken off meanwhile
             Home &home = m_homes[app];
-            home.loading = false;
+            const bool more = page.value(QStringLiteral("more")).toBool();
+            home.loading = more;
             home.error = error;
-            if (error.isEmpty()) {           // else what was there stays
-                home.at = QDateTime::currentDateTime();
+            // What there is so far only helps where there was nothing.
+            if (error.isEmpty() && (!more || home.rows.isEmpty() || home.partly)) {   // else what was there stays
+                home.partly = more;
                 home.rows = page.value(QStringLiteral("rows")).toList();
                 for (const QVariant &r : std::as_const(home.rows))
                     remember(r.toMap().value(QStringLiteral("videos")).toList());
-                saveHomes();
+                if (!more) {
+                    home.at = QDateTime::currentDateTime();
+                    saveHomes();
+                }
             }
+            if (!more)
+                QTimer::singleShot(0, this, &VideoHub::nextAhead);
             emit changed();
         });
         return;
@@ -453,6 +460,24 @@ void VideoHub::refresh(const QString &app, bool force)
     for (int i = 0; i < kFeedJobs; ++i)
         nextFeed();
     emit changed();
+}
+
+void VideoHub::lookAhead()
+{
+    for (const QString &app : std::as_const(m_added))
+        if (source(app) && !m_ahead.contains(app))
+            m_ahead << app;
+    nextAhead();
+}
+
+void VideoHub::nextAhead()
+{
+    const auto busy = [this](const QString &app) { return m_homes.value(app).loading; };
+    while (!m_ahead.isEmpty() && !std::any_of(m_added.cbegin(), m_added.cend(), busy)) {
+        const QString app = m_ahead.takeFirst();
+        if (m_added.contains(app))
+            refresh(app);                    // nothing when it was asked a moment ago
+    }
 }
 
 void VideoHub::nextFeed()

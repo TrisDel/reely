@@ -259,6 +259,18 @@ private slots:
         }
     }
 
+    // Looked an hour ago, but reely itself was updated since.
+    void lookAfterAnUpdate()
+    {
+        QVERIFY(publish({{"harbour", "1.0.0", {"a.example.org"}}}));
+        QCoreApplication::setApplicationVersion("1.0");
+        { Box b; QVERIFY(look(b)); QVERIFY(b.store.add("harbour")); QTRY_COMPARE(b.version("harbour"), QStringLiteral("1.0.0")); }
+        QVERIFY(publish({{"harbour", "1.1.0", {"a.example.org"}}}));
+        { Box b; QTest::qWait(700); QCOMPARE(b.version("harbour"), QStringLiteral("1.0.0")); }
+        QCoreApplication::setApplicationVersion("1.1");
+        { Box b; QTRY_COMPARE(b.version("harbour"), QStringLiteral("1.1.0")); }
+    }
+
     void takenBack()
     {
         QVERIFY(publish({{"harbour", "1.0.0", {"a.example.org"}}}));

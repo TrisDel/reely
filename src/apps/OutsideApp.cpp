@@ -205,6 +205,9 @@ void OutsideApp::home(PageReply reply)
             reply({}, silent(error));
         else
             reply({{"rows", rows(a)}}, {});
+    }, [this, reply](const QJsonValue &soFar) {
+        if (const QVariantList first = rows(soFar); !first.isEmpty())
+            reply({{"rows", first}, {"more", true}}, {});
     });
 }
 

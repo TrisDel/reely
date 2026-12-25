@@ -31,8 +31,10 @@ export type Page = {
   rows?: Row[];
 };
 export type App = {
-  /** The first page. */
-  home: () => Row[] | Promise<Row[]>;
+  /** The first page. When it takes a while, give what you have so far with
+   * async *home() { yield some; … yield all; }: each time the whole page as it
+   * is by then ("reely": 3). */
+  home: () => Row[] | Promise<Row[]> | AsyncGenerator<Row[], void>;
   search?: (text: string) => Card[] | Promise<Card[]>;
   open?: (id: string) => Page | Promise<Page>;
   play?: (id: string) => Film | Promise<Film>;
@@ -91,7 +93,16 @@ export async function serve() {
     try {
       const f = (answers as Record<string, ((of?: string) => unknown) | undefined>)[q.ask];
       if (!f) throw new Error("this app has no " + q.ask);
-      line({ id: q.id, answer: await f.call(answers, q.of) ?? null });
+      let got = await f.call(answers, q.of) as unknown;
+      if (q.ask === "home" && got && typeof got === "object" && Symbol.asyncIterator in got) {
+        let last: unknown = null;
+        for await (const rows of got as AsyncIterable<unknown>) {
+          last = rows;
+          line({ id: q.id, part: rows });
+        }
+        got = last;
+      }
+      line({ id: q.id, answer: got ?? null });
     } catch (e) {
       console.error(q.ask + ":", e);
       line({ id: q.id, error: e instanceof Say ? e.message : "" });

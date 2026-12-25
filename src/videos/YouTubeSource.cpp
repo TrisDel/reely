@@ -214,7 +214,7 @@ void YouTubeSource::nextDetails()
                 QJsonObject keep = found;
                 keep.insert(QStringLiteral("kept"), now);
                 // Its chapters may still be on their way: don't settle for none yet.
-                const bool fresh = now - qint64(found.value(QStringLiteral("at")).toDouble()) < 12 * 3600;
+                const bool fresh = now - qint64(found.value(QStringLiteral("at")).toDouble()) < 2 * 3600;
                 if (!found.value(QStringLiteral("chapters")).toArray().isEmpty() || !fresh) {
                     m_details.insert(id, keep);
                     while (m_details.size() > kDetailsKept) {

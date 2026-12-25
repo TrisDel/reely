@@ -101,6 +101,22 @@ FocusScope {
         onTriggered: root.entered = true
     }
 
+    // The store's apps look for something new while this page shows, so their
+    // own pages are there at once. Not right away: opening one comes first.
+    Timer {
+        id: ahead
+        interval: 4000
+        onTriggered: Videos.lookAhead()
+    }
+    Timer {
+        interval: 60 * 60 * 1000
+        repeat: true
+        running: root.StackView.status === StackView.Active
+        onTriggered: Videos.lookAhead()
+    }
+    // One that was just added, too.
+    Connections { target: Videos; function onAppsChanged() { ahead.restart() } }
+
     StackView.onActivated: {
         entered = false
         moving = false
@@ -108,6 +124,7 @@ FocusScope {
         if (!searchButton.activeFocus) tiles.forceActiveFocus()
         if (Highlights.available)
             Highlights.refresh()
+        ahead.restart()
         Games.refresh()
         Weather.refresh()
         if (Games.setupState === "done") Games.clearSetup()   // seen: the tile says so

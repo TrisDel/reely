@@ -76,7 +76,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':3,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':4,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -323,7 +323,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':3,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':4,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -403,6 +403,33 @@ private slots:
         QTest::qWait(2200);
         wait(r, "home", {}, &a);
         QCOMPARE(a.value.toInt(), 3);
+    }
+    // What there is so far, while the rest is still coming; and looking ahead.
+    void homeInParts()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        const QByteArray code = "import { app, video } from \"reely\"; const row = (n) => ({ title: \"R\" + n, items: [video({ id: \"\" + n, title: \"V\" + n })] });"
+                                "app({ async *home() { yield [row(1)]; await new Promise((y) => setTimeout(y, 1500)); yield [row(1), row(2)]; } });";
+        VideoHub hub;
+        hub.addSource(made(kGood, code).release());
+        hub.setAppOn("harbour", true);
+        hub.lookAhead();
+        QVERIFY(hub.homeLoading("harbour"));
+        QTRY_COMPARE_WITH_TIMEOUT(hub.homeRows("harbour").size(), 1, 30000);
+        QVERIFY(hub.homeLoading("harbour"));
+        QTRY_COMPARE(hub.homeRows("harbour").size(), 2);
+        QVERIFY(!hub.homeLoading("harbour"));
+        // Asked again: what was complete isn't taken back to half of it.
+        QSignalSpy changed(&hub, &VideoHub::changed);
+        qsizetype fewest = 9;
+        connect(&hub, &VideoHub::changed, this, [&] { fewest = qMin(fewest, hub.homeRows("harbour").size()); });
+        hub.lookAhead();
+        QVERIFY(!hub.homeLoading("harbour"));        // a moment ago
+        hub.refresh("harbour", true);
+        QTRY_VERIFY(!hub.homeLoading("harbour"));
+        QCOMPARE(fewest, 2);
+        hub.forget("harbour");
     }
     // The first page is there again after a restart, before anybody answers.
     void homeIsKept()
