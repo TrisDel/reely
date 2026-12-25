@@ -1148,6 +1148,19 @@ private slots:
             QScopedPointer<QNetworkReply> r(request("/api/admin", "POST", bad));
             QCOMPARE(code(r.data()), 400);
         }
+        // A remembered phone gives the page's password too.
+        QScopedPointer<QNetworkReply> pair(request("/api/remote/pair", "POST", R"({"name":"a phone"})"));
+        const QByteArray phone = "Bearer " + json(pair.data()).value("token").toString().toUtf8();
+        asked = {};
+        QCOMPARE(statusOf("/api/admin", phone, "POST", R"({"name":"sam","password":"secret12"})"), 403);
+        QCOMPARE(statusOf("/api/admin", phone, "POST", R"({"name":"sam","password":"secret12","webPassword":"wrong"})"), 403);
+        QVERIFY(asked.isEmpty());
+        const QString pass = QString::fromUtf8(QByteArray::fromBase64(m_auth.mid(6))).section(QLatin1Char(':'), 1);
+        QCOMPARE(statusOf("/api/admin", phone, "POST",
+                          QStringLiteral(R"({"name":"sam","password":"secret12","webPassword":"%1"})").arg(pass).toUtf8()), 200);
+        QCOMPARE(asked.value("name").toString(), QStringLiteral("sam"));
+        QVERIFY(!asked.contains("webPassword"));
+        QCOMPARE(statusOf("/api/remote/pair", phone, "DELETE"), 200);      // gone again, for the other tests
         asked = {};
         QScopedPointer<QNetworkReply> add(request("/api/admin", "POST", R"({"name":"sam","password":"secret12","key":" "})"));
         QCOMPARE(code(add.data()), 200);

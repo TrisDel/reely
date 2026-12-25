@@ -5,6 +5,16 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.34.0
+- A controller on a cable is a remote for all of reely now, not only for
+  games: the directions, Cross or A for OK, Circle or B for Back, hold for
+  the menu. reely says so when you plug one in, and Controllers in the menu
+  of the Apps tile (hold OK) shows what's connected.
+- In a game, hold the PS, Xbox or Home button for a second to leave it.
+- Adding an admin login on the web page works from a remembered phone or
+  browser. It kept saying "sign in required"; now it asks for the page's
+  password in the form.
+
 ## 0.33.1
 - Many more games get their box art. reely knows a game by its contents now,
   whatever the file is called, and by looser names: "Pokemon Red" and "Zelda -

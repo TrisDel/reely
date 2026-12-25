@@ -4,6 +4,7 @@
 #include <QTest>
 
 #include "core/AudioLevel.h"
+#include "input/Gamepads.h"
 #include "input/RemoteControl.h"
 #include "input/RemoteInput.h"
 
@@ -11,6 +12,10 @@
 #include <QQmlEngine>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QSignalSpy>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <unistd.h>
 
 namespace {
 
@@ -224,6 +229,79 @@ private slots:
         press(Qt::Key_VolumeUp); release(Qt::Key_VolumeUp);
         QVERIFY(!level->muted());
         QVERIFY(m_sink->keys.isEmpty());   // the app never sees them
+    }
+
+    // A controller as the remote. The kernel's events come through a pipe.
+    void gamepad()
+    {
+        int ps5[2], pro[2];
+        QVERIFY(::pipe2(ps5, O_NONBLOCK) == 0 && ::pipe2(pro, O_NONBLOCK) == 0);
+        const auto ev = [](int fd, int type, int code, int value) {
+            input_event e = {};
+            e.type = quint16(type);
+            e.code = quint16(code);
+            e.value = value;
+            QCOMPARE(::write(fd, &e, sizeof e), ssize_t(sizeof e));
+        };
+        RemoteInput input(m_window);
+        Gamepads pads;
+        pads.setWindow(m_window);
+        QSignalSpy connected(&pads, &Gamepads::connected), leave(&pads, &Gamepads::leaveGame), gone(&pads, &Gamepads::disconnected);
+        QCOMPARE(pads.leaveHint(), QString());
+        pads.add("ps5", ps5[0], {"Sony Interactive Entertainment DualSense Wireless Controller", 0x054c, 0, 255});
+        QCOMPARE(connected.first().first().toString(), QStringLiteral("PS5 controller"));
+        QVERIFY(pads.leaveHint().contains("PS"));
+        m_sink->keys.clear();
+
+        // Cross and Circle, and held; the cross; the stick at rest is quiet.
+        ev(ps5[1], EV_KEY, BTN_SOUTH, 1); ev(ps5[1], EV_KEY, BTN_SOUTH, 0);
+        ev(ps5[1], EV_KEY, BTN_EAST, 1); ev(ps5[1], EV_KEY, BTN_EAST, 0);
+        ev(ps5[1], EV_ABS, ABS_X, 128); ev(ps5[1], EV_ABS, ABS_Y, 120);
+        ev(ps5[1], EV_ABS, ABS_HAT0X, 1); ev(ps5[1], EV_ABS, ABS_HAT0X, 0);
+        ev(ps5[1], EV_ABS, ABS_Y, 0); ev(ps5[1], EV_ABS, ABS_Y, 127);
+        QTRY_COMPARE(m_sink->keys, (QList<int>{Qt::Key_Return, Qt::Key_Escape, Qt::Key_Right, Qt::Key_Up}));
+        m_sink->keys.clear();
+        ev(ps5[1], EV_KEY, BTN_SOUTH, 1);
+        QTRY_COMPARE(m_sink->keys, QList<int>{Qt::Key_Menu});
+        ev(ps5[1], EV_KEY, BTN_SOUTH, 0);
+        ev(ps5[1], EV_ABS, ABS_HAT0Y, 1);
+        QTRY_VERIFY(m_sink->keys.count(Qt::Key_Down) >= 3);        // held: goes on
+        ev(ps5[1], EV_ABS, ABS_HAT0Y, 0);
+        QTest::qWait(60);
+        m_sink->keys.clear();
+        QTest::qWait(300);
+        QVERIFY(m_sink->keys.isEmpty());
+
+        // Nintendo's: A (on the right) is OK.
+        pads.add("pro", pro[0], {"Nintendo Switch Pro Controller", 0x057e});
+        QCOMPARE(pads.names(), (QStringList{"PS5 controller", "Switch Pro Controller"}));
+        ev(pro[1], EV_KEY, BTN_EAST, 1); ev(pro[1], EV_KEY, BTN_EAST, 0);
+        QTRY_COMPARE(m_sink->keys, QList<int>{Qt::Key_Return});
+        m_sink->keys.clear();
+
+        // In a game reely keeps out of it, but for the PS button, held.
+        pads.setInGame(true);
+        ev(ps5[1], EV_KEY, BTN_SOUTH, 1); ev(ps5[1], EV_KEY, BTN_SOUTH, 0); ev(ps5[1], EV_ABS, ABS_HAT0X, 1);
+        ev(ps5[1], EV_ABS, ABS_HAT0X, 0); ev(ps5[1], EV_KEY, BTN_MODE, 1); ev(ps5[1], EV_KEY, BTN_MODE, 0);
+        QTest::qWait(Gamepads::kLeaveMs + 200);
+        QCOMPARE(leave.count(), 0);
+        ev(ps5[1], EV_KEY, BTN_MODE, 1);
+        QTRY_COMPARE(leave.count(), 1);
+        pads.setInGame(false);
+        ev(ps5[1], EV_KEY, BTN_MODE, 0);
+        QTest::qWait(50);
+        QVERIFY(m_sink->keys.isEmpty());
+
+        // Unplugged with a direction held: it stops.
+        ev(ps5[1], EV_ABS, ABS_HAT0X, -1);
+        QTRY_VERIFY(!m_sink->keys.isEmpty());
+        ::close(ps5[1]);
+        QTRY_COMPARE(gone.count(), 1);
+        m_sink->keys.clear();
+        QTest::qWait(600);
+        QVERIFY(m_sink->keys.isEmpty());
+        QCOMPARE(pads.names(), QStringList{"Switch Pro Controller"});
+        ::close(pro[1]);
     }
 };
 

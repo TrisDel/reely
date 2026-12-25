@@ -32,6 +32,7 @@ add_test(NAME plex COMMAND test_plex)
 qt_add_executable(test_remoteinput test_remoteinput.cpp
     ../src/input/RemoteInput.cpp ../src/input/RemoteInput.h
     ../src/input/RemoteControl.cpp ../src/input/RemoteControl.h
+    ../src/input/Gamepads.cpp ../src/input/Gamepads.h
     ../src/core/AudioLevel.cpp ../src/core/AudioLevel.h)
 target_include_directories(test_remoteinput PRIVATE ../src)
 target_link_libraries(test_remoteinput PRIVATE Qt6::Quick Qt6::Test)

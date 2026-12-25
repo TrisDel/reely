@@ -2361,14 +2361,15 @@ async function openAdmin() {
   const name = el("input", { type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "your name, like sam" })
   const pass = el("input", { type: "password", autocomplete: "new-password", placeholder: "at least 6 characters" })
   const keyIn = el("textarea", { placeholder: "ssh-ed25519 AAAA… you@laptop", autocapitalize: "none", spellcheck: "false" })
+  const mine = el("input", { type: "password", autocomplete: "off", placeholder: "reely, unless you changed it" })
   const result = el("div", {})
   const add = el("button", { class: "wide", text: "Add this login" })
   add.onclick = async () => {
     add.disabled = true; add.textContent = "Adding…"
     try {
-      const r = await api("/api/admin", { method: "POST", json: { name: name.value.trim(), password: pass.value, key: keyIn.value.trim() } })
+      const r = await api("/api/admin", { method: "POST", json: { name: name.value.trim(), password: pass.value, key: keyIn.value.trim(), webPassword: mine.value } })
       result.replaceChildren(el("p", { class: "note", text: r.message + " From a computer on the same network: ssh " + name.value.trim() + "@" + host }))
-      pass.value = ""
+      pass.value = mine.value = ""
     } catch (e) { result.replaceChildren(el("div", { class: "failed", text: e.message })) }
     add.disabled = false; add.textContent = "Add this login"
   }
@@ -2379,6 +2380,7 @@ async function openAdmin() {
       el("label", { class: "field" }, "Login name", name),
       el("label", { class: "field" }, "Password", pass),
       el("label", { class: "field" }, "SSH public key (optional)", keyIn),
+      ...(token ? [el("label", { class: "field" }, "To be sure it's you: the password of this web page", mine)] : []),
       add, result)))
   $("adminBody").replaceChildren(...parts)
 }

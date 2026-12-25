@@ -333,10 +333,27 @@ ApplicationWindow {
             actionMenu.open(item.type === "Episode" ? item.subtitle : item.name, actions)
     }
 
+    Connections {
+        target: Gamepads
+        function onConnected(name, hint) {
+            win.lastActivity = Date.now()
+            toast.show(qsTr("%1 connected. %2.").arg(name).arg(hint))
+        }
+        function onDisconnected(name) { toast.show(qsTr("%1 disconnected").arg(name)) }
+        function onUnreadable() { toast.show(qsTr("reely isn't allowed to read the controller. Restart the box, then try again.")) }
+    }
+    function showControllers() {
+        const names = Gamepads.names
+        actionMenu.open(names.length === 0
+            ? qsTr("No controller connected. Plug one in with a USB cable. Some cables only charge: if nothing happens, try another one.")
+            : qsTr("In reely a controller works as the remote. In a game, hold its middle button (PS, Xbox or Home) to leave."),
+            names.length === 0 ? [{ label: qsTr("OK"), run: () => {} }] : names.map(n => ({ label: n, detail: qsTr("Connected"), run: () => {} })))
+    }
     // The box itself: connect a phone, look for an update now, sleep, off.
     // On the TV tile, and on Apps (which can't be removed).
     function boxActions() {
-        const items = [{ label: qsTr("Connect a phone"), run: () => stack.push(connectPage) }]
+        const items = [{ label: qsTr("Connect a phone"), run: () => stack.push(connectPage) },
+                       { label: qsTr("Controllers"), detail: Gamepads.names.join(", ") || qsTr("None connected"), run: () => win.showControllers() }]
         if (!Updater.supported) return items
         if (!Installer.live) items.push({ label: qsTr("Check for updates"), run: () => win.checkForUpdates() })
         items.push({ label: win.sleepLabel(), run: () => win.chooseSleep(false) })

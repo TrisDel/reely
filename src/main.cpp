@@ -2,6 +2,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
+#include <QTimer>
 #include <clocale>
 
 #include "core/DiskCacheNamFactory.h"
@@ -23,6 +24,7 @@
 #include "videos/YouTubeSource.h"
 #include "player/TestTone.h"
 #include "input/RemoteControl.h"
+#include "input/Gamepads.h"
 #include "library/LibraryClient.h"
 #ifdef REEL_WEB
 #include "library/PhoneLibrary.h"
@@ -82,6 +84,20 @@ int main(int argc, char *argv[])
         QObject::connect(input, &RemoteInput::activity, window,
                          [window] { QMetaObject::invokeMethod(window, "userActivity"); });
     }
+
+    // Controllers: the remote in reely, and leaving a game with one.
+    auto *gamepads = engine.singletonInstance<Gamepads *>("Reely", "Gamepads");
+    auto *games = engine.singletonInstance<GameLibrary *>("Reely", "Games");
+    QObject::connect(games, &GameLibrary::runningChanged, gamepads, [games, gamepads] {
+        gamepads->setInGame(games->running());
+        if (games->running())
+            QTimer::singleShot(3000, games, [games, gamepads] {
+                if (const QString hint = gamepads->leaveHint(); games->running() && !hint.isEmpty())
+                    games->showMessage(hint);
+            });
+    });
+    QObject::connect(gamepads, &Gamepads::leaveGame, games, &GameLibrary::quitGame);
+    gamepads->setWindow(qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()));
 
     // The music on the same server.
     auto *music = engine.singletonInstance<MusicPlayer *>("Reely", "Music");

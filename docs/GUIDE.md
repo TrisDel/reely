@@ -92,7 +92,8 @@ share the shelf.
   `~reely/games/<system>/`. Hold OK on the tile to change consoles or
   remove Games. Back (Esc) leaves a game. Controllers on a cable
   (PlayStation, Xbox, Switch Pro and most others) are known by their
-  layout (`data/controllers.txt`). Box art comes from the libretro
+  layout (`data/controllers.txt`); hold the middle button to leave a game.
+  In reely itself they work as the remote (`src/input/Gamepads`). Box art comes from the libretro
   thumbnails project, matched by contents or name (the phone can choose another,
   or a photo). Phones are game controllers too:
   "Play along" on the phone remote while a game plays (up to four players).

@@ -1189,14 +1189,20 @@ QHttpServerResponse WebServer::adminLogins(const QHttpServerRequest &) const
     });
 }
 
-// POST /api/admin {"name", "password", "key"}: a login that can use sudo,
+// POST /api/admin {"name", "password", "key", "webPassword"}: a login that can use sudo,
 // for SSH, made by the root helper (which checks everything again). The
 // answer waits for the helper (a few seconds).
 QFuture<QHttpServerResponse> WebServer::addAdmin(const QHttpServerRequest &request)
 {
-    if (!basicAuthOk(request))
-        return ready(QHttpServerResponse(QJsonObject{{"error", "Adding a login needs the web page's password"}},
-                                         QHttpServerResponse::StatusCode::Unauthorized));
+    // More than being signed in: a remembered phone has to give the web
+    // page's password as well (webPassword). 403, not 401: signing in again
+    // wouldn't help.
+    const bool withPassword = basicAuthOk(request);
+    if (!withPassword && !m_phones.contains(bearerHash(request)))
+        return ready(QHttpServerResponse(QStringLiteral("Sign in required"), QHttpServerResponse::StatusCode::Unauthorized));
+    if (!withPassword && bodyObject(request).value(QStringLiteral("webPassword")).toString() != m_password)
+        return ready(jsonError("that isn't this web page's password (the one you sign in here with; reely, unless you changed it)",
+                               QHttpServerResponse::StatusCode::Forbidden));
     if (!s_updater || !s_updater->supported())
         return ready(jsonError("this box can't add logins from here (no updater helper)",
                                QHttpServerResponse::StatusCode::ServiceUnavailable));

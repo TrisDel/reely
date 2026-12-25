@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.33.1 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.34.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,7 @@ set(REEL_SOURCES
     src/core/DisplayMode.h          src/core/DisplayMode.cpp
     src/input/RemoteInput.h         src/input/RemoteInput.cpp
     src/input/RemoteControl.h       src/input/RemoteControl.cpp
+    src/input/Gamepads.h            src/input/Gamepads.cpp
     src/core/AudioLevel.h           src/core/AudioLevel.cpp
     src/core/SleepBlocker.h         src/core/SleepBlocker.cpp
     src/core/NowPlaying.h

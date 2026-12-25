@@ -542,7 +542,8 @@ void GameLibrary::writeControllerProfile(const QString &dir) const
                 f.remove();                         // maybe a link
                 if (!f.open(QIODevice::WriteOnly))
                     qWarning("reely: couldn't write the layout of %s", qPrintable(name));
-            } else if (f.isOpen()) {
+            } else if (f.isOpen() && !line.startsWith("input_menu_toggle")) {
+                // (Without RetroArch's own menu: that button, held, leaves the game.)
                 f.write(line);
             }
         }
