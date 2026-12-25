@@ -8,6 +8,7 @@
 #include "../player/AudioOptions.h"
 
 #include <QRandomGenerator>
+#include <QSettings>
 #include <QTimer>
 #include <algorithm>
 #include <mpv/client.h>
@@ -43,8 +44,70 @@ MusicPlayer::~MusicPlayer()
 void MusicPlayer::setLibrary(LibraryClient *library)
 {
     m_library = library;
-    // Another server, or signed out: its songs can't be reached any more.
-    connect(library, &LibraryClient::sessionChanged, this, &MusicPlayer::stop);
+    m_ownServer = QSettings().value(QStringLiteral("music/server")).toString();
+    m_usedServer = serverId();
+    connect(library, &LibraryClient::sessionChanged, this, &MusicPlayer::checkServer);
+    connect(library, &LibraryClient::serversChanged, this, &MusicPlayer::checkServer);
+}
+
+// ---------------------------------------------------------------------------
+// Which server
+
+QString MusicPlayer::serverId() const
+{
+    if (!m_library)
+        return {};
+    // A server that was removed: the films' one again (the choice stays, for
+    // when it's added back).
+    return !m_ownServer.isEmpty() && m_library->backendFor(m_ownServer) ? m_ownServer : m_library->activeId();
+}
+
+Backend *MusicPlayer::backend() const { return m_library ? m_library->backendFor(serverId()) : nullptr; }
+
+void MusicPlayer::checkServer()
+{
+    const QString now = serverId();
+    const bool other = now != m_usedServer;
+    m_usedServer = now;
+    if (other)
+        stop();                          // its songs belong to the other one
+    emit serversChanged();
+    if (other)
+        emit serverSwitched();
+}
+
+void MusicPlayer::useServer(const QString &id)
+{
+    if (!id.isEmpty() && (!m_library || !m_library->backendFor(id)))
+        return;
+    m_ownServer = id;
+    QSettings().setValue(QStringLiteral("music/server"), id);
+    checkServer();
+}
+
+QVariantList MusicPlayer::servers() const
+{
+    QVariantList out;
+    const QVariantList all = m_library ? m_library->servers() : QVariantList();
+    for (const QVariant &v : all) {
+        const QVariantMap s = v.toMap();
+        const QString id = text(s, "id");
+        QString detail = text(s, "kind") == QLatin1String("plex") ? QStringLiteral("Plex") : QStringLiteral("Jellyfin");
+        if (!text(s, "userName").isEmpty())
+            detail += QStringLiteral(" · ") + text(s, "userName");
+        out.append(QVariantMap{{"id", id}, {"name", text(s, "name")}, {"detail", detail},
+                               {"films", s.value(QStringLiteral("active"))}, {"chosen", id == m_ownServer}});
+    }
+    return out;
+}
+
+QString MusicPlayer::serverName() const
+{
+    const QString id = serverId();
+    for (const QVariant &v : servers())
+        if (text(v.toMap(), "id") == id)
+            return text(v.toMap(), "name");
+    return {};
 }
 
 double MusicPlayer::duration() const
@@ -69,7 +132,7 @@ QString MusicPlayer::artwork() const
 int MusicPlayer::load(const QString &page, const QString &id)
 {
     const int ticket = ++m_ticket;
-    QPointer<Backend> backend = m_library ? m_library->backend() : nullptr;
+    Backend *backend = this->backend();
     if (!backend) {
         QTimer::singleShot(0, this, [this, ticket] { emit loaded(ticket, {}, tr("Sign in to Plex or Jellyfin first: open TV on the home screen.")); });
         return ticket;
@@ -96,7 +159,9 @@ int MusicPlayer::load(const QString &page, const QString &id)
             if (--*left > 0)
                 return;
             sections->removeIf([](const QVariant &s) { return s.toMap().isEmpty(); });
-            emit loaded(ticket, *sections, *answered ? QString() : tr("The server didn't answer."));
+            if (!*answered && m_library)
+                m_library->checkServers();   // it may have another address now
+            emit loaded(ticket, *sections, *answered ? QString() : tr("%1 didn't answer. Is it on?").arg(serverName()));
         });
     }
     return ticket;
@@ -207,7 +272,7 @@ void MusicPlayer::open(int index)
     if (index < 0 || index >= m_queue.size())
         return;
     ensurePlayer();
-    Backend *backend = m_library ? m_library->backend() : nullptr;
+    Backend *backend = this->backend();
     const QByteArray headers = backend ? backend->streamHeaders().toUtf8() : QByteArray();
     // One header per entry (they hold commas), as in MpvItem.
     QList<QByteArray> lines = headers.split('\n');
@@ -239,7 +304,7 @@ void MusicPlayer::onTrack(int index)
     m_position = 0;
     m_duration = 0;
     m_reported = false;
-    Backend *backend = m_library ? m_library->backend() : nullptr;
+    Backend *backend = this->backend();
     QByteArray headers = backend ? backend->streamHeaders().toUtf8() : QByteArray();
     // A string list: commas inside an entry need escaping.
     headers.replace('\\', "\\\\").replace(',', "\\,").replace('\n', ',');
@@ -308,7 +373,7 @@ void MusicPlayer::processEvents()
                 // Half heard: played, for the server's "recently played".
                 if (!m_reported && m_active && duration() > 0 && m_position > duration() / 2) {
                     m_reported = true;
-                    if (Backend *backend = m_library ? m_library->backend() : nullptr)
+                    if (Backend *backend = this->backend())
                         backend->setPlayed(text(track(), "id"), true, [] {});
                 }
             } else if (e->reply_userdata == Duration) {
@@ -358,7 +423,7 @@ void MusicPlayer::play(const QVariantList &tracks, int index, bool shuffle)
 
 void MusicPlayer::playAll(const QVariantMap &item, const QString &what)
 {
-    Backend *backend = m_library ? m_library->backend() : nullptr;
+    Backend *backend = this->backend();
     if (!backend)
         return;
     const QString kind = text(item, "kind");

@@ -104,6 +104,9 @@ public:
     const HardwareCaps &hardwareCaps() const { return m_caps; }
     const PlaybackSettings &playbackSettings() const { return m_playback; }
     Backend *backend() const { return m_backend; }
+    // Any signed-in server's (the music player may use another one).
+    Backend *backendFor(const QString &accountId) const { return m_backends.value(accountId); }
+    QString activeId() const { return m_activeId; }
     // Fills a list from a backend source (loading, then the items).
     void fillModel(ItemListModel *model, const HomeRowSource &source, std::function<void()> done = {});
     // A 401 from a server: signed out there.
@@ -212,7 +215,6 @@ private:
     int accountIndex(const QString &id) const;
     // Adds or updates an account (and its backend); returns its index.
     int storeAccount(const Account &account);
-    Backend *backendFor(const QString &accountId) const { return m_backends.value(accountId); }
     void use(const Account &account);
     void useNone();
     void checkServer(const QString &id);

@@ -134,6 +134,15 @@ ApplicationWindow {
     function openMusicNow() {
         if (stack.currentItem && stack.currentItem.objectName !== "musicNow") stack.push(musicNowPage)
     }
+    // Where the music comes from: the films' server, or one of its own.
+    function chooseMusicServer() {
+        const all = Music.servers, films = all.find(s => s.films)
+        const items = all.map(s => ({ label: s.name, detail: qsTr("%1 · only for music").arg(s.detail), ticked: s.chosen,
+                                      run: () => Music.useServer(s.id) }))
+        items.push({ label: qsTr("Same as films"), detail: films ? qsTr("Now %1").arg(films.name) : "",
+                     ticked: Music.followsFilms, run: () => Music.useServer("") })
+        actionMenu.open(qsTr("Music comes from"), items)
+    }
     // Hold OK on a song, album, artist or playlist.
     function showMusicActions(item, list, index) {
         if (!item || !item.id) return
@@ -163,6 +172,11 @@ ApplicationWindow {
     Connections {
         target: Music
         function onFailed(message) { toast.show(message) }
+        function onServerSwitched() {   // an album of the other server: back to the start of Music
+            const start = stack.find(p => p.objectName === "music" && p.page === "home")
+            const now = stack.currentItem
+            if (start && now !== start && (now.objectName === "music" || now.objectName === "musicNow")) stack.pop(start)
+        }
         function onActiveChanged() {   // the queue is over
             if (!Music.active && stack.currentItem && stack.currentItem.objectName === "musicNow") stack.pop()
         }
@@ -550,6 +564,7 @@ ApplicationWindow {
         MusicView {
             onPageRequested: (page, item) => stack.push(musicPage, { page: page, item: item })
             onNowRequested: win.openMusicNow()
+            onServerRequested: win.chooseMusicServer()
             onActionsRequested: (item, list, index) => win.showMusicActions(item, list, index)
         }
     }

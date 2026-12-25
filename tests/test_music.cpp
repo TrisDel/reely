@@ -242,6 +242,55 @@ private slots:
         m_music->stop();
     }
 
+    // Films from one server, music from another.
+    void itsOwnServer()
+    {
+        QCOMPARE(m_client->serverKind(), QStringLiteral("jellyfin"));   // after jellyfin(): both signed in
+        QCOMPARE(m_music->servers().size(), 2);
+        QVERIFY(m_music->followsFilms());
+        QString plex, jellyfin;
+        for (const QVariant &v : m_music->servers())
+            (v.toMap().value("detail").toString().startsWith("Plex") ? plex : jellyfin) = v.toMap().value("id").toString();
+        QSignalSpy switched(m_music, &MusicPlayer::serverSwitched);
+        m_music->useServer(jellyfin);                                   // the same one, but its own now
+        QCOMPARE(switched.size(), 0);
+        QVERIFY(!m_music->followsFilms());
+        m_music->play(items(load("album", "al1")));
+        QTRY_VERIFY(m_music->position() > 0.2);
+        // Films go to Plex: the music plays on, from Jellyfin.
+        m_client->switchServer(plex);
+        QCOMPARE(m_client->serverKind(), QStringLiteral("plex"));
+        QVERIFY(m_music->active());
+        QCOMPARE(switched.size(), 0);
+        QCOMPARE(titles(items(load("artists"))), QStringList{"Mira Vale"});
+        const double before = m_music->position();
+        QTRY_VERIFY(m_music->position() > before + 0.3);
+        // Music goes to Plex too: that song stops.
+        m_music->useServer(plex);
+        QVERIFY(!m_music->active());
+        QCOMPARE(switched.size(), 1);
+        QCOMPARE(titles(items(load("artists"))), (QStringList{"Mira Vale", "The Low Tide"}));
+        // Remembered after a restart.
+        {
+            MusicPlayer again;
+            again.setLibrary(m_client);
+            QVERIFY(!again.followsFilms());
+        }
+        // Following the films again.
+        m_music->useServer(QString());
+        QCOMPARE(switched.size(), 1);
+        m_client->switchServer(jellyfin);
+        QCOMPARE(switched.size(), 2);
+        // Its own server is removed: the films' one, without a word.
+        m_music->useServer(plex);
+        QCOMPARE(switched.size(), 3);
+        m_client->removeServer(plex);
+        QCOMPARE(switched.size(), 4);
+        QCOMPARE(items(load("artists")).size(), 1);
+        m_music->useServer("nonsense");
+        QCOMPARE(m_music->servers().size(), 1);
+    }
+
     void hearsHighAndLow()
     {
         auto loudest = [](double hz) {

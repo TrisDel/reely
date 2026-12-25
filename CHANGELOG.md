@@ -5,6 +5,13 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.31.0
+- Music can come from another server than your films: the button at the top
+  right of the Music page (Up from the tabs) lists the servers you're signed
+  in to. Films and shows stay where they are, and the choice is remembered.
+  "Same as films" is how it was, and how it stays until you choose.
+- With its own server, the music plays on when you switch the films' server.
+
 ## 0.30.0
 - The home screen shows the name under every app.
 - The phone app (1.4.0, a new build) opens on the TV's own apps: tap one and it opens

@@ -10,10 +10,12 @@
 #include "Spectrum.h"
 
 struct mpv_handle;
+class Backend;
 class LibraryClient;
 
-// reely's music player, QML singleton `Music`: the music on the media server
-// in use (Plex or Jellyfin), a queue, and a player of its own without a
+// reely's music player, QML singleton `Music`: the music on a media server
+// (the one the films come from, or one chosen for music only: [music]
+// server), a queue, and a player of its own without a
 // picture, so it plays on while you browse. Songs follow each other without
 // a gap. While it plays it is NowPlaying::player(), so the phone controls it
 // like a film.
@@ -41,6 +43,11 @@ class MusicPlayer : public QObject
     Q_PROPERTY(QString title READ title NOTIFY trackChanged)
     Q_PROPERTY(QString artwork READ artwork NOTIFY trackChanged)
     Q_PROPERTY(bool isMusic READ isMusic CONSTANT)
+    // Where the music comes from. servers: [{id, name, detail, chosen}], the
+    // signed-in ones; followsFilms: whichever the TV tile uses.
+    Q_PROPERTY(QVariantList servers READ servers NOTIFY serversChanged)
+    Q_PROPERTY(QString serverName READ serverName NOTIFY serversChanged)
+    Q_PROPERTY(bool followsFilms READ followsFilms NOTIFY serversChanged)
     // The search page: up and typing (the phone offers its keyboard), up,
     // and what's typed.
     Q_PROPERTY(bool searchActive MEMBER m_searchActive NOTIFY searchActiveChanged)
@@ -67,6 +74,11 @@ public:
     QString repeat() const { return m_repeat; }
     QString title() const;
     QString artwork() const;
+
+    QVariantList servers() const;
+    QString serverName() const;
+    bool followsFilms() const { return m_ownServer.isEmpty(); }
+    Q_INVOKABLE void useServer(const QString &id);   // "": the films' one
 
     // ---- What there is ----------------------------------------------------
     // page: albums, artists, songs, playlists, album, artist, playlist (with
@@ -108,6 +120,8 @@ signals:
     void loaded(int ticket, const QVariantList &sections, const QString &error);
     void coverFound(const QString &artist, const QString &album, const QString &url);
     void failed(const QString &message);
+    void serversChanged();
+    void serverSwitched();               // other music: load again
     void searchActiveChanged();
     void searchSubmitted();              // the search key on the phone's keyboard
 
@@ -124,8 +138,12 @@ private:
     qint64 loadFile(int index, const char *mode);
     void onTrack(int index);
     void setActive(bool on);
+    QString serverId() const;            // the one in use for music
+    Backend *backend() const;
+    void checkServer();                  // another one now?
 
     QPointer<LibraryClient> m_library;
+    QString m_ownServer, m_usedServer;
     CoverArt m_covers;
     Spectrum m_spectrum;
     mpv_handle *m_mpv = nullptr;

@@ -7,7 +7,7 @@ FocusScope {
     id: root
 
     property string title
-    property var actions: []        // [{ label, run }]
+    property var actions: []        // [{ label, run }], and if wanted detail (a second line), ticked
     property bool isOpen: false
 
     signal closed()
@@ -15,7 +15,7 @@ FocusScope {
     function open(menuTitle, menuActions) {
         title = menuTitle || ""
         actions = menuActions
-        list.currentIndex = 0
+        list.currentIndex = Math.max(0, menuActions.findIndex(a => a.ticked))   // on what's set now
         isOpen = true   // enable first: a disabled item can't take focus
         list.forceActiveFocus()
     }
@@ -75,16 +75,38 @@ FocusScope {
                     required property int index
                     readonly property bool focused: list.activeFocus && ListView.isCurrentItem
                     width: list.width
-                    height: 76 * Theme.s
+                    height: (modelData.detail ? 104 : 76) * Theme.s
                     radius: 16 * Theme.s
                     color: focused ? Theme.text : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
+                    Column {
+                        anchors { left: parent.left; leftMargin: 28 * Theme.s; right: tick.left; rightMargin: 16 * Theme.s; verticalCenter: parent.verticalCenter }
+                        Text {
+                            width: parent.width
+                            text: modelData.label
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: focused ? Theme.background : Theme.text
+                            font.pixelSize: 30 * Theme.s
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            width: parent.width
+                            visible: text.length > 0
+                            text: modelData.detail || ""
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: focused ? "#55585f" : Theme.textDim
+                            font.pixelSize: 23 * Theme.s
+                        }
+                    }
                     Text {
-                        anchors { left: parent.left; leftMargin: 28 * Theme.s; verticalCenter: parent.verticalCenter }
-                        text: modelData.label
-                        color: focused ? Theme.background : Theme.text
-                        font.pixelSize: 30 * Theme.s
-                        font.weight: Font.DemiBold
+                        id: tick
+                        anchors { right: parent.right; rightMargin: 28 * Theme.s; verticalCenter: parent.verticalCenter }
+                        text: modelData.ticked ? "✓" : ""
+                        color: focused ? Theme.background : Theme.accent
+                        font.pixelSize: 34 * Theme.s
+                        font.weight: Font.Bold
                     }
                 }
 

@@ -16,6 +16,7 @@ FocusScope {
 
     signal pageRequested(string page, var item)
     signal nowRequested()
+    signal serverRequested()
     signal actionsRequested(var item, var list, int index)
 
     property var sections: []
@@ -52,6 +53,11 @@ FocusScope {
             root.sections = sections
             if (root.page === "search") Qt.callLater(root.showResults)
         }
+        function onServerSwitched() {     // other music
+            if (root.page !== "home") return
+            root.sections = []
+            root.load()
+        }
         function onQueueChanged() {
             if (root.page !== "queue") return
             const at = list.activeFocus
@@ -68,7 +74,8 @@ FocusScope {
             bar.currentIndex = Math.max(0, buttons.findIndex(b => b.key === key))
         }
         if (page === "search") { Music.searchOpen = true; if (!inList) Music.searchActive = true }
-        if (inList && !list.empty) list.forceActiveFocus()
+        if (server.activeFocus) { }              // back from its menu
+        else if (inList && !list.empty) list.forceActiveFocus()
         else if (page === "search") keys.forceActiveFocus()
         else if (page === "queue") list.forceActiveFocus()
         else bar.forceActiveFocus()
@@ -213,6 +220,7 @@ FocusScope {
         Keys.onPressed: event => {
             const key = root.buttons[currentIndex] ? root.buttons[currentIndex].key : ""
             if (event.key === Qt.Key_Down) { if (!list.empty) list.forceActiveFocus() }
+            else if (event.key === Qt.Key_Up && server.visible) server.forceActiveFocus()
             else if (Theme.isSelect(event.key)) {
                 if (key === "search") root.pageRequested("search", null)
                 else if (key === "now") root.nowRequested()
@@ -221,6 +229,56 @@ FocusScope {
                     if (key !== "last") root.nowRequested()
                 } else if (!list.empty) list.forceActiveFocus()
             } else return
+            event.accepted = true
+        }
+    }
+
+    // Which server the music comes from; only when there's a choice.
+    Rectangle {
+        id: server
+        readonly property bool on: activeFocus
+        visible: root.page === "home" && Music.servers.length > 1
+        onVisibleChanged: if (!visible && activeFocus) bar.forceActiveFocus()
+        anchors { right: parent.right; rightMargin: Theme.margin; verticalCenter: heading.verticalCenter }
+        width: serverName.width + 128 * Theme.s
+        height: 60 * Theme.s
+        radius: height / 2
+        color: on ? Theme.text : Theme.surface
+        readonly property color ink: on ? Theme.background : Theme.text
+        Column {     // two boxes on top of each other: a server
+            x: 28 * Theme.s
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4 * Theme.s
+            Repeater {
+                model: 2
+                Rectangle {
+                    width: 26 * Theme.s; height: 11 * Theme.s; radius: 3 * Theme.s
+                    color: "transparent"; border.width: Math.max(1, 2.5 * Theme.s); border.color: server.ink
+                }
+            }
+        }
+        Text {
+            id: serverName
+            x: 70 * Theme.s
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, 420 * Theme.s)
+            text: Music.serverName
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: server.ink
+            font.pixelSize: 26 * Theme.s
+            font.weight: Font.DemiBold
+        }
+        Text {
+            anchors { right: parent.right; rightMargin: 24 * Theme.s; verticalCenter: parent.verticalCenter; verticalCenterOffset: -4 * Theme.s }
+            text: "⌄"
+            color: server.ink
+            font.pixelSize: 26 * Theme.s
+        }
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Down) bar.forceActiveFocus()
+            else if (Theme.isSelect(event.key) || Theme.isMenu(event.key)) root.serverRequested()
+            else if (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right && event.key !== Qt.Key_Up) return
             event.accepted = true
         }
     }

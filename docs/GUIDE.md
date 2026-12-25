@@ -336,6 +336,7 @@ mlbRequireMatchup=true
 
 [music]
 findCovers=true          # look up covers the server doesn't have
+server=                  # its own server (set on the Music page); empty: the films' one
 
 [web]
 # The phone remote and settings page (default on): open http://reely:8080 on
