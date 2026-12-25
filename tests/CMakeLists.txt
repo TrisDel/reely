@@ -117,7 +117,7 @@ target_link_libraries(test_weather PRIVATE Qt6::Network Qt6::Qml Qt6::Test)
 add_test(NAME weather COMMAND test_weather)
 
 qt_add_executable(test_games test_games.cpp ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp
-    ../src/games/BoxArt.h ../src/games/BoxArt.cpp)
+    ../src/games/BoxArt.h ../src/games/BoxArt.cpp ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp)
 target_include_directories(test_games PRIVATE ../src ../src/games)
 target_link_libraries(test_games PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Test)
 add_test(NAME games COMMAND test_games)

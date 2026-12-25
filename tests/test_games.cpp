@@ -13,9 +13,11 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QSettings>
 #include <QTest>
 
 #include "games/BoxArt.h"
+#include "core/AudioLevel.h"
 #include "games/GameLibrary.h"
 
 #include <QBuffer>
@@ -191,6 +193,59 @@ private slots:
         library.play(QStringLiteral("gb"), QStringLiteral("missing.gb"));
         QVERIFY(!library.running());
 
+        qunsetenv("REEL_GAMES_DIR");
+        qunsetenv("REEL_LIBRETRO_DIR");
+        qunsetenv("REEL_RETROARCH");
+    }
+
+    // Games sound where films do, as loud as reely is set, also when that
+    // changes during the game.
+    void soundOfAGame()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir games, cores;
+        QDir().mkpath(games.filePath("gb"));
+        writeFile(games.filePath("gb/pokemon.gb"));
+        writeFile(cores.filePath("gambatte_libretro.so"));
+        const QString fake = cores.filePath("fake-retroarch"), said = cores.filePath("said"), conf = cores.filePath("conf");
+        writeFile(fake, QStringLiteral("#!/bin/bash\nfor a; do case \"$a\" in *reely-overrides.cfg) cp \"$a\" '%1' ;; esac; done\n"
+                                       "while read -r -t 1.5 l; do echo \"$l\" >> '%2'; done\n").arg(conf, said).toUtf8());
+        qputenv("REEL_GAMES_DIR", games.path().toUtf8());
+        qputenv("REEL_LIBRETRO_DIR", cores.path().toUtf8());
+        qputenv("REEL_RETROARCH", fake.toUtf8());
+        auto read = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+        AudioLevel *level = AudioLevel::instance();
+        level->setVolume(50);
+        QSettings().remove("audio/device");
+        {
+            GameLibrary library;
+            library.play(QStringLiteral("gb"), QStringLiteral("pokemon.gb"));
+            QTRY_VERIFY(QFile::exists(conf));
+            QTRY_VERIFY(read(conf).contains("audio_mute_enable"));
+            const QByteArray c = read(conf);
+            QVERIFY(c.contains("audio_driver = \"alsa\"") && c.contains("audio_device = \"\""));
+            QVERIFY2(c.contains("audio_volume = \"-18.0\"") && c.contains("audio_mute_enable = \"false\""), c.constData());
+            level->setVolume(55);                                  // -15.6 dB: five half steps up
+            QTRY_COMPARE(read(said).count("VOLUME_UP"), 5);
+            level->setMuted(true);
+            QTRY_COMPARE(read(said).count("MUTE"), 1);
+            level->setVolume(55);                                  // sound again
+            QTRY_COMPARE(read(said).count("MUTE"), 2);
+            QTest::qWait(150);
+            QCOMPARE(read(said).count('\n'), 7);                   // and nothing more
+            QTRY_VERIFY(!library.running());
+        }
+        // The output chosen in the Sound check or reely.conf.
+        QSettings().setValue("audio/device", QStringList{"alsa/plughw:CARD=PCH", "DEV=3"});
+        QFile::remove(conf);
+        {
+            GameLibrary library;
+            library.play(QStringLiteral("gb"), QStringLiteral("pokemon.gb"));
+            QTRY_VERIFY(read(conf).contains("audio_device = \"plughw:CARD=PCH,DEV=3\""));
+            QTRY_VERIFY(!library.running());
+        }
+        QSettings().remove("audio/device");
+        level->setVolume(100);
         qunsetenv("REEL_GAMES_DIR");
         qunsetenv("REEL_LIBRETRO_DIR");
         qunsetenv("REEL_RETROARCH");

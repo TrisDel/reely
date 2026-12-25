@@ -5,6 +5,12 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.31.1
+- Games have sound. RetroArch looked for a sound system the box doesn't have
+  and went on without; now it uses the same output as films and music, also
+  when you chose another one in the Sound check.
+- reely's volume and mute work during a game too.
+
 ## 0.31.0
 - Music can come from another server than your films: the button at the top
   right of the Music page (Up from the tabs) lists the servers you're signed

@@ -146,6 +146,12 @@ private:
     static bool isPlainName(const QString &fileName);
     void ensureConfig();
     QString writeOverrides() const;
+    static QByteArray audioSettings();
+    static int halfDecibels(int volume);
+    void followVolume();
+    QTimer m_volumeSteps;
+    int m_gameVolume = 0;            // what RetroArch has, in half decibels
+    bool m_gameMuted = false;
     void detectRetroarch();
     bool command(const QByteArray &line);
     void readGameOutput();

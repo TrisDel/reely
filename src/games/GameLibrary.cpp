@@ -1,4 +1,6 @@
 #include "GameLibrary.h"
+
+#include "../core/AudioLevel.h"
 #include "BoxArt.h"
 
 #ifdef REEL_WEB
@@ -21,6 +23,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
+#include <cmath>
+#include <algorithm>
 
 // In the order the set-up list shows them.
 const QList<GameLibrary::System> GameLibrary::kSystems = {
@@ -97,6 +101,9 @@ GameLibrary::~GameLibrary()
 GameLibrary::GameLibrary(QObject *parent)
     : QObject(parent)
 {
+    m_volumeSteps.setInterval(45);   // two frames: a press and a release
+    connect(&m_volumeSteps, &QTimer::timeout, this, &GameLibrary::followVolume);
+    connect(AudioLevel::instance(), &AudioLevel::changed, this, &GameLibrary::followVolume);
 #ifdef REEL_WEB
     WebServer::setGames(this);   // the web UI manages ROMs through /api/games
 #endif
@@ -432,7 +439,56 @@ QString GameLibrary::writeOverrides() const
                "stdin_cmd_enable = \"true\"\n"
                "input_joypad_driver = \"udev\"\ninput_autodetect_enable = \"true\"\n");
     file.write("joypad_autoconfig_dir = \"" + autoconfig.toUtf8() + "\"\n");
+    file.write(audioSettings());
     return file.commit() ? path : QString();
+}
+
+// The sound where films have theirs: ALSA. Left to itself, Debian's RetroArch
+// looks for PulseAudio, which the box doesn't have, and plays on in silence.
+// Volume and mute as reely's own stand now.
+QByteArray GameLibrary::audioSettings()
+{
+    const AudioLevel *level = AudioLevel::instance();
+    QByteArray out = "audio_driver = \"alsa\"\naudio_enable = \"true\"\naudio_out_rate = \"48000\"\n";
+    // [audio] device in reely.conf is mpv's name for it ("alsa/plughw:CARD=x,DEV=5",
+    // which reads as a list when unquoted). Empty: ALSA's default, like films.
+    const QVariant v = QSettings().value(QStringLiteral("audio/device"));
+    const QString device = (v.typeId() == QMetaType::QStringList ? v.toStringList().join(QLatin1Char(',')) : v.toString()).trimmed();
+    const QString pcm = device.startsWith(QLatin1String("alsa/")) ? device.mid(5).remove(QLatin1Char('"')) : QString();
+    out += "audio_device = \"" + pcm.toUtf8() + "\"\n";
+    out += "audio_volume = \"" + QByteArray::number(halfDecibels(level->volume()) / 2.0, 'f', 1) + "\"\n";
+    out += QByteArray("audio_mute_enable = \"") + (level->muted() || level->volume() == 0 ? "true" : "false") + "\"\n";
+    return out;
+}
+
+// reely's volume (mpv's curve: the cube) in RetroArch's half-decibel steps.
+int GameLibrary::halfDecibels(int volume)
+{
+    return volume <= 0 ? -160 : std::max(-160, int(std::lround(120.0 * std::log10(volume / 100.0))));
+}
+
+// The volume changed during a game: RetroArch takes one small step at a time.
+void GameLibrary::followVolume()
+{
+    if (!m_running) {
+        m_volumeSteps.stop();
+        return;
+    }
+    const AudioLevel *level = AudioLevel::instance();
+    const bool mute = level->muted() || level->volume() == 0;
+    const int target = halfDecibels(level->volume());
+    if (mute != m_gameMuted) {
+        if (command("MUTE"))
+            m_gameMuted = mute;
+    } else if (!mute && target != m_gameVolume) {
+        if (command(target > m_gameVolume ? "VOLUME_UP" : "VOLUME_DOWN"))
+            m_gameVolume += target > m_gameVolume ? 1 : -1;
+    } else {
+        m_volumeSteps.stop();
+        return;
+    }
+    if (!m_volumeSteps.isActive())
+        m_volumeSteps.start();
 }
 
 // RetroArch's profile for the phones' gamepads ("reely phone pad", made by
@@ -635,6 +691,8 @@ void GameLibrary::play(const QString &systemId, const QString &fileName)
     m_currentSystem = system->id;
     m_currentTitle = QFileInfo(fileName).completeBaseName();
     m_paused = false;
+    m_gameVolume = halfDecibels(AudioLevel::instance()->volume());
+    m_gameMuted = AudioLevel::instance()->muted() || AudioLevel::instance()->volume() == 0;
     process->start();
     m_running = true;
     emit runningChanged();
