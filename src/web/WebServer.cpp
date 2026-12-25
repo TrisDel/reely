@@ -10,6 +10,7 @@
 #include "core/Power.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
+#include "videos/VideoHub.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
 
@@ -207,6 +208,19 @@ WebServer::WebServer(QObject *parent)
     m_server->route(QStringLiteral("/api/power/<arg>"), QHttpServerRequest::Method::Post,
                     [this](const QString &action, const QHttpServerRequest &request) {
                         return authed(request, [&] { return powerAction(action, request); });
+                    });
+    // The video apps. Searching and following ask YouTube first (a future).
+    m_server->route(QStringLiteral("/api/videos"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return videosAction(QString(), request); });
+                    });
+    m_server->route(QStringLiteral("/api/videos/search"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) { return videosAsk(request, false); });
+    m_server->route(QStringLiteral("/api/videos/follow"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) { return videosAsk(request, true); });
+    m_server->route(QStringLiteral("/api/videos/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) {
+                        return authed(request, [&] { return videosAction(action, request); });
                     });
     // Sound check: where the sound goes, test tones, choosing the output.
     m_server->route(QStringLiteral("/api/sound"), QHttpServerRequest::Method::Get,
@@ -454,6 +468,7 @@ LibraryApi *WebServer::s_library = nullptr;
 Power *WebServer::s_power = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
 SoundCheck *WebServer::s_sound = nullptr;
+VideoHub *WebServer::s_videos = nullptr;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -873,6 +888,7 @@ QList<BackupPlace> backupPlaces()
         {"saves", retro + QStringLiteral("/saves"), true},
         {"states", retro + QStringLiteral("/states"), true},
         {"boxart", QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/boxart"), true},
+        {"videos", VideoHub::storePath(), false},
     };
 }
 
@@ -1042,6 +1058,69 @@ QHttpServerResponse WebServer::soundAction(const QString &action, const QHttpSer
     if (!error.isEmpty())
         return QHttpServerResponse(QJsonObject{{"error", error}}, QHttpServerResponse::StatusCode::BadRequest);
     return QHttpServerResponse(QJsonObject::fromVariantMap(s_sound->status()));
+}
+
+// GET  /api/videos                                {apps: [{id, name, on}], channels, later}
+// POST /api/videos/app       {"app", "on"}        its tile on the TV
+// POST /api/videos/play      {"key"}              a video handed out before, on the TV
+// POST /api/videos/later     {"key", "on"}
+// POST /api/videos/unfollow  {"app", "id"}
+QHttpServerResponse WebServer::videosAction(const QString &action, const QHttpServerRequest &request) const
+{
+    if (!s_videos)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    const QJsonObject body = bodyObject(request);
+    const QString app = body.value(QStringLiteral("app")).toString();
+    const QString key = body.value(QStringLiteral("key")).toString();
+    const bool on = body.value(QStringLiteral("on")).toBool();
+    bool ok = true;
+    if (action.isEmpty())
+        ;
+    else if (action == QLatin1String("app"))
+        ok = s_videos->setAppOn(app, on);
+    else if (action == QLatin1String("play"))
+        ok = s_videos->playOnTv(key);
+    else if (action == QLatin1String("later") && !s_videos->known(key).isEmpty())
+        s_videos->setLater(s_videos->known(key), on);
+    else if (action == QLatin1String("unfollow"))
+        s_videos->setFollowed(app, body.value(QStringLiteral("id")).toString(), {}, false);
+    else
+        ok = false;
+    if (!ok)
+        return jsonError("reely doesn't know that one: search again", QHttpServerResponse::StatusCode::NotFound);
+    return QHttpServerResponse(QJsonObject::fromVariantMap(s_videos->status()));
+}
+
+// POST /api/videos/search  {"app", "text"}                 {videos: [...]}
+// POST /api/videos/follow  {"app", "text": "@name" | address}  {name}
+QFuture<QHttpServerResponse> WebServer::videosAsk(const QHttpServerRequest &request, bool follow)
+{
+    if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
+        return ready(QHttpServerResponse(QStringLiteral("Sign in required"),
+                                         QHttpServerResponse::StatusCode::Unauthorized));
+    if (!s_videos)
+        return ready(jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable));
+    const QJsonObject body = bodyObject(request);
+    const QString app = body.value(QStringLiteral("app")).toString();
+    const QString text = body.value(QStringLiteral("text")).toString().left(200);
+    auto promise = std::make_shared<QPromise<QHttpServerResponse>>();
+    QFuture<QHttpServerResponse> future = promise->future();
+    promise->start();
+    auto answer = [promise](const QJsonObject &o, const QString &error) {
+        promise->addResult(error.isEmpty()
+            ? QHttpServerResponse(o)
+            : QHttpServerResponse(QJsonObject{{"error", error}}, QHttpServerResponse::StatusCode::BadGateway));
+        promise->finish();
+    };
+    if (follow)
+        s_videos->followText(app, text, [answer](const QString &name, const QString &error) {
+            answer({{"name", name}}, error);
+        });
+    else
+        s_videos->webSearch(app, text, [answer](const QVariantList &videos, const QString &error) {
+            answer({{"videos", QJsonArray::fromVariantList(videos)}}, error);
+        });
+    return future;
 }
 
 // GET /api/admin: {logins: [names], ssh: SSH is on this box, canAdd}
@@ -1239,6 +1318,10 @@ QHttpServerResponse WebServer::remoteState() const
             {"text", s_jellyfin->property("searchText").toString()},
             {"searching", s_jellyfin->property("searching").toBool()},
             {"results", QJsonArray::fromVariantList(results)}};
+    } else if (s_videos && s_videos->property("searchActive").toBool()) {
+        // A video app's search page: the phone's keyboard types there too.
+        state[QStringLiteral("search")] = QJsonObject{
+            {"text", s_videos->searchText()}, {"searching", s_videos->searching()}, {"results", QJsonArray()}};
     } else {
         state[QStringLiteral("search")] = QJsonValue::Null;
     }

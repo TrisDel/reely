@@ -492,3 +492,23 @@ suite is the safety net — run it before every image build.
 - The page: Cache-Control: no-cache on / (0.24.0's cached page).
 - Tests: test_web soundAndAdmin (the test answers as the helper),
   pageNotCached; tests/deploy/test_update_helper.sh: sound and admin.
+
+## Video apps (0.26.0)
+- src/videos/VideoSource.h: what an app is (id, name, search, channel,
+  cancel, channelFromText). YouTubeSource: reely's yt-dlp (HighlightsProvider::
+  program()), --flat-playlist, "--" before anything typed. main.cpp hands
+  sources to VideoHub::addSource; everything else is shared.
+- VideoHub (QML singleton Videos): videos.json (channels, later, watched;
+  in backups as "videos"), ~/.cache/reely/videos-feeds.json (12 newest per
+  channel, asked again after 30 min, 2 at a time), [videos] off= in
+  reely.conf. The web page can only play keys handed out before (m_known).
+- QML: AppsHome has two TileRows (an inline component can't see the page's
+  ids: `launcher`); VideosView (home, channels, later, channel),
+  VideoSearchView, VideoCard, LetterKeys (shared with SearchView).
+  PlayerView.playVideo = playHighlight + a start position + videoPosition.
+- HackerTube (next): the list is ODC-By 1.0, credit HackerTube and
+  open-index/hacker-news; its videos play from YouTube. PeerTube: Sepia
+  Search (/api/v1/search/videos, no key); yt-dlp plays its pages.
+- Sandbox: screenshots of playing video under Xvfb are black or torn
+  (software GL); pause first.
+- Tests: test_videos (a stand-in yt-dlp), test_web videoApps.

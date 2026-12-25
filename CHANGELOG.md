@@ -5,6 +5,23 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.26.0
+YouTube on the home screen, the first of the video apps.
+- A second row of tiles on the TV's home screen, with **YouTube**: no
+  account, no key. Search (on the TV, or typed on the phone), follow
+  channels (hold OK on a video), and find their new videos, what you were
+  watching and Watch later when you open it.
+- OK plays; a video goes on where you left it. Hold OK for the rest: play
+  from the beginning, Watch later, more from the channel, follow it.
+- On the phone page: Settings → Videos → **Video apps**: search and Play on
+  TV, Watch later, the channels you follow (add one by @name or address),
+  and whether YouTube has a tile.
+- Followed channels, Watch later and positions are part of a backup.
+- Underneath, a shared base for video apps: a new one only has to say where
+  its videos come from. HackerTube and PeerTube are next.
+- API: GET /api/videos, POST /api/videos/search | follow | unfollow | later
+  | play | app.
+
 ## 0.25.0
 Sound check and admin logins, from the phone page.
 - Settings → Sound → **Sound check**: reely's own volume (muted? one tap

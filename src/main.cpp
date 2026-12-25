@@ -11,6 +11,9 @@
 #include "core/Power.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
+#include "highlights/HighlightsProvider.h"
+#include "videos/VideoHub.h"
+#include "videos/YouTubeSource.h"
 #include "player/TestTone.h"
 #include "input/RemoteControl.h"
 #include "library/LibraryClient.h"
@@ -90,6 +93,10 @@ int main(int argc, char *argv[])
     auto *updater = engine.singletonInstance<Updater *>("Reely", "Updater");
     auto *power = engine.singletonInstance<Power *>("Reely", "Power");
     QObject::connect(power, &Power::shutDownNow, updater, [updater] { updater->shutDownBox(); });
+    // The video apps: each is a source; the rest is shared (VideoHub).
+    auto *highlights = engine.singletonInstance<HighlightsProvider *>("Reely", "Highlights");
+    engine.singletonInstance<VideoHub *>("Reely", "Videos")
+        ->addSource(new YouTubeSource([highlights] { return highlights->program(); }));
     // Made now, so the web page can manage screensaver videos straight away.
     engine.singletonInstance<ScreensaverClips *>("Reely", "ScreensaverClips");
 #ifdef REEL_WEB

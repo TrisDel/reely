@@ -27,6 +27,10 @@ FocusScope {
     readonly property bool paused: mpv.paused
 
     signal closed(bool goHome)
+    // A video app's video: how far it got (every 15 s, and when it stops).
+    property var video: null
+    property real videoLength: 0
+    signal videoPosition(var video, real position, real duration)
     property bool goHomeAfter: false
 
     visible: showing
@@ -55,6 +59,8 @@ FocusScope {
         highlightTitle = entry.title
         highlightThumb = entry.thumbUrl || ""
         highlightUrl = entry.watchUrl
+        video = null
+        videoLength = 0
         // Not a film: track choices made now mustn't land on the last film's
         // memory, and its remembered tracks don't apply here.
         mpv.memoryKey = ""
@@ -68,6 +74,14 @@ FocusScope {
         forceActiveFocus()
         Highlights.resolve(entry.watchUrl)
     }
+
+    // A video app's video: the same way, from where it was left.
+    function playVideo(v, startAt) {
+        playHighlight(v)
+        video = v
+        startVideoAt = startAt
+    }
+    property int startVideoAt: 0
 
     // Back pressed before the video even opened.
     // Stop whatever plays (its position is reported as usual); closed() follows.
@@ -109,7 +123,7 @@ FocusScope {
             root.method = "YouTube"
             // Only YouTube's own headers (a client's User-Agent): never the
             // Jellyfin token, which play() would otherwise keep from the last film.
-            mpv.play(streams.url, streams.headers || "", 0, [], streams.audioUrl || "")
+            mpv.play(streams.url, streams.headers || "", root.video ? root.startVideoAt : 0, [], streams.audioUrl || "")
         }
         function onStreamResolveFailed(watchUrl, message) {
             if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
@@ -162,6 +176,9 @@ FocusScope {
                 }
                 if (!root.opened)
                     console.warn("reely: the highlight's stream didn't open")
+                if (root.video && root.opened)
+                    root.videoPosition(root.video, reachedEnd ? root.videoLength : lastPosition, root.videoLength)
+                root.video = null
                 // Not loading any more, or the player stays over everything.
                 root.loading = false
                 root.highlight = false
@@ -190,6 +207,7 @@ FocusScope {
             Display.restore()
             root.closed(root.goHomeAfter)
         }
+        onDurationChanged: if (duration > 0) root.videoLength = duration   // 0 again once it's over
         property bool mpvFailed: false
         onErrorOccurred: message => { mpvFailed = true; console.warn("mpv:", message) }
     }
@@ -207,6 +225,13 @@ FocusScope {
         repeat: true
         running: mpv.active && root.item && !root.highlight
         onTriggered: Library.reportProgress(root.item.itemId, mpv.position, mpv.paused)
+    }
+
+    Timer {
+        interval: 15000
+        repeat: true
+        running: mpv.active && root.opened && root.video !== null
+        onTriggered: root.videoPosition(root.video, mpv.position, root.videoLength)
     }
 
     // Spinner while opening or buffering.
@@ -262,7 +287,7 @@ FocusScope {
             Text {
                 // Note when the server is converting the file, so stutter or
                 // softer picture has an explanation.
-                text: [root.item ? root.item.subtitle : "",
+                text: [root.item ? root.item.subtitle : root.video ? root.video.channel : "",
                        root.method === "Transcode" ? qsTr("Converted by server") : ""].filter(s => s).join("   ·   ")
                 visible: text.length > 0
                 color: Theme.textDim

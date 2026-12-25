@@ -60,6 +60,7 @@ public:
     HighlightListModel *nba() const { return m_nba; }
     HighlightListModel *mlb() const { return m_mlb; }
     bool available() const { return !m_program.isEmpty(); }
+    QString program() const { return m_program; }   // yt-dlp ("" until there is one)
     bool updatesManaged() const { return m_updatesManaged; }
     bool nbaEnabled() const;
     bool mlbEnabled() const;

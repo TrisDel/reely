@@ -17,6 +17,7 @@ class LibraryApi;
 class Power;
 class ScreensaverClips;
 class SoundCheck;
+class VideoHub;
 class PadHub;
 class RemoteControl;
 
@@ -61,6 +62,7 @@ public:
     static Installer *installer() { return s_installer; }
     static void setPower(Power *power) { s_power = power; }
     static Power *power() { return s_power; }
+    static void setVideos(VideoHub *videos) { s_videos = videos; }
     static void setSound(SoundCheck *sound) { s_sound = sound; }
     static void setScreensaver(ScreensaverClips *clips) { s_screensaver = clips; }
     static ScreensaverClips *screensaver() { return s_screensaver; }
@@ -107,6 +109,9 @@ private:
     QHttpServerResponse screensaverAction(const QString &action, const QHttpServerRequest &request) const;
     QHttpServerResponse screensaverUpload(const QHttpServerRequest &request) const;
     QHttpServerResponse soundAction(const QString &action, const QHttpServerRequest &request) const;
+    // The video apps: which have a tile, followed channels, search, play.
+    QHttpServerResponse videosAction(const QString &action, const QHttpServerRequest &request) const;
+    QFuture<QHttpServerResponse> videosAsk(const QHttpServerRequest &request, bool follow);
     QHttpServerResponse adminLogins(const QHttpServerRequest &request) const;
     QFuture<QHttpServerResponse> addAdmin(const QHttpServerRequest &request);
     // /api/library/...: answered once the media server has (a future).
@@ -160,6 +165,7 @@ private:
     static Power *s_power;
     static ScreensaverClips *s_screensaver;
     static SoundCheck *s_sound;
+    static VideoHub *s_videos;
     static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;

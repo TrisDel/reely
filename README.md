@@ -195,6 +195,20 @@ explained in the [full guide](docs/GUIDE.md#settings).
 </details>
 
 <details>
+<summary><b>YouTube</b></summary>
+
+<br>
+
+The YouTube tile needs no account: search, and hold OK on a video to follow
+its channel or keep it for later. New videos from the channels you follow
+wait on its first page. On the phone page, ⚙️ → Videos → **Video apps**
+searches too, and plays on the TV. (reely plays YouTube through
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), not through YouTube's own app:
+when YouTube changes something it can stop working for a while, and YouTube's
+terms don't provide for it.)
+</details>
+
+<details>
 <summary><b>No sound?</b></summary>
 
 <br>

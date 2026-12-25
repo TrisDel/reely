@@ -16,6 +16,7 @@ Item {
               : icon.kind === "mlb" ? "../icons/mlb.png"
               : icon.kind === "install" ? "../icons/install.png"
               : icon.kind === "update" ? "../icons/update.png"
+              : icon.kind === "youtube" ? "../icons/youtube.png"
               : "../icons/games.png"
         // QML files live in reely/qml/, resources at the module root
         fillMode: Image.PreserveAspectFit

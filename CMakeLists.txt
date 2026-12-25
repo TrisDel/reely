@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.25.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.26.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -55,6 +55,9 @@ set(REEL_SOURCES
     src/highlights/HighlightCore.h        src/highlights/HighlightCore.cpp
     src/highlights/HighlightListModel.h   src/highlights/HighlightListModel.cpp
     src/highlights/HighlightsProvider.h   src/highlights/HighlightsProvider.cpp
+    src/videos/VideoSource.h        src/videos/YouTubeSource.h
+    src/videos/YouTubeSource.cpp    src/videos/VideoHub.h
+    src/videos/VideoHub.cpp
     src/games/GameLibrary.h         src/games/GameLibrary.cpp
     src/games/BoxArt.h              src/games/BoxArt.cpp
     src/ui/QrCode.h                 src/ui/QrCode.cpp
@@ -101,6 +104,10 @@ qt_add_qml_module(reely
         qml/HighlightsView.qml
         qml/GamesView.qml
         qml/SearchView.qml
+        qml/LetterKeys.qml
+        qml/VideosView.qml
+        qml/VideoSearchView.qml
+        qml/VideoCard.qml
         qml/GamesSetupView.qml
         qml/InstallView.qml
         qml/AdminLoginForm.qml
@@ -121,6 +128,7 @@ qt_add_qml_module(reely
         icons/nba.png
         icons/mlb.png
         icons/games.png
+        icons/youtube.png
         icons/install.png
         icons/update.png
         intro/end.png
@@ -133,7 +141,7 @@ qt_add_qml_module(reely
 )
 
 # The generated QML type registrations include headers by bare name.
-target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/web src/games src/ui)
+target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/web src/games src/ui)
 target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
 if(REEL_HAVE_WEB)

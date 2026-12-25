@@ -136,6 +136,7 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
 | `POST /api/power/shutdown` | switch the box off (what plays stops first; not while updating) |
 | `GET /api/power`, `POST /api/power/sleep` `{"minutes"}` or `{"end": true}`, `/idle` `{"hours"}`, `/stay` | the sleep timer, shutting down when nothing happens, and the last minute's "stay on" |
+| `GET /api/videos`, `POST /api/videos/search` `{"app","text"}`, `/follow` `{"app","text"}`, `/unfollow` `{"app","id"}`, `/later` `{"key","on"}`, `/play` `{"key"}`, `/app` `{"app","on"}` | the video apps (YouTube): search, channels, Watch later, play on the TV, their tiles |
 | `GET /api/sound`, `POST /api/sound/test` `{"card","dev"}`, `/use`, `/unmute` | Sound check: where the sound goes, test tones, choosing the output |
 | `GET /api/admin`, `POST /api/admin` `{"name","password","key"}` | admin logins (SSH, sudo); web password only |
 | `GET /api/screensaver`, `POST /api/screensaver/get` `{"groups", "each"}`, `/refresh`, `/cancel`, `/remove-set` `{"set", "groups"}`, `/remove` `{"file"}` | screensaver videos on the box: Apple's aerials (downloaded by the box) and your own |

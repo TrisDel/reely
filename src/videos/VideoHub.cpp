@@ -1,0 +1,540 @@
+#include "VideoHub.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTimer>
+#include <algorithm>
+
+#ifdef REEL_WEB
+#include "../web/WebServer.h"
+#endif
+
+namespace {
+
+constexpr int kFeedMinutes = 30;
+constexpr int kFeedVideos = 12;     // per channel
+constexpr int kFeedJobs = 2;        // channels asked at the same time
+constexpr int kChannelPage = 40;
+constexpr int kNewVideos = 30;
+constexpr int kMaxChannels = 100;
+constexpr int kMaxLater = 200;
+constexpr int kMaxWatched = 60;
+
+QString feedKey(const QString &app, const QString &channel) { return app + QLatin1Char(':') + channel; }
+
+bool writeJson(const QString &path, const QJsonObject &o)
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile f(path);
+    if (f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson(QJsonDocument::Compact)) >= 0 && f.commit())
+        return true;
+    qWarning("reely: videos: couldn't write %s: %s", qPrintable(path), qPrintable(f.errorString()));
+    return false;
+}
+
+QJsonObject readJson(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+}
+
+} // namespace
+
+QString VideoHub::storePath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/videos.json");
+}
+
+QString VideoHub::cachePath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/videos-feeds.json");
+}
+
+VideoHub::VideoHub(QObject *parent)
+    : QObject(parent)
+{
+    m_off = QSettings().value(QStringLiteral("videos/off")).toStringList();
+    load();
+    loadFeeds();
+#ifdef REEL_WEB
+    WebServer::setVideos(this);
+    connect(this, &QObject::destroyed, [] { WebServer::setVideos(nullptr); });
+#endif
+}
+
+void VideoHub::addSource(VideoSource *source)
+{
+    source->setParent(this);
+    m_sources.append(source);
+    emit appsChanged();
+}
+
+VideoSource *VideoHub::source(const QString &app) const
+{
+    for (VideoSource *s : m_sources)
+        if (s->id() == app)
+            return s;
+    return nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// Which apps there are
+
+QVariantList VideoHub::allApps() const
+{
+    QVariantList out;
+    for (const VideoSource *s : m_sources)
+        out.append(QVariantMap{{"id", s->id()}, {"name", s->name()}, {"on", !m_off.contains(s->id())}});
+    return out;
+}
+
+QVariantList VideoHub::apps() const
+{
+    QVariantList out;
+    for (const QVariant &a : allApps())
+        if (a.toMap().value(QStringLiteral("on")).toBool())
+            out.append(a);
+    return out;
+}
+
+bool VideoHub::setAppOn(const QString &app, bool on)
+{
+    if (!source(app))
+        return false;
+    m_off.removeAll(app);
+    if (!on)
+        m_off.append(app);
+    QSettings().setValue(QStringLiteral("videos/off"), m_off);
+    emit appsChanged();
+    return true;
+}
+
+QString VideoHub::appName(const QString &app) const
+{
+    const VideoSource *s = source(app);
+    return s ? s->name() : QString();
+}
+
+// ---------------------------------------------------------------------------
+// Kept on disk
+
+// Only what a video is made of, in the types it has: what's stored may have
+// come through QML or a restored backup.
+QVariantMap VideoHub::clean(const QVariantMap &v)
+{
+    const QString key = v.value(QStringLiteral("key")).toString();
+    const QString url = v.value(QStringLiteral("watchUrl")).toString();
+    if (key.isEmpty() || !url.startsWith(QLatin1String("https://")))
+        return {};
+    QVariantMap out{{"key", key}, {"watchUrl", url}};
+    for (const char *k : {"app", "id", "title", "channel", "channelId", "thumbUrl"})
+        out.insert(QLatin1String(k), v.value(QLatin1String(k)).toString());
+    out.insert(QStringLiteral("durationSec"), v.value(QStringLiteral("durationSec")).toInt());
+    out.insert(QStringLiteral("timestamp"), v.value(QStringLiteral("timestamp")).toLongLong());
+    out.insert(QStringLiteral("live"), v.value(QStringLiteral("live")).toBool());
+    return out;
+}
+
+void VideoHub::load()
+{
+    const QJsonObject o = readJson(storePath());
+    for (const QJsonValue &c : o.value(QStringLiteral("channels")).toArray()) {
+        const QString app = c[QStringLiteral("app")].toString(), id = c[QStringLiteral("id")].toString();
+        if (!app.isEmpty() && !id.isEmpty())
+            m_channels.append(QVariantMap{{"app", app}, {"id", id}, {"name", c[QStringLiteral("name")].toString()}});
+    }
+    for (const QJsonValue &v : o.value(QStringLiteral("later")).toArray())
+        if (const QVariantMap video = clean(v.toObject().toVariantMap()); !video.isEmpty())
+            m_later.append(video);
+    for (const QJsonValue &v : o.value(QStringLiteral("watched")).toArray()) {
+        const Watched w{v[QStringLiteral("position")].toDouble(), v[QStringLiteral("duration")].toDouble(),
+                        v[QStringLiteral("at")].toInteger(), clean(v[QStringLiteral("video")].toObject().toVariantMap())};
+        if (!w.video.isEmpty())
+            m_watched.insert(w.video.value(QStringLiteral("key")).toString(), w);
+    }
+    remember(m_later);
+}
+
+void VideoHub::save() const
+{
+    QJsonArray watched;
+    for (const Watched &w : m_watched)
+        watched.append(QJsonObject{{"position", w.position}, {"duration", w.duration}, {"at", w.at},
+                                   {"video", QJsonObject::fromVariantMap(w.video)}});
+    writeJson(storePath(), {{"channels", QJsonArray::fromVariantList(m_channels)},
+                            {"later", QJsonArray::fromVariantList(m_later)}, {"watched", watched}});
+}
+
+void VideoHub::loadFeeds()
+{
+    const QJsonObject o = readJson(cachePath());
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        Feed f;
+        f.at = QDateTime::fromSecsSinceEpoch((*it)[QStringLiteral("at")].toInteger());
+        for (const QJsonValue &v : (*it)[QStringLiteral("videos")].toArray())
+            if (const QVariantMap video = clean(v.toObject().toVariantMap()); !video.isEmpty())
+                f.videos.append(video);
+        remember(f.videos);
+        m_feeds.insert(it.key(), f);
+    }
+}
+
+void VideoHub::saveFeeds() const
+{
+    QJsonObject o;
+    for (const QVariant &c : m_channels) {   // only the channels still followed
+        const QVariantMap m = c.toMap();
+        const QString key = feedKey(m.value(QStringLiteral("app")).toString(), m.value(QStringLiteral("id")).toString());
+        if (const auto f = m_feeds.constFind(key); f != m_feeds.cend())
+            o.insert(key, QJsonObject{{"at", f->at.toSecsSinceEpoch()}, {"videos", QJsonArray::fromVariantList(f->videos)}});
+    }
+    writeJson(cachePath(), o);
+}
+
+void VideoHub::remember(const QVariantList &videos)
+{
+    if (m_known.size() > 5000)
+        m_known.clear();
+    for (const QVariant &v : videos) {
+        const QVariantMap m = v.toMap();
+        m_known.insert(m.value(QStringLiteral("key")).toString(), m);
+    }
+}
+
+QVariantList VideoHub::withProgress(const QVariantList &videos) const
+{
+    QVariantList out;
+    for (const QVariant &v : videos) {
+        QVariantMap m = v.toMap();
+        const auto w = m_watched.constFind(m.value(QStringLiteral("key")).toString());
+        m.insert(QStringLiteral("progress"), w != m_watched.cend() && w->duration > 0 ? w->position / w->duration : 0.0);
+        out.append(m);
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Rows
+
+QVariantList VideoHub::homeRows(const QString &app) const
+{
+    QVariantList rows;
+    auto add = [&](const char *id, const QString &title, const QVariantList &videos) {
+        if (!videos.isEmpty())
+            rows.append(QVariantMap{{"id", QLatin1String(id)}, {"title", title}, {"videos", withProgress(videos)}});
+    };
+    QVariantList fresh;
+    for (const QVariant &c : channels(app))
+        fresh += m_feeds.value(feedKey(app, c.toMap().value(QStringLiteral("id")).toString())).videos;
+    std::stable_sort(fresh.begin(), fresh.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("timestamp")).toLongLong() > b.toMap().value(QStringLiteral("timestamp")).toLongLong();
+    });
+    QList<Watched> started;
+    for (const Watched &w : m_watched)
+        if (w.video.value(QStringLiteral("app")) == app)
+            started.append(w);
+    std::sort(started.begin(), started.end(), [](const Watched &a, const Watched &b) { return a.at > b.at; });
+    QVariantList going;
+    for (const Watched &w : std::as_const(started))
+        going.append(w.video);
+
+    add("new", tr("New from your channels"), fresh.mid(0, kNewVideos));
+    add("continue", tr("Continue watching"), going);
+    for (const QVariant &r : laterRows(app))
+        rows.append(r);
+    return rows;
+}
+
+QVariantList VideoHub::channelRows(const QString &app) const
+{
+    QVariantList rows;
+    for (const QVariant &c : channels(app)) {
+        const QVariantMap m = c.toMap();
+        const QVariantList videos = m_feeds.value(feedKey(app, m.value(QStringLiteral("id")).toString())).videos;
+        if (!videos.isEmpty())
+            rows.append(QVariantMap{{"id", m.value(QStringLiteral("id"))}, {"title", m.value(QStringLiteral("name"))},
+                                    {"videos", withProgress(videos)}});
+    }
+    return rows;
+}
+
+QVariantList VideoHub::laterRows(const QString &app) const
+{
+    QVariantList mine;
+    for (const QVariant &v : m_later)
+        if (v.toMap().value(QStringLiteral("app")) == app)
+            mine.append(v);
+    if (mine.isEmpty())
+        return {};
+    return {QVariantMap{{"id", QStringLiteral("later")}, {"title", tr("Watch later")}, {"videos", withProgress(mine)}}};
+}
+
+// ---------------------------------------------------------------------------
+// The channels' newest videos
+
+void VideoHub::refresh(const QString &app, bool force)
+{
+    if (!source(app) || refreshing())
+        return;
+    const QDateTime now = QDateTime::currentDateTime();
+    for (const QVariant &c : channels(app)) {
+        const Feed f = m_feeds.value(feedKey(app, c.toMap().value(QStringLiteral("id")).toString()));
+        if (force || !f.at.isValid() || f.at.secsTo(now) >= kFeedMinutes * 60 || f.at > now)
+            m_feedQueue.append(c);
+    }
+    if (m_feedQueue.isEmpty())
+        return;
+    m_feedFailed = 0;
+    m_feedAsked = int(m_feedQueue.size());
+    for (int i = 0; i < kFeedJobs; ++i)
+        nextFeed();
+    emit changed();
+}
+
+void VideoHub::nextFeed()
+{
+    if (m_feedQueue.isEmpty()) {
+        if (m_feedJobs.isEmpty()) {
+            if (m_feedFailed < m_feedAsked)
+                m_error.clear();   // something came: no need to complain
+            saveFeeds();
+            emit changed();
+        }
+        return;
+    }
+    const QVariantMap c = m_feedQueue.takeFirst().toMap();
+    const QString app = c.value(QStringLiteral("app")).toString(), id = c.value(QStringLiteral("id")).toString();
+    VideoSource *s = source(app);
+    if (!s) {
+        nextFeed();
+        return;
+    }
+    auto *ticket = new QObject(this);   // "one is running", whatever the source does
+    m_feedJobs.append(ticket);
+    s->channel(id, kFeedVideos, [this, ticket, app, id](const QVariantList &videos, const QString &error) {
+        m_feedJobs.removeAll(ticket);
+        ticket->deleteLater();
+        if (error.isEmpty()) {
+            m_feeds.insert(feedKey(app, id), {QDateTime::currentDateTime(), videos});
+            remember(videos);
+        } else {
+            ++m_feedFailed;
+            m_error = error;
+        }
+        emit changed();
+        nextFeed();
+    });
+}
+
+void VideoHub::openChannel(const QString &app, const QString &channelId)
+{
+    VideoSource *s = source(app);
+    if (!s || !s->channelIdOk(channelId)) {
+        emit channelLoaded(app, channelId, {}, tr("That channel can't be opened."));
+        return;
+    }
+    s->channel(channelId, kChannelPage, [this, app, channelId](const QVariantList &videos, const QString &error) {
+        remember(videos);
+        emit channelLoaded(app, channelId, withProgress(videos), error);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Searching
+
+void VideoHub::search(const QString &app, const QString &text)
+{
+    VideoSource *s = source(app);
+    if (!s)
+        return;
+    if (m_searchJob)
+        s->cancel(m_searchJob);
+    m_searchJob = nullptr;
+    const int gen = ++m_searchGen;       // an older answer is ignored
+    m_searchText = text;
+    m_searchError.clear();
+    m_searching = !text.trimmed().isEmpty();
+    if (!m_searching)
+        m_results.clear();
+    emit searchChanged();
+    if (!m_searching)
+        return;
+    m_searchJob = s->search(text, [this, gen](const QVariantList &videos, const QString &error) {
+        if (gen != m_searchGen)
+            return;
+        m_searching = false;
+        m_searchError = error;
+        m_results = videos;
+        remember(videos);
+        emit searchChanged();
+    });
+}
+
+void VideoHub::webSearch(const QString &app, const QString &text, VideoSource::Reply reply)
+{
+    VideoSource *s = source(app);
+    if (!s || text.trimmed().isEmpty()) {
+        reply({}, tr("Type something to search for."));
+        return;
+    }
+    s->search(text, [this, reply](const QVariantList &videos, const QString &error) {
+        remember(videos);
+        reply(withProgress(videos), error);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Following
+
+QVariantList VideoHub::channels(const QString &app) const
+{
+    if (app.isEmpty())
+        return m_channels;
+    QVariantList out;
+    for (const QVariant &c : m_channels)
+        if (c.toMap().value(QStringLiteral("app")) == app)
+            out.append(c);
+    return out;
+}
+
+bool VideoHub::isFollowed(const QString &app, const QString &channelId) const
+{
+    return std::any_of(m_channels.cbegin(), m_channels.cend(), [&](const QVariant &c) {
+        const QVariantMap m = c.toMap();
+        return m.value(QStringLiteral("app")) == app && m.value(QStringLiteral("id")) == channelId;
+    });
+}
+
+void VideoHub::setFollowed(const QString &app, const QString &channelId, const QString &name, bool on)
+{
+    const VideoSource *s = source(app);
+    if (!s || !s->channelIdOk(channelId) || on == isFollowed(app, channelId))
+        return;
+    if (on) {
+        if (m_channels.size() >= kMaxChannels)
+            return;
+        m_channels.prepend(QVariantMap{{"app", app}, {"id", channelId}, {"name", name.isEmpty() ? channelId : name.left(100)}});
+    } else {
+        m_channels.removeIf([&](const QVariant &c) {
+            const QVariantMap m = c.toMap();
+            return m.value(QStringLiteral("app")) == app && m.value(QStringLiteral("id")) == channelId;
+        });
+        m_feeds.remove(feedKey(app, channelId));
+    }
+    save();
+    emit changed();
+    if (on)
+        refresh(app);
+}
+
+void VideoHub::followText(const QString &app, const QString &text, std::function<void(QString, QString)> done)
+{
+    VideoSource *s = source(app);
+    const QString asked = s ? s->channelFromText(text) : QString();
+    if (asked.isEmpty()) {
+        done({}, tr("That isn't a channel: type its @name, or paste its address."));
+        return;
+    }
+    s->channel(asked, kFeedVideos, [this, s, app, asked, done](const QVariantList &videos, const QString &error) {
+        if (!error.isEmpty() || videos.isEmpty()) {
+            done({}, error.isEmpty() ? tr("That channel has no videos.") : error);
+            return;
+        }
+        // Its real id, so following it from a video later is the same channel.
+        const QVariantMap first = videos.first().toMap();
+        const QString found = first.value(QStringLiteral("channelId")).toString();
+        const QString id = s->channelIdOk(found) ? found : asked;
+        const QString name = first.value(QStringLiteral("channel")).toString();
+        m_feeds.insert(feedKey(app, id), {QDateTime::currentDateTime(), videos});
+        remember(videos);
+        setFollowed(app, id, name, true);
+        saveFeeds();
+        done(name.isEmpty() ? id : name, {});
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Watch later, and how far
+
+bool VideoHub::isLater(const QString &key) const
+{
+    return std::any_of(m_later.cbegin(), m_later.cend(),
+                       [&](const QVariant &v) { return v.toMap().value(QStringLiteral("key")) == key; });
+}
+
+void VideoHub::setLater(const QVariantMap &video, bool on)
+{
+    const QVariantMap v = clean(video);
+    const QString key = v.value(QStringLiteral("key")).toString();
+    if (key.isEmpty() || on == isLater(key))
+        return;
+    if (on) {
+        m_later.prepend(v);
+        if (m_later.size() > kMaxLater)
+            m_later.resize(kMaxLater);
+    } else {
+        m_later.removeIf([&](const QVariant &l) { return l.toMap().value(QStringLiteral("key")) == key; });
+    }
+    save();
+    emit changed();
+}
+
+int VideoHub::position(const QString &key) const
+{
+    return int(m_watched.value(key).position);
+}
+
+void VideoHub::savePosition(const QVariantMap &video, double position, double duration)
+{
+    const QVariantMap v = clean(video);
+    const QString key = v.value(QStringLiteral("key")).toString();
+    if (key.isEmpty() || v.value(QStringLiteral("live")).toBool())
+        return;
+    // Hardly begun: as it was. (Nearly) finished: done with it.
+    if (duration > 0 && position >= std::max(duration * 0.95, duration - 60)) {
+        if (!m_watched.remove(key))
+            return;
+    } else if (position < 30 || duration <= 0) {
+        return;
+    } else {
+        m_watched.insert(key, {position, duration, QDateTime::currentMSecsSinceEpoch(), v});
+        while (m_watched.size() > kMaxWatched)
+            m_watched.erase(std::min_element(m_watched.begin(), m_watched.end(),
+                                             [](const Watched &a, const Watched &b) { return a.at < b.at; }));
+        remember({v});
+    }
+    save();
+    emit changed();
+}
+
+void VideoHub::forgetPosition(const QString &key)
+{
+    if (!m_watched.remove(key))
+        return;
+    save();
+    emit changed();
+}
+
+// ---------------------------------------------------------------------------
+// The web page
+
+QVariantMap VideoHub::status() const
+{
+    return {{"apps", allApps()}, {"channels", m_channels}, {"later", withProgress(m_later)}};
+}
+
+bool VideoHub::playOnTv(const QString &key)
+{
+    const QVariantMap video = m_known.value(key);
+    if (video.isEmpty())
+        return false;
+    emit playRequested(video);
+    return true;
+}

@@ -91,6 +91,13 @@ target_include_directories(test_highlights PRIVATE ../src ../src/highlights)
 target_link_libraries(test_highlights PRIVATE Qt6::Core Qt6::Qml Qt6::Network Qt6::Test)
 add_test(NAME highlights COMMAND test_highlights)
 
+qt_add_executable(test_videos test_videos.cpp
+    ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp
+    ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp)
+target_include_directories(test_videos PRIVATE ../src)
+target_link_libraries(test_videos PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
+add_test(NAME videos COMMAND test_videos)
+
 qt_add_executable(test_games test_games.cpp ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp
     ../src/games/BoxArt.h ../src/games/BoxArt.cpp)
 target_include_directories(test_games PRIVATE ../src ../src/games)
@@ -123,7 +130,9 @@ if(REEL_HAVE_WEB)
         ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp
         ../src/input/RemoteControl.h ../src/input/RemoteControl.cpp
         ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
-        ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/core/ScreensaverClips.h ../src/core/ScreensaverClips.cpp ../src/core/SoundCheck.h ../src/core/SoundCheck.cpp ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
+        ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/core/ScreensaverClips.h ../src/core/ScreensaverClips.cpp ../src/core/SoundCheck.h ../src/core/SoundCheck.cpp
+        ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp
+        ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
     target_include_directories(test_web PRIVATE ../src ../src/web ../src/games)
     target_compile_definitions(test_web PRIVATE REEL_VERSION="${PROJECT_VERSION}" REEL_WEB
         REEL_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

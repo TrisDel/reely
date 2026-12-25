@@ -35,6 +35,8 @@
 #include "core/Power.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
+#include "videos/VideoHub.h"
+#include "videos/YouTubeSource.h"
 #include "ui/BoxInfo.h"
 #include "games/GameLibrary.h"
 #include "input/RemoteControl.h"
@@ -940,6 +942,53 @@ private slots:
 
     // Updates: GET /api/update is the updater's status; check, install and
     // restart drop a request in its inbox; one at a time; not set up → 404.
+    // The video apps from the phone page, YouTube played by a stand-in yt-dlp.
+    void videoApps()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QTemporaryDir dir;
+        QFile::remove(VideoHub::storePath());
+        QFile f(dir.filePath("yt-dlp"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\necho '{\"id\":\"abcdefghijk\",\"title\":\"Night train\",\"url\":\"https://www.youtube.com/watch?v=abcdefghijk\","
+                "\"channel\":\"Slow Rails\",\"channel_id\":\"UCabcdefghijklmnopqrstuv\",\"duration\":60}'\n");
+        f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+        f.close();
+        VideoHub hub;
+        hub.addSource(new YouTubeSource([&] { return f.fileName(); }));
+        QScopedPointer<QNetworkReply> anon(request("/api/videos/search", "POST", R"({"app":"youtube","text":"x"})", false));
+        QCOMPARE(code(anon.data()), 401);
+        QScopedPointer<QNetworkReply> early(request("/api/videos/play", "POST", R"({"key":"youtube:abcdefghijk"})"));
+        QCOMPARE(code(early.data()), 404);
+        QScopedPointer<QNetworkReply> found(request("/api/videos/search", "POST", R"({"app":"youtube","text":"train"})"));
+        QCOMPARE(json(found.data()).value("videos").toArray().first().toObject().value("title").toString(), QStringLiteral("Night train"));
+        QSignalSpy play(&hub, &VideoHub::playRequested);
+        QScopedPointer<QNetworkReply> go(request("/api/videos/play", "POST", R"({"key":"youtube:abcdefghijk"})"));
+        QCOMPARE(code(go.data()), 200);
+        QCOMPARE(play.size(), 1);
+        QScopedPointer<QNetworkReply> follow(request("/api/videos/follow", "POST", R"({"app":"youtube","text":"@slowrails"})"));
+        QCOMPARE(json(follow.data()).value("name").toString(), QStringLiteral("Slow Rails"));
+        QScopedPointer<QNetworkReply> badFollow(request("/api/videos/follow", "POST", R"({"app":"youtube","text":"--exec x"})"));
+        QCOMPARE(code(badFollow.data()), 502);
+        QScopedPointer<QNetworkReply> later(request("/api/videos/later", "POST", R"({"key":"youtube:abcdefghijk","on":true})"));
+        QJsonObject o = json(later.data());
+        QCOMPARE(o.value("later").toArray().size(), 1);
+        QCOMPARE(o.value("channels").toArray().size(), 1);
+        QScopedPointer<QNetworkReply> off(request("/api/videos/app", "POST", R"({"app":"youtube","on":false})"));
+        QVERIFY(!json(off.data()).value("apps").toArray().first().toObject().value("on").toBool());
+        QSettings().remove("videos");
+        // The TV's search page: the phone offers its keyboard.
+        hub.setProperty("searchActive", true);
+        QScopedPointer<QNetworkReply> state(request("/api/remote/state"));
+        QVERIFY(json(state.data()).value("search").isObject());
+        hub.setProperty("searchActive", false);
+        // What's followed is in a backup.
+        QScopedPointer<QNetworkReply> saved(request("/api/backup"));
+        QVERIFY(json(saved.data()).value("files").toObject().contains("videos"));
+        QFile::remove(VideoHub::storePath());
+    }
+
     // The Sound check (where the sound goes, test tones, choosing an
     // output through the helper, unmuting) and admin logins, with the
     // helper played by the test.

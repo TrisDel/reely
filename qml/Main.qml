@@ -73,6 +73,39 @@ ApplicationWindow {
         if (item && item.itemId) player.playItem(item, fromStart)
     }
 
+    function playVideo(video, fromStart) {
+        player.playVideo(video, fromStart ? 0 : Videos.position(video.key))
+    }
+
+    // Hold OK on a video app's video.
+    function showVideoActions(video) {
+        const at = Videos.position(video.key)
+        const actions = [{ label: at > 0 ? qsTr("Resume from %1").arg(Theme.fmtTime(at)) : qsTr("Play"),
+                           run: () => playVideo(video, false) }]
+        if (at > 0) {
+            actions.push({ label: qsTr("Play from Beginning"), run: () => playVideo(video, true) })
+            actions.push({ label: qsTr("Remove from Continue watching"), run: () => Videos.forgetPosition(video.key) })
+        }
+        actions.push(Videos.isLater(video.key)
+            ? { label: qsTr("Remove from Watch later"), run: () => Videos.setLater(video, false) }
+            : { label: qsTr("Watch later"), run: () => { Videos.setLater(video, true); toast.show(qsTr("In Watch later")) } })
+        if (video.channelId) {
+            const page = stack.currentItem
+            if (!(page && page.channelId === video.channelId))
+                actions.push({ label: qsTr("More from %1").arg(video.channel),
+                               run: () => stack.push(videosPage, { app: video.app, page: "channel",
+                                                                   channelId: video.channelId, channelName: video.channel }) })
+            const follows = Videos.isFollowed(video.app, video.channelId)
+            actions.push({ label: follows ? qsTr("Stop following %1").arg(video.channel) : qsTr("Follow %1").arg(video.channel),
+                           run: () => {
+                               Videos.setFollowed(video.app, video.channelId, video.channel, !follows)
+                               toast.show(follows ? qsTr("Not following %1 any more").arg(video.channel)
+                                                  : qsTr("Following %1").arg(video.channel))
+                           } })
+        }
+        actionMenu.open(video.title, actions)
+    }
+
     // Gives focus back to whatever is in charge: an open menu, the player, or
     // the current page. Pages remember which of their own parts had focus.
     // (Used after overlays close. Never relies on a remembered item: it may
@@ -365,6 +398,7 @@ ApplicationWindow {
             onOpenInstall: stack.push(installPage)
             onConnectRequested: win.showTvMenu()
             onOpenUpdate: stack.push(updatePage)
+            onOpenVideos: app => stack.push(videosPage, { app: app })
             onOpenHighlights: sport => stack.push(highlightsPage, {
                 title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),
                 model: sport === "nba" ? Highlights.nba : Highlights.mlb
@@ -401,6 +435,23 @@ ApplicationWindow {
         id: highlightsPage
         HighlightsView {
             onPlayRequested: entry => player.playHighlight(entry)
+        }
+    }
+    // The video apps (YouTube, ...): one set of pages for all of them.
+    Component {
+        id: videosPage
+        VideosView {
+            onPlayRequested: video => win.playVideo(video, false)
+            onActionsRequested: video => win.showVideoActions(video)
+            onSearchRequested: stack.push(videoSearchPage, { app: app })
+            onPageRequested: page => stack.push(videosPage, { app: app, page: page })
+        }
+    }
+    Component {
+        id: videoSearchPage
+        VideoSearchView {
+            onPlayRequested: video => win.playVideo(video, false)
+            onActionsRequested: video => win.showVideoActions(video)
         }
     }
     Component {
@@ -459,15 +510,33 @@ ApplicationWindow {
         function onStreamResolveFailed(watchUrl, message) { toast.show(message) }
     }
 
+    Connections {
+        target: Videos
+        // Play pressed on the phone page: here, now (what plays stops first).
+        function onPlayRequested(video) {
+            win.lastActivity = Date.now()
+            Power.activity()
+            if (screensaver.active) screensaver.stop()
+            if (player.showing) {
+                win.pendingPlay = { video: video }
+                player.stop()
+            } else {
+                win.playVideo(video, false)
+            }
+        }
+    }
+
     PlayerView {
         id: player
+        onVideoPosition: (video, position, duration) => Videos.savePosition(video, position, duration)
         objectName: "player"
         anchors.fill: parent
         onClosed: goHome => {
             if (win.pendingPlay) {
                 const next = win.pendingPlay
                 win.pendingPlay = null
-                win.play(next.item, next.fromStart)
+                if (next.video) win.playVideo(next.video, false)
+                else win.play(next.item, next.fromStart)
                 return
             }
             Power.playbackEnded()   // "sleep at the end of this": now

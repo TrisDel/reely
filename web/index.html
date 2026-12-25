@@ -156,6 +156,11 @@
   .listbtn.bad { color: var(--bad); }
   .outbtn { min-height: 40px; border-radius: 12px; border: 1px solid var(--line2); background: transparent;
             color: var(--text); padding: 0 14px; font-size: 14px; }
+  .vid { display: grid; grid-template-columns: 116px 1fr; gap: 12px; padding: 10px 16px; }
+  .vid img { width: 116px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; background: var(--line2); }
+  .vid b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; }
+  .vid .small { text-align: left; margin: 2px 0 8px; }
+  .vid .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .outbtn.go { border-color: var(--accent); color: var(--accent); }
   .romrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; min-height: 40px; }
   .romrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -492,6 +497,13 @@
         </button>
       </div>
       <div class="group">
+        <h3>Videos</h3>
+        <button class="gamesentry" id="videosEntry">
+          <span class="what"><b>Video apps</b><span>Search YouTube, play on the TV, follow channels</span></span>
+          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+        </button>
+      </div>
+      <div class="group">
         <h3>Screensaver</h3>
         <button class="gamesentry" id="saverEntry">
           <span class="what"><b>Screensaver videos</b><span id="saverLine">Loading…</span></span>
@@ -565,6 +577,16 @@
       <button class="round" data-close="saverSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
     <div class="sheetbody" id="saverBody"><p class="small">Loading…</p></div>
     <input type="file" id="saverFile" accept="video/*,.mkv,.mov,.ts,.m2ts" multiple hidden>
+  </section>
+</div>
+
+<!-- Video apps -->
+<div id="videosSheet" class="overlay" hidden>
+  <button class="scrim" data-close="videosSheet" aria-label="Close"></button>
+  <section class="sheet" aria-label="Video apps" style="height: 92%">
+    <div class="sheethead"><h2>Video apps</h2>
+      <button class="round" data-close="videosSheet" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+    <div class="sheetbody" id="videosBody"><p class="small">Loading…</p></div>
   </section>
 </div>
 
@@ -2147,6 +2169,89 @@ $("saverEntry").addEventListener("click", () => {
   $("saverSheet").hidden = false
   refreshSaver()
 })
+
+// ---------------------------------------------------------------- video apps
+// Which have a tile on the TV, searching (Play goes to the TV), channels.
+let videos = null, videoResults = [], videoNote = "", videoText = ""
+async function openVideos() {
+  $("drawer").hidden = true
+  $("videosSheet").hidden = false
+  try { videos = await api("/api/videos"); renderVideos() }
+  catch (e) { $("videosBody").replaceChildren(el("div", { class: "failed", text: "Couldn't look: " + e.message })) }
+}
+async function videosDo(action, json, done) {
+  try { videos = await api("/api/videos/" + action, { method: "POST", json }); if (done) toast(done); renderVideos() }
+  catch (e) { toast(e.message) }
+}
+const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0")
+async function followChannel(app, text) {
+  toast("Looking it up…")
+  try {
+    const r = await api("/api/videos/follow", { method: "POST", json: { app, text } })
+    toast("Following " + r.name)
+    videos = await api("/api/videos"); renderVideos()
+  } catch (e) { toast(e.message) }
+}
+function videoCard(v) {
+  const later = videos.later.some(x => x.key === v.key)
+  const follows = videos.channels.some(c => c.app === v.app && c.id === v.channelId)
+  return el("div", { class: "vid" }, el("img", { src: v.thumbUrl, alt: "", loading: "lazy" }), el("div", {},
+    el("b", { text: v.title }),
+    el("p", { class: "small", text: [v.channel, v.live ? "Live" : v.durationSec ? clock(v.durationSec) : ""].filter(Boolean).join(" · ") }),
+    el("div", { class: "acts" },
+      el("button", { class: "outbtn go", text: "Play on TV", onclick: () => videosDo("play", { key: v.key }, "Playing on the TV") }),
+      el("button", { class: "outbtn", text: later ? "Not later" : "Later", onclick: () => videosDo("later", { key: v.key, on: !later }) }),
+      v.channelId && !follows ? el("button", { class: "outbtn", text: "Follow", onclick: () => followChannel(v.app, v.channelId) }) : null)))
+}
+function renderVideos() {
+  const parts = [], app = videos.apps[0]
+  const find = el("input", { type: "text", autocomplete: "off", autocapitalize: "none", placeholder: "Search YouTube", enterkeyhint: "search" })
+  find.value = videoText
+  find.oninput = () => { videoText = find.value }
+  const go = async () => {
+    if (!videoText.trim()) return
+    find.blur(); videoResults = []; videoNote = "Searching…"; renderVideos()
+    try {
+      videoResults = (await api("/api/videos/search", { method: "POST", json: { app: app.id, text: videoText } })).videos
+      videoNote = videoResults.length ? "" : "Nothing found."
+    } catch (e) { videoNote = e.message }
+    renderVideos()
+  }
+  find.onkeydown = e => { if (e.key === "Enter") go() }
+  const search = el("div", { class: "card" }, el("h3", { text: "Search " + app.name }),
+    el("div", { style: "display:flex; flex-direction:column; gap:10px; padding: 0 16px 14px" }, find,
+      el("button", { class: "wide", text: "Search", onclick: go })))
+  if (videoNote) search.append(el("p", { class: "note", text: videoNote }))
+  for (const v of videoResults) search.append(videoCard(v))
+  parts.push(search)
+
+  if (videos.later.length) {
+    const later = el("div", { class: "card" }, el("h3", { text: "Watch later" }))
+    for (const v of videos.later) later.append(videoCard(v))
+    parts.push(later)
+  }
+
+  const mine = el("div", { class: "card" }, el("h3", { text: "Channels you follow" }))
+  if (!videos.channels.length) mine.append(el("p", { class: "note", text: "None yet. Their new videos show up on the TV." }))
+  for (const c of videos.channels)
+    mine.append(el("div", { class: "sent" }, el("span", { class: "what" }, el("b", { text: c.name })),
+      el("button", { class: "tag", style: "background:transparent; min-height:36px", text: "Remove",
+        onclick: () => { if (confirm("Stop following " + c.name + "?")) videosDo("unfollow", { app: c.app, id: c.id }) } })))
+  const add = el("input", { type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", placeholder: "@name, or the channel's address" })
+  mine.append(el("div", { style: "display:flex; flex-direction:column; gap:10px; padding: 8px 16px 14px" }, add,
+    el("button", { class: "outbtn", text: "Follow a channel", onclick: () => { if (add.value.trim()) followChannel(app.id, add.value) } })))
+  parts.push(mine)
+
+  const tiles = el("div", { class: "card" }, el("h3", { text: "On the TV's home screen" }))
+  for (const a of videos.apps) {
+    const box = el("input", { type: "checkbox", onchange: () => videosDo("app", { app: a.id, on: box.checked }) })
+    box.checked = a.on
+    tiles.append(el("label", { class: "console" }, box, el("span", { class: "what" }, el("b", { text: a.name }))))
+  }
+  parts.push(tiles)
+  $("videosBody").replaceChildren(...parts)
+}
+$("videosEntry").addEventListener("click", openVideos)
 
 // ---------------------------------------------------------------- sound check
 // Where reely's sound goes, which card the TV is on, a test tone on each
