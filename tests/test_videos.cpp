@@ -364,7 +364,7 @@ private slots:
         QVERIFY(h.isFollowed("peertube", "slow_rails@tube.example.org"));
         QCOMPARE(h.homeRows("peertube").first().toMap().value("videos").toList().size(), 2);
         h.followText("peertube", "nobody@tube.example.org", [&](const QString &, const QString &e) { error = e; });
-        QTRY_VERIFY(error.contains("isn't there"));
+        QTRY_VERIFY(error.contains("doesn't exist"));
         // Watch later keeps it; playing asks its own site.
         h.setLater(first, true);
         QVERIFY(h.isLater(first.value("key").toString()));

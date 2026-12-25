@@ -250,7 +250,7 @@ FocusScope {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             visible: !root.waiting && !Videos.refreshing && !root.problem && root.page !== "channel"
-            text: root.page === "later" ? qsTr("Hold OK on a video to keep it for later.")
+            text: root.page === "later" ? qsTr("Hold OK on a video to save it for later.")
                 : qsTr("Search for something, then hold OK on a video to follow its channel. New videos from the channels you follow show up here.")
             color: Theme.textDim
             font.pixelSize: 28 * Theme.s

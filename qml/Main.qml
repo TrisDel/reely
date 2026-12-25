@@ -105,7 +105,7 @@ ApplicationWindow {
             actions.push({ label: follows ? qsTr("Stop following %1").arg(video.channel) : qsTr("Follow %1").arg(video.channel),
                            run: () => {
                                Videos.setFollowed(video.app, video.channelId, video.channel, !follows)
-                               toast.show(follows ? qsTr("Not following %1 any more").arg(video.channel)
+                               toast.show(follows ? qsTr("You no longer follow %1").arg(video.channel)
                                                   : qsTr("Following %1").arg(video.channel))
                            } })
         }
@@ -243,6 +243,11 @@ ApplicationWindow {
         const page = stack.currentItem
         if (page && page.objectName === "apps") page.openKey(key)
     }
+    Connections {
+        target: Store
+        function onAdded(key, name) { toast.show(qsTr("%1 is on the home screen").arg(name)) }
+        function onFailed(key, message) { toast.show(message) }
+    }
     Connections { target: Shelf; function onOpenRequested(key) { win.openFromPhone(key) } }
 
     // ---- Searching everything (FindView) ----------------------------------
@@ -376,7 +381,7 @@ ApplicationWindow {
     function showTileMenu(key, name) {
         if (key === "install" || key === "update") return
         const place = [
-            { label: qsTr("Move"), detail: qsTr("Use the arrows, then OK"), run: () => stack.currentItem.startMove(key) },
+            { label: qsTr("Move"), detail: qsTr("Use the arrows to move it, then press OK"), run: () => stack.currentItem.startMove(key) },
         ].concat(removeActions(key, name))
         if (key === "apps") actionMenu.open(Updater.current ? qsTr("Apps · reely %1").arg(Updater.current) : name, boxActions())
         else if (key === "tv") actionMenu.open(Updater.current ? qsTr("TV · reely %1").arg(Updater.current) : name, boxActions().concat(place))
@@ -384,47 +389,43 @@ ApplicationWindow {
         else actionMenu.open(name, place.concat([{ label: qsTr("All apps"), run: () => stack.push(appsPage) }]))
     }
     // Removing an app: the ones that aren't reely's own can go completely.
-    function keptBy(key) {
-        const app = Shelf.all.find(a => a.key === key)
-        return app ? app.kept : undefined
-    }
+    function appInfo(key) { return Shelf.all.find(a => a.key === key) || ({}) }
+    function hasSaved(kept) { return !!kept && !!(kept.channels || kept.later || kept.started) }
     function removeActions(key, name) {
-        const kept = keptBy(key), parts = []
-        if (kept && kept.channels) parts.push(qsTr("your channels"))
-        if (kept && kept.later) parts.push(qsTr("Watch later"))
-        if (kept && kept.started) parts.push(qsTr("where you were"))
+        const kept = appInfo(key).kept
         const remove = { label: qsTr("Remove from the home screen"), run: () => win.removeApp(key, name),
-                         detail: parts.length ? qsTr("Keeps %1").arg(listed(parts)) : qsTr("Add it back in Apps at any time") }
+                         detail: hasSaved(kept) ? qsTr("Keeps everything you saved in it") : qsTr("You can add it back at any time") }
         return kept ? [remove, eraseAction(key, name)] : [remove]
     }
     function listed(parts) {
         return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + qsTr(" and ") + parts[parts.length - 1]
     }
-    function eraseAction(key, name, detail) {
-        const kept = keptBy(key) || {}, any = kept.channels || kept.later || kept.started
-        return { label: qsTr("Remove completely"), detail: detail ? detail : any ? qsTr("Deletes those too") : qsTr("Deletes everything it saved"),
-                 run: () => any ? win.askErase(key, name, kept) : win.eraseApp(key, name) }
+    function eraseAction(key, name) {
+        const kept = appInfo(key).kept
+        return { label: qsTr("Remove completely"),
+                 detail: hasSaved(kept) ? qsTr("Also deletes everything you saved in it") : qsTr("Also deletes the app's own data"),
+                 run: () => win.hasSaved(kept) ? win.askErase(key, name, kept) : win.eraseApp(key, name) }
     }
     function askErase(key, name, kept) {
         const parts = []
         if (kept.channels) parts.push(kept.channels === 1 ? qsTr("the channel you follow") : qsTr("the %1 channels you follow").arg(kept.channels))
         if (kept.later) parts.push(kept.later === 1 ? qsTr("the video in Watch later") : qsTr("the %1 videos in Watch later").arg(kept.later))
-        if (kept.started) parts.push(kept.started === 1 ? qsTr("where you were in 1 video") : qsTr("where you were in %1 videos").arg(kept.started))
+        if (kept.started) parts.push(kept.started === 1 ? qsTr("where you left off in 1 video") : qsTr("where you left off in %1 videos").arg(kept.started))
         actionMenu.open(qsTr("Remove %1 completely?").arg(name), [
             { label: qsTr("Keep it"), run: () => {} },
             { label: qsTr("Remove completely"), run: () => win.eraseApp(key, name) },
         ], qsTr("This also deletes %1. It can’t be undone.").arg(listed(parts)))
     }
     function eraseApp(key, name) {
-        if (Shelf.erase(key)) toast.show(qsTr("%1 is removed, with everything it kept").arg(name))
+        if (Shelf.erase(key)) toast.show(qsTr("%1 and everything you saved in it have been removed").arg(name))
     }
     function removeApp(key, name) {
         Shelf.setOn(key, false)
-        toast.show(qsTr("%1 is off the home screen. You can add it back in Apps.").arg(name))
+        toast.show(qsTr("%1 has been removed from the home screen. You can add it back in Apps.").arg(name))
     }
     // The sleep timer: its line says what's set.
     function sleepLabel() {
-        if (Power.sleepMode === "end") return qsTr("Sleep timer · at the end of this")
+        if (Power.sleepMode === "end") return qsTr("Sleep timer · when this ends")
         if (Power.sleepMode === "timer") return qsTr("Sleep timer · %1 min left").arg(Power.sleepMinutesLeft)
         return qsTr("Sleep timer")
     }
@@ -437,7 +438,7 @@ ApplicationWindow {
             pick(qsTr("1½ hours"), () => Power.setSleepMinutes(90)),
             pick(qsTr("2 hours"), () => Power.setSleepMinutes(120)),
         ]
-        if (playing) items.push(pick(qsTr("At the end of this"), () => Power.setSleepAtEnd()))
+        if (playing) items.push(pick(qsTr("When this ends"), () => Power.setSleepAtEnd()))
         actionMenu.open(win.sleepLabel(), items)
     }
     // Watching, playing a game or updating isn't "nothing happening".
@@ -469,8 +470,8 @@ ApplicationWindow {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: (Power.warningReason === "idle" ? qsTr("Nothing has happened for a while. ") : qsTr("The sleep timer ran out. "))
-                      + qsTr("Press any button to stay on.")
+                text: (Power.warningReason === "idle" ? qsTr("You haven't used reely for a while. ") : qsTr("The sleep timer has finished. "))
+                      + qsTr("Press any button to keep it on.")
                 color: Theme.textDim
                 font.pixelSize: 26 * Theme.s
             }
@@ -479,10 +480,10 @@ ApplicationWindow {
 
     // Shut down asks first (Cancel is where the focus starts).
     function askShutDown() {
-        actionMenu.open(qsTr("Shut down the box? Start it again with its power button."), [
+        actionMenu.open(qsTr("Shut down the box? You can start it again with its power button."), [
             { label: qsTr("Cancel"), run: () => {} },
             { label: qsTr("Shut down"), run: () => {
-                if (!Updater.shutDownBox()) toast.show(qsTr("Not now: updates are being installed."))
+                if (!Updater.shutDownBox()) toast.show(qsTr("Updates are being installed. Try again when that's done."))
             } },
         ])
     }
@@ -494,7 +495,7 @@ ApplicationWindow {
         }
         if (Updater.check()) {
             checkingForUpdates = true
-            toast.show(qsTr("Looking for updates…"))
+            toast.show(qsTr("Checking for updates…"))
         } else {
             toast.show(qsTr("The updater is busy: try again in a minute."))
         }
@@ -511,7 +512,7 @@ ApplicationWindow {
         }
         function onShutDownFailed() {
             win.shuttingDown = false
-            toast.show(qsTr("Couldn't shut down: the updater didn't take it."))
+            toast.show(qsTr("Couldn't shut down. Try again in a minute."))
         }
     }
     Rectangle {
@@ -533,7 +534,7 @@ ApplicationWindow {
             if (!win.checkingForUpdates || Updater.state === "checking") return
             win.checkingForUpdates = false
             if (Updater.any || Updater.reboot) stack.push(updatePage)
-            else if (Updater.state === "failed") toast.show(qsTr("Couldn't look for updates: %1").arg(Updater.message))
+            else if (Updater.state === "failed") toast.show(qsTr("Couldn't check for updates: %1").arg(Updater.message))
             else toast.show(qsTr("reely %1 is up to date").arg(Updater.current))
         }
     }
@@ -643,7 +644,10 @@ ApplicationWindow {
             onOpenInstall: stack.push(installPage)
             onMenuRequested: (key, name) => win.showTileMenu(key, name)
             onOpenUpdate: stack.push(updatePage)
-            onOpenVideos: app => stack.push(Videos.about(app).key ? outsidePage : videosPage, { app: app })
+            onOpenVideos: app => {
+                if (win.appInfo(app).pulled) addSheet.open(win.appInfo(app), "pulled")
+                else stack.push(Videos.about(app).key ? outsidePage : videosPage, { app: app })
+            }
             onOpenMusic: stack.push(musicPage)
             onOpenWeather: stack.push(weatherPage)
             onOpenHighlights: sport => stack.push(highlightsPage, {
@@ -655,16 +659,19 @@ ApplicationWindow {
     Component {
         id: appsPage
         AppsView {
-            onMenuRequested: app => actionMenu.open(app.name, [
-                { label: qsTr("Move"), detail: qsTr("Use the arrows, then OK"), run: () => stack.currentItem.startMove(app.key) },
-            ].concat(win.removeActions(app.key, app.name), [{ label: qsTr("Open"), run: () => win.openFromPhone(app.key) }]))
+            onMenuRequested: app => actionMenu.open(app.name, (app.update ? [
+                { label: qsTr("Look at the update"), detail: qsTr("It wants to connect to more websites"), run: () => addSheet.open(app, "update") },
+            ] : []).concat([
+                { label: qsTr("Move"), detail: qsTr("Use the arrows to move it, then press OK"), run: () => stack.currentItem.startMove(app.key) },
+            ], win.removeActions(app.key, app.name), [{ label: qsTr("Open"), run: () => win.openFromPhone(app.key) }]))
             // Off the home screen, but it left something behind.
             onLeftMenuRequested: app => actionMenu.open(app.name, [
                 { label: qsTr("Add"), run: () => stack.currentItem.add(app) },
-                win.eraseAction(app.key, app.name, qsTr("Deletes what it still keeps")),
+                win.eraseAction(app.key, app.name),
             ])
             onAdded: app => toast.show(qsTr("%1 is on the home screen").arg(app.name))
             onAsked: app => addSheet.open(app)
+            onPulledChosen: app => addSheet.open(app, "pulled")
         }
     }
     Component {
@@ -935,10 +942,9 @@ ApplicationWindow {
         anchors.fill: parent
         z: 50
         onClosed: win.restoreFocus()
-        onAdded: app => {
-            Shelf.setOn(app.key, true)
-            toast.show(qsTr("%1 is on the home screen").arg(app.name))
-        }
+        onAdded: app => Shelf.setOn(app.key, true)       // Store.added says so
+        onAllowed: app => { if (Shelf.allow(app.key)) toast.show(qsTr("%1 is being updated").arg(app.name)) }
+        onRemoveRequested: app => win.eraseAction(app.key, app.name).run()
     }
     ActionMenu {
         id: actionMenu

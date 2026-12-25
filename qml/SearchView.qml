@@ -225,7 +225,7 @@ FocusScope {
                     Text {
                         width: parent.width - 60 * Theme.s
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Quicker on your phone: open the remote and its keyboard comes up by itself.")
+                        text: qsTr("It's quicker on your phone: open the remote and the keyboard appears by itself.")
                         color: Theme.textDim
                         font.pixelSize: 26 * Theme.s
                         wrapMode: Text.WordWrap

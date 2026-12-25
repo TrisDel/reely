@@ -535,3 +535,17 @@ suite is the safety net — run it before every image build.
   has to delete it there.
 - Agreed with the owner: TV, Games, Music and Weather stay part of reely. The
   others move to the store once it's there; a box that uses them keeps them.
+
+## The store (0.38.0)
+- src/apps/AppStore reads the signed list, installs, updates and takes back.
+  Shelf shows what it offers; adding an app from outside always goes through
+  the store (AppShelf::setStore), then place().
+- The store's signing key is a secret of the reely-apps repository
+  (APPS_SIGNING_KEY); its public half is data/store-key.pub. A new key means a
+  new reely release first.
+- Trying it out without GitHub: REEL_STORE (an address that ends in /) and
+  REEL_STORE_KEY (a public key). tests/test_store.cpp does the same.
+- Next: YouTube, PeerTube, NBA and MLB move to the store. They need two things
+  an app can't do yet: channels to follow, and playing through yt-dlp.
+- Texts: write whole, natural sentences, the way you would say them. The owner
+  asked for that explicitly.

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  keptLong, keptShort,
+  hasSaved, keptLong, sitesLine,
   clock, normalizeHost, parsePairingQr, swipe, tapZone, textChange, trackLine, updateLine, volumeStep, runtime, factsLine, endsAt, episodeLine, playLabel,
   homeLayout, moved, PAD_BIT, PAD_REACH, padLayout, padBitsAt,
 } from '../src/lib/logic.ts';
@@ -174,9 +174,11 @@ test('moving an app in the list', () => {
 });
 
 test('what an app keeps, in words', () => {
-  assert.equal(keptShort({ channels: 0, later: 0, started: 0 }), '');
+  assert.equal(hasSaved({ channels: 0, later: 0, started: 0 }), false);
+  assert.equal(hasSaved(undefined), false);
+  assert.equal(hasSaved({ channels: 0, later: 0, started: 1 }), true);
+  assert.equal(sitesLine(['a.org', 'b.org', 'c.org']), 'a.org, b.org and c.org');
   assert.equal(keptLong({ channels: 0, later: 0, started: 0 }), '');
-  assert.equal(keptShort({ channels: 7, later: 12, started: 3 }), 'your channels, Watch later and where you were');
-  assert.equal(keptLong({ channels: 7, later: 1, started: 1 }), 'the 7 channels you follow, the video in Watch later and where you were in 1 video');
+  assert.equal(keptLong({ channels: 7, later: 1, started: 1 }), 'the 7 channels you follow, the video in Watch later and where you left off in 1 video');
   assert.equal(keptLong({ channels: 1, later: 0, started: 0 }), 'the channel you follow');
 });

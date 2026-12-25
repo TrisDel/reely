@@ -181,7 +181,7 @@ FocusScope {
                     return
                 }
                 if (!root.opened)
-                    root.failed(qsTr("%1 didn't open. Try again, or another one.").arg(root.highlightTitle || qsTr("This video")))
+                    root.failed(qsTr("%1 couldn't be opened. Try again, or choose something else.").arg(root.highlightTitle || qsTr("This video")))
                 if (root.video && root.opened)
                     root.videoPosition(root.video, reachedEnd ? root.videoLength : lastPosition, root.videoLength)
                 root.video = null

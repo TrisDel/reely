@@ -38,7 +38,10 @@ class VideoHub : public QObject
 public:
     explicit VideoHub(QObject *parent = nullptr);
 
-    void addSource(VideoSource *source);     // takes it over
+    // Takes it over. One with the same id is replaced (a new version).
+    void addSource(VideoSource *source);
+    void removeSource(const QString &app);
+    void setPulled(const QString &app, bool pulled);
     static QString storePath();
     static QString cachePath();
 

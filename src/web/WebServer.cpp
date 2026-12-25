@@ -1433,7 +1433,8 @@ QHttpServerResponse WebServer::allApps() const
 }
 
 // {"key", "on"}: onto the home screen or off it. {"key", "erase": true}: off
-// it, with everything it keeps (those with "kept"). {"order": [keys]}: their order.
+// it, with everything it keeps (those with "kept"). {"key", "allow": true}: yes
+// to an update that connects to more websites. {"order": [keys]}: their order.
 QHttpServerResponse WebServer::changeApps(const QHttpServerRequest &request) const
 {
     if (!s_shelf)
@@ -1450,6 +1451,11 @@ QHttpServerResponse WebServer::changeApps(const QHttpServerRequest &request) con
         bool gone = false;
         QMetaObject::invokeMethod(s_shelf, "erase", Q_RETURN_ARG(bool, gone), Q_ARG(QString, body.value(QStringLiteral("key")).toString()));
         return gone ? allApps() : jsonError("that one can't be removed completely", QHttpServerResponse::StatusCode::NotFound);
+    }
+    if (body.value(QStringLiteral("allow")).toBool()) {
+        bool fine = false;
+        QMetaObject::invokeMethod(s_shelf, "allow", Q_RETURN_ARG(bool, fine), Q_ARG(QString, body.value(QStringLiteral("key")).toString()));
+        return fine ? allApps() : jsonError("there's no update waiting for that app", QHttpServerResponse::StatusCode::NotFound);
     }
     if (!body.value(QStringLiteral("on")).isBool())
         return jsonError("expected {\"key\", \"on\"} or {\"order\": [...]}", QHttpServerResponse::StatusCode::BadRequest);
@@ -1487,7 +1493,7 @@ QHttpServerResponse WebServer::appIcon(const QString &key) const
         }
     if (!known)
         return QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound);
-    QByteArray &png = kept[key];
+    QByteArray &png = kept[file];
     if (png.isEmpty()) {
         const QImage tile(file);
         if (tile.isNull())

@@ -82,7 +82,7 @@ public:
     void watchOpen(const QString &id, const QVariantMap &wish, WatchReply reply) override
     {
         if (id != QLatin1String("e1") && id != QLatin1String("e2"))
-            return reply({{"error", "That one can't be played"}});
+            return reply({{"error", "This can't be played"}});
         reports << QStringLiteral("open %1").arg(id);
         reply({{"url", QUrl(mediaUrl + QStringLiteral("/v/start.m3u8?token=geheim"))}, {"key", id}, {"itemId", id}, {"title", "Andor"},
                {"headers", "X-Token: geheim"}, {"position", wish.value("position", 40)}, {"duration", 300}, {"hasNext", true},
@@ -795,7 +795,7 @@ private slots:
         QScopedPointer<QNetworkReply> clear(request("/api/power/sleep", "POST", R"({"minutes":0})"));
         QCOMPARE(json(clear.data()).value("sleep").toObject().value("mode").toString(), QString());
 
-        // At the end of what plays: the last minute starts when it ends; a
+        // When what's playing ends: the last minute starts when it ends; a
         // button press keeps the box on (and the timer is done).
         QScopedPointer<QNetworkReply> end(request("/api/power/sleep", "POST", R"({"end":true})"));
         QCOMPARE(json(end.data()).value("sleep").toObject().value("mode").toString(), QStringLiteral("end"));

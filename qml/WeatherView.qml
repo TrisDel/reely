@@ -194,7 +194,7 @@ FocusScope {
         x: Theme.margin
         anchors { bottom: parent.bottom; bottomMargin: 16 * Theme.s }
         visible: Weather.places.length > 0
-        text: qsTr("OK: add a place and more")
+        text: qsTr("Press OK to add a place and for more options")
         color: root.soft
         font.pixelSize: 21 * Theme.s
     }

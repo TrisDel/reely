@@ -229,7 +229,7 @@ FocusScope {
                 topPadding: 10 * Theme.s
                 text: Installer.disksLoading ? qsTr("Looking for the box's disks…")
                     : Installer.disksError ? Installer.disksError
-                    : qsTr("No disk to install on: reely needs one of 8 GB or more. (The USB stick itself is never offered.)")
+                    : qsTr("There's no disk to install reely on. It needs one of at least 8 GB. (The USB stick itself isn't an option.)")
                 color: Theme.textDim
                 font.pixelSize: 28 * Theme.s
                 lineHeight: 1.3

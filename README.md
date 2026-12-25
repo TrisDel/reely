@@ -57,17 +57,27 @@ more. Keep the apps you like on your home screen and take the others off.
 | **YouTube** | Search and follow channels, no account needed |
 | **PeerTube** | Videos from independent sites, no ads |
 | **NBA** and **MLB** | Recaps of the last few days' games |
-| **Old Films** | Films up to 1930 from the Internet Archive, free to watch. Not on your home screen yet: add it in **Apps** |
+| **Old Films** | Films up to 1930 from the Internet Archive, free to watch. You can add it from the store |
 
-The **Apps** tile adds, removes and moves them; holding **OK** on any tile does
-too. What you remove from the home screen keeps its things (followed channels,
-game saves), so adding it back brings everything back. YouTube, PeerTube, NBA,
-MLB and Old Films can also be **removed completely**, with everything they kept.
+You can add, remove and move apps with the **Apps** tile, or by holding **OK**
+on any tile. When you remove an app from the home screen, everything you saved
+in it is kept, so you can add it back later. You can also remove YouTube,
+PeerTube, NBA, MLB and the apps from the store **completely**, together with
+everything you saved in them.
 
-**Old Films** is the first app that isn't part of reely itself. Apps like that
-run locked up on their own: they reach only the websites they name, which
-reely shows before you add one, and not your files or your home network. More
-of them, and a way to make your own, are on the way.
+### The store
+
+On the Apps page, under **From the store**, you'll find apps that other people
+can make for reely. Before you add one, reely shows what it does and which
+websites it can connect to. An app can't see your films, your files or anything
+else on your home network.
+
+The apps are updated by themselves. If a new version wants to connect to more
+websites, reely asks you first.
+
+Would you like to make an app yourself, or let an AI make one for you? You'll
+find everything you need at
+[TrisDel/reely-apps](https://github.com/TrisDel/reely-apps).
 
 ## 🚀 Getting started
 

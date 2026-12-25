@@ -1,21 +1,34 @@
 import QtQuick
 import Reely
 
-// Before an app from outside reely is added: what it is, and which websites
-// it can reach.
+// What the store has to say about an app: what it is before you add it
+// ("add"), a new version that wants to connect to more websites ("update"),
+// or that it's no longer available ("pulled").
 FocusScope {
     id: root
 
     property var app: ({ name: "", about: "", more: "", sites: [] })
+    property string kind: "add"
     property bool isOpen: false
-    property bool yes: true
+    property int at: 0
 
     signal closed()
     signal added(var app)
+    signal allowed(var app)
+    signal removeRequested(var app)
 
-    function open(what) {
+    // The first one is always the one that can do no harm, or that you came for.
+    readonly property var choices: kind === "add" ? [{ key: "add", label: qsTr("Add") }, { key: "", label: qsTr("Not now") }]
+        : kind === "update" ? [{ key: "allow", label: qsTr("Allow and update") }, { key: "", label: qsTr("Not now") }, { key: "remove", label: qsTr("Remove app") }]
+        : [{ key: "", label: qsTr("Keep it for now") }, { key: "remove", label: qsTr("Remove app") }]
+    function listed(sites) {
+        return sites.length < 2 ? sites.join("") : sites.slice(0, -1).join(", ") + qsTr(" and ") + sites[sites.length - 1]
+    }
+
+    function open(what, why) {
         app = what
-        yes = true
+        kind = why || "add"
+        at = 0
         isOpen = true                      // first: a disabled item can't take focus
         forceActiveFocus()
     }
@@ -31,11 +44,14 @@ FocusScope {
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) yes = event.key === Qt.Key_Left
+        if (event.key === Qt.Key_Left) at = Math.max(0, at - 1)
+        else if (event.key === Qt.Key_Right) at = Math.min(choices.length - 1, at + 1)
         else if (Theme.isSelect(event.key)) {
-            const it = app, add = yes
+            const it = app, what = choices[at].key
             close()
-            if (add) added(it)
+            if (what === "add") added(it)
+            else if (what === "allow") allowed(it)
+            else if (what === "remove") removeRequested(it)
         } else if (Theme.isBack(event.key) || Theme.isHome(event.key)) close()
         event.accepted = true              // nothing gets to the page behind it
     }
@@ -53,18 +69,35 @@ FocusScope {
             spacing: 34 * Theme.s
             Row {
                 spacing: 30 * Theme.s
-                AppIcon { width: 208 * Theme.s; height: 128 * Theme.s; wide: true; own: root.app.icon || "" }
+                AppIcon { width: 208 * Theme.s; height: 128 * Theme.s; wide: true; own: root.app.icon || ""; opacity: root.kind === "pulled" ? 0.4 : 1 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8 * Theme.s
-                    Text { text: root.app.name; textFormat: Text.PlainText; color: Theme.text; font.pixelSize: 42 * Theme.s; font.weight: Font.Bold }
-                    Text { text: root.app.about; textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: 25 * Theme.s }
+                    Text {
+                        width: column.width - 238 * Theme.s
+                        text: root.kind === "update" ? qsTr("There's an update for %1").arg(root.app.name)
+                            : root.kind === "pulled" ? qsTr("%1 is no longer available").arg(root.app.name) : root.app.name
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        color: Theme.text
+                        font.pixelSize: 42 * Theme.s
+                        font.weight: Font.Bold
+                    }
+                    Text {
+                        text: root.kind === "update" ? qsTr("Version %1. You have version %2.").arg(root.app.update ? root.app.update.version : "").arg(root.app.version || "")
+                            : root.kind === "pulled" ? "" : root.app.by && root.app.by !== "reely" ? qsTr("Made by %1").arg(root.app.by) : root.app.about
+                        visible: text.length > 0
+                        textFormat: Text.PlainText
+                        color: Theme.textDim
+                        font.pixelSize: 25 * Theme.s
+                    }
                 }
             }
             Text {
                 width: parent.width
                 visible: text.length > 0
-                text: root.app.more || ""
+                text: root.kind === "update" ? qsTr("The new version wants to connect to more websites than before, so reely asks you first.")
+                    : root.kind === "pulled" ? qsTr("The app has been taken out of the store and no longer works. This is the reason:") : root.app.more || ""
                 textFormat: Text.PlainText
                 color: Theme.text
                 wrapMode: Text.WordWrap
@@ -84,8 +117,9 @@ FocusScope {
                         width: parent.width
                         wrapMode: Text.WordWrap
                         textFormat: Text.PlainText
-                        text: ((root.app.sites || []).length === 1 ? qsTr("It can reach one website: %1") : qsTr("It can reach these websites: %1"))
-                            .arg((root.app.sites || []).join(", "))
+                        text: root.kind === "update" ? qsTr("It also wants to connect to %1.").arg(root.listed(root.app.update ? root.app.update.sites : []))
+                            : root.kind === "pulled" ? root.app.pulled || qsTr("No reason was given.")
+                            : qsTr("This app can only connect to %1.").arg(root.listed(root.app.sites || []))
                         color: Theme.text
                         font.pixelSize: 25 * Theme.s
                         font.weight: Font.DemiBold
@@ -93,7 +127,9 @@ FocusScope {
                     Text {
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        text: qsTr("It can’t see your films, your files or your home network.")
+                        text: root.kind === "update" ? qsTr("If you choose Not now, you can keep using the version you have.")
+                            : root.kind === "pulled" ? qsTr("Everything you saved in the app is kept until you remove it.")
+                            : qsTr("It can’t see your films, your files or anything else on your home network.")
                         color: Theme.textDim
                         font.pixelSize: 25 * Theme.s
                     }
@@ -102,11 +138,11 @@ FocusScope {
             Row {
                 spacing: 20 * Theme.s
                 Repeater {
-                    model: [qsTr("Add"), qsTr("Not now")]
+                    model: root.choices
                     Rectangle {
                         required property int index
-                        required property string modelData
-                        readonly property bool on: root.yes === (index === 0)
+                        required property var modelData
+                        readonly property bool on: root.at === index
                         width: label.implicitWidth + 64 * Theme.s
                         height: 68 * Theme.s
                         radius: height / 2
@@ -114,7 +150,7 @@ FocusScope {
                         Text {
                             id: label
                             anchors.centerIn: parent
-                            text: parent.modelData
+                            text: parent.modelData.label
                             color: parent.on ? Theme.background : Theme.text
                             font.pixelSize: 28 * Theme.s
                             font.weight: Font.DemiBold

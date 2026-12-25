@@ -1,6 +1,8 @@
 #include "AppShelf.h"
 
 #include <QSettings>
+#include <algorithm>
+#include <utility>
 
 #ifdef REEL_WEB
 #include "web/WebServer.h"
@@ -20,10 +22,58 @@ AppShelf::~AppShelf() = default;
 
 void AppShelf::addApp(const QString &key, const QString &name, const QString &about, const QVariantMap &outside)
 {
-    if (has(key))
-        return;
+    for (App &a : m_known)
+        if (a.key == key) {                  // a new version of it
+            if (!outside.isEmpty())
+                a = {key, name, about, outside};
+            emit changed();
+            return;
+        }
     m_known.append({key, name, about, outside});
-    emit keysChanged();
+    touch();
+}
+
+void AppShelf::dropApp(const QString &key)
+{
+    if (m_known.removeIf([&](const App &a) { return a.key == key; }) > 0)
+        touch();
+}
+
+void AppShelf::setStore(std::function<QVariantList()> offers, std::function<QVariantMap(const QString &)> note,
+                        std::function<bool(const QString &)> add, std::function<bool(const QString &)> allow)
+{
+    m_offers = std::move(offers);
+    m_note = std::move(note);
+    m_add = std::move(add);
+    m_allow = std::move(allow);
+    touch();
+}
+
+QVariantList AppShelf::offered() const
+{
+    QVariantList out = m_offers ? m_offers() : QVariantList();
+    out.removeIf([this](const QVariant &v) { return has(v.toMap().value(QStringLiteral("key")).toString()); });
+    return out;
+}
+
+// The keys stay where they are in the list, so the cards on the Apps page
+// aren't all made anew when one comes or goes.
+void AppShelf::touch()
+{
+    QStringList now;
+    for (const App &a : std::as_const(m_known))
+        now << a.key;
+    for (const QVariant &v : offered())
+        now << v.toMap().value(QStringLiteral("key")).toString();
+    QStringList keys = m_keys;
+    keys.removeIf([&](const QString &k) { return !now.contains(k); });
+    for (const QString &k : std::as_const(now))
+        if (!keys.contains(k))
+            keys << k;
+    if (keys != m_keys) {
+        m_keys = keys;
+        emit keysChanged();
+    }
     emit changed();
 }
 
@@ -41,14 +91,6 @@ bool AppShelf::isOn(const QString &key) const
         if (a.key == key)
             return !m_removed.contains(key) && (a.outside.isEmpty() || m_order.contains(key));
     return false;
-}
-
-QStringList AppShelf::keys() const
-{
-    QStringList out;
-    for (const App &a : m_known)
-        out << a.key;
-    return out;
 }
 
 QStringList AppShelf::shown() const
@@ -72,6 +114,15 @@ QStringList AppShelf::removed() const
     return out;
 }
 
+QStringList AppShelf::outsideKeys() const
+{
+    QStringList out;
+    for (const App &a : m_known)
+        if (!a.outside.isEmpty())
+            out << a.key;
+    return out;
+}
+
 QVariantList AppShelf::all() const
 {
     QVariantList out;
@@ -80,22 +131,41 @@ QVariantList AppShelf::all() const
             for (const App &a : m_known)
                 if (a.key == key) {
                     QVariantMap m{{"key", a.key}, {"name", a.name}, {"about", a.about}, {"on", on}};
-                    for (const char *more : {"more", "sites", "icon"})
+                    for (const char *more : {"more", "sites", "icon", "by", "version"})
                         if (a.outside.contains(QLatin1String(more)))
                             m.insert(QLatin1String(more), a.outside.value(QLatin1String(more)));
-                    if (m_erasable.contains(key))
+                    if (m_note && !a.outside.isEmpty())
+                        m.insert(m_note(key));
+                    if (m_kept && (m_erasable.contains(key) || !a.outside.isEmpty()))
                         m.insert(QStringLiteral("kept"), m_kept(key));
                     out << m;
                 }
     };
     add(shown(), true);
     add(removed(), false);
+    for (const QVariant &v : offered()) {
+        QVariantMap m = v.toMap();
+        m.insert(QStringLiteral("on"), false);
+        if (m_note)
+            m.insert(m_note(m.value(QStringLiteral("key")).toString()));
+        out << m;
+    }
     return out;
+}
+
+void AppShelf::place(const QString &key)
+{
+    const auto add = std::exchange(m_add, nullptr);      // it's here: no detour
+    setOn(key, true);
+    m_add = add;
 }
 
 bool AppShelf::setOn(const QString &key, bool on)
 {
-    if (!has(key))
+    const auto known = std::find_if(m_known.cbegin(), m_known.cend(), [&](const App &a) { return a.key == key; });
+    if (on && m_add && !isOn(key) && (known == m_known.cend() || !known->outside.isEmpty()))
+        return m_add(key);
+    if (known == m_known.cend())
         return false;
     if (isOn(key) == on)
         return true;
@@ -124,7 +194,8 @@ void AppShelf::setErasable(const QStringList &keys, std::function<QVariantMap(co
 
 bool AppShelf::erase(const QString &key)
 {
-    if (!m_erasable.contains(key) || !setOn(key, false))
+    const bool outside = std::any_of(m_known.cbegin(), m_known.cend(), [&](const App &a) { return a.key == key && !a.outside.isEmpty(); });
+    if (!m_forget || (!m_erasable.contains(key) && !outside) || !setOn(key, false))
         return false;
     m_forget(key);                       // after its work has stopped
     emit changed();

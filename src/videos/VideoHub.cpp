@@ -73,8 +73,36 @@ VideoHub::VideoHub(QObject *parent)
 void VideoHub::addSource(VideoSource *source)
 {
     source->setParent(this);
+    for (VideoSource *&s : m_sources)
+        if (s->id() == source->id()) {
+            s->rest();
+            s->deleteLater();
+            s = source;
+            m_homes.remove(source->id());
+            emit appsChanged();
+            emit changed();
+            return;
+        }
     m_sources.append(source);
     emit appsChanged();
+}
+
+void VideoHub::removeSource(const QString &app)
+{
+    VideoSource *s = source(app);
+    if (!s)
+        return;
+    m_sources.removeAll(s);
+    s->rest();
+    s->deleteLater();
+    m_homes.remove(app);
+    emit appsChanged();
+}
+
+void VideoHub::setPulled(const QString &app, bool pulled)
+{
+    if (VideoSource *s = source(app))
+        s->setPulled(pulled);
 }
 
 VideoSource *VideoHub::source(const QString &app) const

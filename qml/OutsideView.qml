@@ -115,7 +115,7 @@ FocusScope {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             visible: !root.home
-            text: qsTr("Hold OK on something to keep it for later.")
+            text: qsTr("Hold OK on a film to save it for later.")
             color: Theme.textDim
             font.pixelSize: 28 * Theme.s
         }

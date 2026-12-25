@@ -24,7 +24,8 @@ class AppShelf : public QObject
     // Every app: [{key, name, about, on}], those on the home screen first,
     // in its order. One from outside reely also has more, sites and icon;
     // one that can be removed completely has kept: what would go, counted
-    // ({channels, later, started}).
+    // ({channels, later, started}). Those of the store that aren't on the box
+    // yet are there too, and what the store has to say: adding, update, pulled.
     Q_PROPERTY(QVariantList all READ all NOTIFY changed)
     Q_PROPERTY(QStringList keys READ keys NOTIFY keysChanged)      // the same, in a fixed order
     Q_PROPERTY(QStringList removed READ removed NOTIFY changed)
@@ -36,10 +37,21 @@ public:
     // An app there is (main.cpp). outside: what an app from outside reely
     // says about itself (VideoHub::about); it's off until somebody adds it.
     void addApp(const QString &key, const QString &name, const QString &about, const QVariantMap &outside = {});
+    void dropApp(const QString &key);        // it isn't on the box any more
+
+    // The store (AppStore): what it offers, what it has to say about an app,
+    // and adding one (which may take a moment; then place()).
+    void setStore(std::function<QVariantList()> offers, std::function<QVariantMap(const QString &)> note,
+                  std::function<bool(const QString &)> add, std::function<bool(const QString &)> allow);
+    void touch();                            // the store has something new to say
+    void place(const QString &key);          // onto the home screen, now
+    // Yes to an update that connects to more websites.
+    Q_INVOKABLE bool allow(const QString &key) { return m_allow && m_allow(key); }
 
     QVariantList all() const;
-    QStringList keys() const;
+    QStringList keys() const { return m_keys; }
     QStringList removed() const;
+    QStringList outsideKeys() const;         // of the apps here, those from outside reely
     bool isOn(const QString &key) const;
 
     // These can be removed completely: what the box keeps for one, and
@@ -50,7 +62,8 @@ public:
     // no such app, or one that stays.
     Q_INVOKABLE bool erase(const QString &key);
 
-    // Onto the home screen (at the end) or off it; false: no such app.
+    // Onto the home screen (at the end) or off it; false: no such app. One
+    // from outside reely comes by way of the store.
     Q_INVOKABLE bool setOn(const QString &key, bool on);
     // To this place among those on the home screen.
     Q_INVOKABLE void move(const QString &key, int to);
@@ -71,6 +84,11 @@ private:
     QStringList shown() const;                 // on the home screen, in order
     void keep();
 
+    std::function<QVariantList()> m_offers;
+    std::function<QVariantMap(const QString &)> m_note;
+    std::function<bool(const QString &)> m_add, m_allow;
+    QVariantList offered() const;            // that aren't known here
+    QStringList m_keys;
     QStringList m_erasable;
     std::function<QVariantMap(const QString &)> m_kept;
     std::function<void(const QString &)> m_forget;

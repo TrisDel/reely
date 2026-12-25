@@ -1,4 +1,4 @@
-#include <QDir>
+#include <QSet>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -17,7 +17,7 @@
 #include "highlights/HighlightsProvider.h"
 #include "music/MusicPlayer.h"
 #include "weather/Weather.h"
-#include "apps/OutsideApp.h"
+#include "apps/AppStore.h"
 #include "videos/VideoHub.h"
 #include "search/Finder.h"
 #include "ui/AppShelf.h"
@@ -129,15 +129,9 @@ int main(int argc, char *argv[])
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");
     videos->addSource(new YouTubeSource([highlights] { return highlights->program(); }));
     videos->addSource(new PeerTubeSource);
-    // Apps from outside reely's own code. For now those that come along with
-    // it (apps/), off until somebody adds them on the Apps page.
-    for (const QString &folder : QDir(QStringLiteral(":/apps")).entryList(QDir::Dirs)) {
-        QString why;
-        if (OutsideApp *a = OutsideApp::load(QStringLiteral(":/apps/") + folder, &why))
-            videos->addSource(a);
-        else
-            qWarning("reely: app %s: %s", qPrintable(folder), qPrintable(why));
-    }
+    // Apps from outside reely's own code: what's here already, and the store.
+    auto *store = engine.singletonInstance<AppStore *>("Reely", "Store");
+    store->setHub(videos);
     // The apps there are; which are on the home screen, and where, is Shelf's.
     auto *shelf = engine.singletonInstance<AppShelf *>("Reely", "Shelf");
     const auto tr = [](const char *text) { return QCoreApplication::translate("Apps", text); };
@@ -148,7 +142,10 @@ int main(int argc, char *argv[])
     // A video app can be switched on the web page too: the two keep in step.
     const auto followVideos = [shelf, videos] {
         for (const QVariant &v : videos->allApps())
-            shelf->setOn(v.toMap().value(QStringLiteral("id")).toString(), v.toMap().value(QStringLiteral("on")).toBool());
+            if (const QString id = v.toMap().value(QStringLiteral("id")).toString(); v.toMap().value(QStringLiteral("on")).toBool())
+                shelf->place(id);
+            else
+                shelf->setOn(id, false);
     };
     for (const QVariant &v : videos->allApps()) {
         const QString id = v.toMap().value(QStringLiteral("id")).toString();
@@ -176,12 +173,41 @@ int main(int argc, char *argv[])
     for (const QVariant &v : videos->allApps())
         erasable << v.toMap().value(QStringLiteral("id")).toString();
     shelf->setErasable(erasable, [videos](const QString &key) { return videos->kept(key); },
-                       [videos, highlights](const QString &key) { videos->forget(key); highlights->forget(key); });
+                       [videos, highlights, store](const QString &key) {
+                           videos->forget(key);
+                           highlights->forget(key);
+                           store->forget(key);
+                       });
+    shelf->setStore([store] { return store->offers(); }, [store](const QString &key) { return store->note(key); },
+                    [store](const QString &key) { return store->add(key); }, [store](const QString &key) { return store->allow(key); });
+    QObject::connect(store, &AppStore::changed, shelf, &AppShelf::touch);
+    QObject::connect(store, &AppStore::added, shelf, [shelf](const QString &key) { shelf->place(key); });
     // Searching all of it at once, from the home screen or the phone.
     auto *finder = engine.singletonInstance<Finder *>("Reely", "Finder");
+    const auto searchable = [shelf, store](const QString &key) { return shelf->isOn(key) && !store->note(key).contains(QStringLiteral("pulled")); };
     addFinderSources(finder, engine.singletonInstance<LibraryClient *>("Reely", "Library"), highlights,
-                     engine.singletonInstance<GameLibrary *>("Reely", "Games"), videos, music,
-                     [shelf](const QString &key) { return shelf->isOn(key); });
+                     engine.singletonInstance<GameLibrary *>("Reely", "Games"), videos, music, searchable);
+    // An app that comes in while reely runs, or a new version of one.
+    auto *arrivals = new QSet<QString>;
+    for (const QVariant &v : videos->allApps())
+        arrivals->insert(v.toMap().value(QStringLiteral("id")).toString());
+    const auto arrive = [=](const QString &key) {
+        const QVariantMap about = videos->about(key);
+        const QString name = about.value(QStringLiteral("name")).toString();
+        shelf->addApp(key, name, about.value(QStringLiteral("about")).toString(), about);
+        if (!arrivals->contains(key)) {
+            arrivals->insert(key);
+            addVideoApp(finder, videos, key, name, searchable);
+        }
+        followVideos();                      // on this box before (a backup): on it again
+    };
+    QObject::connect(store, &AppStore::arrived, shelf, arrive);
+    // Off the box: only in the store now.
+    QObject::connect(videos, &VideoHub::appsChanged, shelf, [shelf, videos] {
+        for (const QString &key : shelf->outsideKeys())
+            if (videos->about(key).isEmpty())
+                shelf->dropApp(key);
+    });
 #ifdef REEL_WEB
     WebServer::setFinder(finder);
 #endif

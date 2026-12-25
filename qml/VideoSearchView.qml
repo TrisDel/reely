@@ -152,7 +152,7 @@ FocusScope {
     Text {
         anchors { left: grid.left; leftMargin: 10 * Theme.s; right: grid.right; rightMargin: Theme.margin; top: keyboard.top }
         visible: !Videos.searching && !pause.running && grid.count === 0
-        text: root.text.trim().length === 0 ? qsTr("Quicker on your phone: open the remote and its keyboard comes up by itself.")
+        text: root.text.trim().length === 0 ? qsTr("It's quicker on your phone: open the remote and the keyboard appears by itself.")
             : Videos.searchError || qsTr("Nothing found for “%1”.").arg(root.text)
         textFormat: Text.PlainText
         color: Theme.textDim

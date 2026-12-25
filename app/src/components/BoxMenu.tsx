@@ -12,12 +12,12 @@ import { C } from '@/lib/theme.ts';
 
 const SLEEP: { label: string; value: number | 'end' }[] = [
   { label: 'Off', value: 0 }, { label: '30 minutes', value: 30 }, { label: '1 hour', value: 60 },
-  { label: '1½ hours', value: 90 }, { label: '2 hours', value: 120 }, { label: 'At the end of what plays', value: 'end' },
+  { label: '1½ hours', value: 90 }, { label: '2 hours', value: 120 }, { label: 'When what’s playing ends', value: 'end' },
 ];
 
 export function sleepText(p: PowerStatus | null): string {
   if (!p) return 'Sleep timer';
-  if (p.sleep.mode === 'end') return 'Sleep timer · at the end of what plays';
+  if (p.sleep.mode === 'end') return 'Sleep timer · when this ends';
   if (p.sleep.mode === 'timer') return `Sleep timer · ${p.sleep.minutesLeft} min left`;
   return 'Sleep timer';
 }
@@ -73,7 +73,7 @@ export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShut
             })
           ) : (
             <>
-              {onCheck && row(checking ? 'Looking for updates…' : 'Check for updates', 'system-update', onCheck, true)}
+              {onCheck && row(checking ? 'Checking for updates…' : 'Check for updates', 'system-update', onCheck, true)}
               {onShutDown && (
                 <Pressable style={({ pressed }) => [styles.row, pressed && { backgroundColor: C.surfaceHi }]}
                            onPress={() => setPage('sleep')}>

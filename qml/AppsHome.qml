@@ -64,11 +64,15 @@ FocusScope {
                                                                      : qsTr("Movies & Shows · hold OK to connect a phone")) : key === "nba" ? nbaStatus
              : key === "mlb" ? mlbStatus : key === "install" ? installStatus
              : key === "music" ? (Music.active ? Music.title : qsTr("Your albums and playlists"))
-             : key === "apps" ? qsTr("Add, remove or move apps")
+             : key === "apps" ? (Shelf.all.some(a => a.on && (a.update || a.pulled)) ? qsTr("One of your apps needs your attention") : qsTr("Add, remove or move apps"))
              : key === "weather" ? (Weather.forecast.temp !== undefined
                    ? Weather.places[Weather.index].name + " · " + Weather.forecast.temp + "°" : qsTr("Now and the coming days"))
              : key === "update" ? updateStatus : key === "games" ? gamesStatus
-             : Videos.about(key).about || qsTr("Search, and new from your channels")
+             : appNote(key) || Videos.about(key).about || qsTr("Search and see what's new")
+    }
+    function appNote(key) {
+        const app = Shelf.all.find(a => a.key === key)
+        return app && app.pulled ? qsTr("No longer available") : ""
     }
     function enabledFor(key) {
         return key === "tv" || key === "apps" || key === "music" || key === "weather" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled

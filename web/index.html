@@ -556,7 +556,7 @@
         <label class="setting inline"><span>Sleep timer <span class="small" id="sleepLeft"></span></span>
           <select id="sleepPick">
             <option value="0">Off</option><option value="30">30 minutes</option><option value="60">1 hour</option>
-            <option value="90">1½ hours</option><option value="120">2 hours</option><option value="end">At the end of what plays</option>
+            <option value="90">1½ hours</option><option value="120">2 hours</option><option value="end">When what's playing ends</option>
           </select></label>
         <label class="setting inline"><span>Shut down when nothing happens</span>
           <select id="idlePick">
@@ -565,7 +565,7 @@
           </select></label>
         <p class="small" style="text-align:left">"Nothing happens": nothing playing, no remote, no game. The TV counts down a minute first; any button keeps it on.</p>
         <button class="listbtn bad" id="shutDown">Shut down the box</button>
-        <p class="small" style="text-align:left">Start it again with its power button.</p>
+        <p class="small" style="text-align:left">You can start it again with its power button.</p>
         <button class="gamesentry" id="adminEntry">
           <span class="what"><b>Admin login</b><span id="adminLine">For SSH and sudo on the box</span></span>
           <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
@@ -1419,7 +1419,7 @@ $("backupFile").addEventListener("change", async () => {
 })
 
 $("shutDown").addEventListener("click", async () => {
-  if (!confirm("Shut down the box? Whatever plays stops. Start it again with its power button.")) return
+  if (!confirm("Shut down the box? Anything that's playing stops. You can start the box again with its power button.")) return
   try {
     await api("/api/power/shutdown", { method: "POST" })
     toast("Shutting down…")
@@ -1782,7 +1782,7 @@ async function searchPictures(again) {
     setTimeout(() => searchPictures(true), 2000)
     return
   }
-  if (!r.results.length) { grid.replaceChildren(el("p", { class: "small", text: "Nothing by that name. Try fewer words." })); return }
+  if (!r.results.length) { grid.replaceChildren(el("p", { class: "small", text: "Nothing found with that name. Try fewer words." })); return }
   grid.replaceChildren(...r.results.map(m => {
     const b = el("button", { class: "pick", onclick: () => {
       picker.picked = m.name
@@ -1896,7 +1896,7 @@ function renderGames() {
       el("b", { text: !g.retroarch ? "Setting up Games" : st.step === "removing" ? "Removing" : "Changing consoles" }),
       el("div", { class: "bar" }, fill),
       el("div", { class: "row" }, el("span", { text: STEPS[st.step] || "Working…" }), el("span", { text: (st.percent || 0) + "%" })))),
-      el("p", { class: "small", text: "You can close this; the TV's Games tile shows how far it is." }))
+      el("p", { class: "small", text: "You can close this page. The Games tile on the TV shows the progress." }))
   } else if (!g.retroarch || gamesMode === "choose") {
     if (!st.canSetUp) {
       parts.push(el("p", { class: "small", style: "text-align:left",
@@ -2237,7 +2237,7 @@ async function openVideos() {
   $("drawer").hidden = true
   $("videosSheet").hidden = false
   try { videos = await api("/api/videos"); renderVideos() }
-  catch (e) { $("videosBody").replaceChildren(el("div", { class: "failed", text: "Couldn't look: " + e.message })) }
+  catch (e) { $("videosBody").replaceChildren(el("div", { class: "failed", text: "Couldn't check: " + e.message })) }
 }
 async function videosDo(action, json, done) {
   try { videos = await api("/api/videos/" + action, { method: "POST", json }); if (done) toast(done); renderVideos() }
@@ -2296,7 +2296,7 @@ function renderVideos() {
   }
 
   const mine = el("div", { class: "card" }, el("h3", { text: "Channels you follow" }))
-  if (!videos.channels.length) mine.append(el("p", { class: "note", text: "None yet. Their new videos show up on the TV." }))
+  if (!videos.channels.length) mine.append(el("p", { class: "note", text: "You don't follow any channels yet. When you do, their new videos show up on the TV." }))
   for (const c of videos.channels)
     mine.append(el("div", { class: "sent" }, el("span", { class: "what" }, el("b", { text: c.name }), el("span", { class: "small", text: (videos.apps.find(a => a.id === c.app) || {}).name || "" })),
       el("button", { class: "tag", style: "background:transparent; min-height:36px", text: "Remove",
@@ -2324,7 +2324,7 @@ let sound = null, soundTimer = 0
 async function refreshSound() {
   clearTimeout(soundTimer)
   try { sound = await api("/api/sound") } catch (e) {
-    $("soundBody").replaceChildren(el("div", { class: "failed", text: "Couldn't look: " + e.message })); return
+    $("soundBody").replaceChildren(el("div", { class: "failed", text: "Couldn't check: " + e.message })); return
   }
   renderSound()
   const busy = (sound.test && sound.test.state === "playing") || (sound.use && sound.use.state === "working")
@@ -2392,7 +2392,7 @@ async function openAdmin() {
   $("adminSheet").hidden = false
   let st
   try { st = await api("/api/admin") } catch (e) {
-    $("adminBody").replaceChildren(el("div", { class: "failed", text: "Couldn't look: " + e.message })); return
+    $("adminBody").replaceChildren(el("div", { class: "failed", text: "Couldn't check: " + e.message })); return
   }
   const host = location.hostname
   const parts = [el("div", { class: "card" }, el("h3", { text: "On this box" }),
@@ -2517,7 +2517,7 @@ function renderInstall() {
     const pass = el("input", { type: "password", autocomplete: "new-password", placeholder: "at least 6 characters" })
     const keyIn = el("textarea", { placeholder: "ssh-ed25519 AAAA… you@laptop", autocapitalize: "none", spellcheck: "false" })
     const form = el("div", { style: "display:flex; flex-direction:column; gap:12px; padding: 6px 16px 14px" },
-      el("p", { class: "small", style: "text-align:left", text: "For logging in to the installed box (SSH, sudo). Without one the box works, but nobody can log in." }),
+      el("p", { class: "small", style: "text-align:left", text: "You can use this to log in to the box later (SSH, sudo). reely works fine without it, but then nobody can log in to the box itself." }),
       el("label", { class: "field" }, "Login name", name),
       el("label", { class: "field" }, "Password", pass),
       el("label", { class: "field" }, "SSH public key (optional)", keyIn),
@@ -2558,7 +2558,7 @@ let upd = null, updTimer = 0
 
 function updateSummary(st) {
   if (st.state === "working") return "Updating · " + (st.percent || 0) + "%"
-  if (st.state === "checking") return "Looking for updates…"
+  if (st.state === "checking") return "Checking for updates…"
   if (st.state === "failed") return "Updating didn't work"
   if (st.available) return "reely " + st.available + " is available" + (st.others ? " (+ " + st.others + " Debian)" : "")
   if (st.others) return st.others + " Debian update" + (st.others === 1 ? "" : "s") + " available"
@@ -2603,7 +2603,7 @@ function renderUpdate() {
   }
   if (st.state === "working") {
     const fill = el("div"); fill.style.width = (st.percent || 0) + "%"
-    const step = st.step === "downloading" ? "Downloading…" : st.step === "installing" ? "Installing…" : "Looking for updates…"
+    const step = st.step === "downloading" ? "Downloading…" : st.step === "installing" ? "Installing…" : "Checking for updates…"
     body.replaceChildren(el("div", { class: "card" }, el("div", { class: "progress" },
       el("b", { text: "Updating" }), el("div", { class: "bar" }, fill),
       el("div", { class: "row" }, el("span", { text: step }), el("span", { text: (st.percent || 0) + "%" })))),
@@ -2611,7 +2611,7 @@ function renderUpdate() {
     return
   }
   const kids = []
-  if (st.state === "failed") kids.push(el("div", { class: "failed", text: (st.message || "Updating failed") + ". reely keeps running as it was." }))
+  if (st.state === "failed") kids.push(el("div", { class: "failed", text: (st.message || "Updating failed") + ". reely keeps working the way it did." }))
   const head = el("div", { class: "card" },
     el("h3", { text: st.available ? "reely " + st.available + " is available" : st.others ? "Updates are available" : "Up to date" }),
     el("p", { class: "note", text: "This box has reely " + st.current + "." +
@@ -2624,7 +2624,7 @@ function renderUpdate() {
   if (st.available || st.others) kids.push(el("button", { class: "wide", text: "Update now", onclick: act("install", "Updating") }))
   if (st.reboot) kids.push(el("button", { class: "wide ghost", text: "Restart the box (new Linux kernel)", onclick: act("restart", "Restarting…") }))
   kids.push(el("button", { class: "wide ghost", text: st.state === "checking" ? "Looking…" : "Look again", onclick: act("check") }))
-  kids.push(el("p", { class: "small", text: "The box looks once a day by itself. reely restarts by itself after updating." }))
+  kids.push(el("p", { class: "small", text: "The box checks for updates once a day. reely restarts by itself after an update." }))
   body.replaceChildren(...kids)
 }
 
@@ -2759,7 +2759,7 @@ function watchButtons(it) {
       .then(() => { toast(it.name + " is on the TV"); $("watchSheet").hidden = true }).catch(e => toast(e.message)) }, sign(TELLY), "Play on the TV")]
   if (it.resumeSeconds > 5) kids.push(el("button", { class: "wide second", onclick: e => watchHere({ id: it.id, position: 0 }, e.currentTarget) }, "Here, from the beginning"))
   return el("div", { class: "group" }, el("div", { class: "wacts" }, ...kids),
-    it.resumeSeconds > 5 ? el("p", { class: "small", text: "Starts where you left off. The TV carries on from there later." }) : null)
+    it.resumeSeconds > 5 ? el("p", { class: "small", text: "This starts where you left off, and the TV remembers where you stop." }) : null)
 }
 async function watchHere(what, button) {
   button.disabled = true

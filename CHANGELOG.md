@@ -5,6 +5,23 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.38.0
+- The app store is here. On the Apps page you'll find the apps you can add
+  under "From the store". For now that's Old Films, and more will follow.
+- Before you add an app, reely shows what it is, who made it and which websites
+  it can connect to.
+- Apps are updated by themselves, once a day. If a new version wants to connect
+  to more websites than before, reely asks you first. Until you allow it, you
+  can keep using the version you have.
+- If an app is taken out of the store, it stops working on your box and reely
+  tells you why. Everything you saved in it is kept until you remove the app.
+- The list of apps is signed. reely refuses apps that were changed afterwards.
+- If you restore a backup on a new box, the store apps you had are installed
+  again.
+- Many texts on the TV, on the web page and in the phone app have been rewritten
+  so they are easier to understand.
+- Phone app 1.10.0: the store is there too, with the same questions.
+
 ## 0.37.0
 - YouTube, PeerTube, NBA, MLB and Old Films can be removed completely: hold OK
   on the tile, or OK on the Apps page. That also deletes the channels you

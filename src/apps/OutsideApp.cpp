@@ -68,6 +68,7 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
     a->m_name = text(o.value(QStringLiteral("name")), 24);
     a->m_about = text(o.value(QStringLiteral("about")), 60);
     a->m_more = text(o.value(QStringLiteral("more")), 300);
+    a->m_by = text(o.value(QStringLiteral("by")), 60);
     a->m_version = text(o.value(QStringLiteral("version")), 20);
     if (!matches("[a-z][a-z0-9-]{1,30}", a->m_id))
         return no(QStringLiteral("app.json: id has to be small letters, digits and dashes"));
@@ -88,18 +89,28 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
 
 QVariantMap OutsideApp::about() const
 {
-    return {{"key", m_id}, {"name", m_name}, {"about", m_about}, {"more", m_more}, {"version", m_version}, {"sites", m_sites},
+    return {{"key", m_id}, {"name", m_name}, {"about", m_about}, {"more", m_more}, {"by", m_by}, {"version", m_version}, {"sites", m_sites},
             {"icon", m_folder.startsWith(QLatin1Char(':')) ? QStringLiteral("qrc") + m_folder + QStringLiteral("/icon.png")
                                                           : QUrl::fromLocalFile(m_folder + QStringLiteral("/icon.png")).toString()}};
 }
 
 void OutsideApp::rest() { m_runner->stop(); }
 void OutsideApp::forget() { m_runner->forget(); }
+void OutsideApp::setPulled(bool pulled)
+{
+    m_pulled = pulled;
+    m_runner->setBlocked(pulled);
+}
 
 QString OutsideApp::silent(const QString &error) const
 {
-    return !error.isEmpty() ? error : AppRunner::deno().isEmpty() ? tr("%1 can't run: Deno, which runs it, is missing on this box.").arg(m_name)
-                                                                 : tr("%1 didn't answer. Try again in a moment.").arg(m_name);
+    if (!error.isEmpty())
+        return error;
+    if (m_pulled)
+        return tr("%1 is no longer available.").arg(m_name);
+    if (AppRunner::deno().isEmpty())
+        return tr("%1 can't be started, because Deno isn't installed on this box.").arg(m_name);
+    return tr("%1 didn't answer. Try again in a moment.").arg(m_name);
 }
 
 // ---------------------------------------------------------------------------

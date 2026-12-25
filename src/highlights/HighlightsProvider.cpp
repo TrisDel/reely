@@ -265,7 +265,7 @@ void HighlightsProvider::resolve(const QString &watchUrl, bool simple)
     // A new choice replaces one still being looked up: only the latest plays.
     cancelResolve();
     if (watchUrl.isEmpty()) {
-        emit streamResolveFailed(watchUrl, tr("This video has no address."));
+        emit streamResolveFailed(watchUrl, tr("This video can't be found."));
         return;
     }
     if (!available()) {

@@ -160,7 +160,7 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `GET /api/screensaver`, `POST /api/screensaver/get` `{"groups", "each"}`, `/refresh`, `/cancel`, `/remove-set` `{"set", "groups"}`, `/remove` `{"file"}` | screensaver videos on the box: Apple's aerials (downloaded by the box) and your own |
 | `POST /api/screensaver-upload?file=NAME&offset=N[&total=BYTES]`, `?file=NAME&done=1` | your own video, in pieces of up to 16 MB, in order |
 | `GET /api/backup`, `POST /api/backup/restore` | a backup file (settings, sign-ins, saves, covers); restoring restarts reely |
-| `GET /api/apps`, `POST /api/apps` `{"key","on"}`, `{"key","erase":true}` or `{"order":[keys]}` | the Apps manager: every app, on the home screen or not, and the order. One from outside reely also has `more`, `sites` (what it can reach) and `icon`: show the sites before adding it. One with `kept` (`{channels, later, started}`, counted) can be erased: off the home screen, with all of that deleted for good |
+| `GET /api/apps`, `POST /api/apps` `{"key","on"}`, `{"key","erase":true}`, `{"key","allow":true}` or `{"order":[keys]}` | the Apps manager: every app, on the home screen or not, and the order. One from outside reely also has `more`, `sites` (what it can reach) and `icon`: show the sites before adding it. One with `kept` (`{channels, later, started}`, counted) can be erased: off the home screen, with all of that deleted for good. `adding`: it is being downloaded; `update` (`{version, sites}`): a new version that wants to connect to these websites too, `allow` says yes; `pulled`: why it is no longer available |
 | `GET /api/search`, `/in/APP?q=`, `/image/KEY`; `POST /open` `{"id"}`, `/all` `{"app","text"}` | searching everything: the apps that can, what one of them finds, opening it (or the app's own search) on the TV |
 | `GET /api/library/home`, `/items/ID`, `/item/ID?season=N`, `/search?q=`, `/image/KEY` | the library, from the media server reely is signed in to (pictures by key, only ones handed out) |
 | `POST /api/library/play`, `/played`, `/favorite` | `{"id", "fromStart"}` plays it on the TV; watched, favourite (items the phone was shown) |
@@ -294,7 +294,14 @@ reely takes only the fields it knows from an answer, and only `https`
 addresses of the app's own websites. `tests/test_outside.cpp` tries every way
 out that we could think of; a release isn't made without it.
 
-For now only the apps that come along with reely can be added.
+Apps come from the store, [reely-apps](https://github.com/TrisDel/reely-apps).
+Once a day the box reads `index.json` from its `gh-pages` branch. The list is
+signed with the store's key (`data/store-key.pub` is the public half) and
+holds the SHA-256 of every file, so the box only installs what the store
+approved, and it never accepts a list that is older than the last one. Installed
+apps are in `~/.local/share/reely/apps/ID/VERSION`. The websites you agreed to
+are kept in `reely.conf` (`[store] sites`); a new version that needs more waits
+until you allow it.
 
 ## Build
 

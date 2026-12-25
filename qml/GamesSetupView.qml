@@ -121,7 +121,7 @@ FocusScope {
             Text {
                 width: parent.width
                 text: root.managing
-                      ? qsTr("Ticked consoles are added or kept; unticked ones are removed. Your game files and saves stay.")
+                      ? qsTr("The consoles you tick are installed, and the others are removed. Your game files and saves are always kept.")
                       : qsTr("Play classic console games on your TV. Choose the consoles you want; you can change this later.")
                 color: Theme.textDim
                 font.pixelSize: 32 * Theme.s
@@ -373,7 +373,7 @@ FocusScope {
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("You can go back and watch something; the Games tile shows how far it is.")
+            text: qsTr("You can go back and watch something in the meantime. The Games tile shows the progress.")
             color: Theme.textDim
             font.pixelSize: 27 * Theme.s
         }

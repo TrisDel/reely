@@ -74,22 +74,22 @@ QVariantMap YouTubeSource::parseVideo(const QByteArray &line)
 QString YouTubeSource::friendlyError(const QString &text)
 {
     if (text.contains(QLatin1String("not a bot")))
-        return tr("YouTube wants a sign-in from this connection right now. Try again later.");
+        return tr("YouTube is asking this connection to sign in. Try again later.");
     if (text.contains(QLatin1String("Temporary failure in name resolution")) || text.contains(QLatin1String("Failed to resolve"))
         || text.contains(QLatin1String("Network is unreachable")))
         return tr("No internet connection.");
     if (text.contains(QLatin1String("404")) || text.contains(QLatin1String("does not exist")))
         return tr("YouTube doesn't know that channel.");
     if (text.contains(QLatin1String("429")))
-        return tr("YouTube says that was too many questions at once. Try again in a while.");
-    return tr("YouTube didn't answer as expected. reely keeps its YouTube part up to date by itself: try again later.");
+        return tr("YouTube says there were too many requests. Try again in a while.");
+    return tr("Something isn't working with YouTube right now. reely updates its YouTube support by itself, so try again later.");
 }
 
 QObject *YouTubeSource::run(const QStringList &args, Reply reply)
 {
     const QString program = m_program ? m_program() : QString();
     if (program.isEmpty()) {
-        QTimer::singleShot(0, this, [reply] { reply({}, tr("The YouTube part is still being downloaded. Try again in a minute.")); });
+        QTimer::singleShot(0, this, [reply] { reply({}, tr("YouTube is still being set up. Try again in a minute.")); });
         return nullptr;
     }
     auto *p = new QProcess(this);
@@ -121,7 +121,7 @@ QObject *YouTubeSource::run(const QStringList &args, Reply reply)
             return; // finished() reports the rest
         p->deleteLater();
         if (!p->property("cancelled").toBool())
-            reply({}, tr("The YouTube part couldn't be started."));
+            reply({}, tr("YouTube couldn't be started."));
     });
     const QPointer<QProcess> guard(p);
     QTimer::singleShot(kTimeoutMs, this, [guard] {

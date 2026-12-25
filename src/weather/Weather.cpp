@@ -253,7 +253,7 @@ void Weather::ask()
         m_searchReply = nullptr;
         m_results.clear();
         if (reply->error() != QNetworkReply::NoError)
-            m_searchError = tr("Couldn't look for places. Is the box online?");
+            m_searchError = tr("Couldn't search for places. Is the box online?");
         for (const QJsonValue &v : QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("results")).toArray()) {
             const QJsonObject p = v.toObject();
             if (!p.value(QStringLiteral("latitude")).isDouble() || !p.value(QStringLiteral("longitude")).isDouble())

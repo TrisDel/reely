@@ -32,6 +32,7 @@ public:
     void cancel(int id);
     void stop();                              // whatever was asked fails
     void forget();                            // and its folder goes
+    void setBlocked(bool blocked);            // taken back by the store: it never starts
 
     bool running() const { return m_process != nullptr; }
     QStringList can() const { return m_can; }     // known once it has started
@@ -55,6 +56,7 @@ private:
     QHash<int, Asked> m_asked;
     int m_last = 0;
     int m_answerMs = 30000;
+    bool m_blocked = false;
     QElapsedTimer m_clock;
     QTimer m_idle, m_watch;
 };

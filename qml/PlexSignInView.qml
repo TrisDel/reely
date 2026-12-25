@@ -102,7 +102,7 @@ FocusScope {
                     }
                 }
                 Text {
-                    text: qsTr("Waiting for you to enter the code… a new one comes when it runs out")
+                    text: qsTr("Waiting for you to enter the code… You'll get a new one when it expires.")
                     color: Theme.textDim
                     font.pixelSize: 24 * Theme.s
                 }
@@ -360,7 +360,7 @@ FocusScope {
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Select ticks a server · servers you can't reach now can be added and used later")
+                text: qsTr("Press OK to tick a server. You can also add servers that aren't reachable right now and use them later.")
                 color: Theme.textDim
                 opacity: 0.7
                 font.pixelSize: 20 * Theme.s

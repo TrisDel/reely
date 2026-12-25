@@ -283,16 +283,17 @@ export function moved<T>(list: T[], from: number, to: number): T[] {
 const listed = (parts: string[]) =>
   parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 
-/** What an app keeps, for "Remove from the home screen": '' when it's nothing of yours. */
-export function keptShort(k: { channels: number; later: number; started: number }): string {
-  return listed([k.channels ? 'your channels' : '', k.later ? 'Watch later' : '', k.started ? 'where you were' : ''].filter(Boolean));
-}
+/** Did somebody save anything in it? */
+export const hasSaved = (k?: { channels: number; later: number; started: number }) => !!k && k.channels + k.later + k.started > 0;
 
-/** The same, counted, for the question before it's all deleted. */
+/** "archive.org and example.org" */
+export const sitesLine = (sites: string[]) => listed(sites);
+
+/** What goes with an app that's removed completely, counted. */
 export function keptLong(k: { channels: number; later: number; started: number }): string {
   return listed([
     k.channels === 1 ? 'the channel you follow' : k.channels ? `the ${k.channels} channels you follow` : '',
     k.later === 1 ? 'the video in Watch later' : k.later ? `the ${k.later} videos in Watch later` : '',
-    k.started ? `where you were in ${k.started} video${k.started === 1 ? '' : 's'}` : '',
+    k.started ? `where you left off in ${k.started} video${k.started === 1 ? '' : 's'}` : '',
   ].filter(Boolean));
 }

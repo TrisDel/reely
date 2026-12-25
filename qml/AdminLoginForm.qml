@@ -116,7 +116,7 @@ FocusScope {
         }
         Text {
             width: parent.width
-            text: qsTr("For logging in to the box later, over SSH, with sudo. Optional: without one the box works, but nobody can log in to it.")
+            text: qsTr("You can use this to log in to the box later over SSH, with sudo. It's optional: reely works fine without it, but then nobody can log in to the box itself.")
             color: Theme.textDim
             font.pixelSize: 27 * Theme.s
             lineHeight: 1.3
@@ -263,7 +263,7 @@ FocusScope {
 
     Text {
         anchors { horizontalCenter: keyboard.horizontalCenter; top: keyboard.bottom; topMargin: 34 * Theme.s }
-        text: qsTr("Typing into: %1 · on a keyboard or the phone, Enter goes to the next").arg(root.field === "name" ? qsTr("Name") : qsTr("Password"))
+        text: qsTr("Typing in: %1 · press Enter on a keyboard or your phone for the next field").arg(root.field === "name" ? qsTr("Name") : qsTr("Password"))
         color: Theme.textDim
         font.pixelSize: 23 * Theme.s
     }

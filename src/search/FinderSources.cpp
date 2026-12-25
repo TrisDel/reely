@@ -135,6 +135,12 @@ Finder::Cancel findMusic(MusicPlayer *music, const QString &text, const Finder::
 
 } // namespace
 
+void addVideoApp(Finder *finder, VideoHub *videos, const QString &id, const QString &name, std::function<bool(const QString &)> isOn)
+{
+    finder->addSource({id, name, true, true, [isOn, id] { return isOn(id); },
+                       [videos, id](const QString &text, const Finder::Reply &reply) { return findVideos(videos, id, text, reply); }});
+}
+
 void addFinderSources(Finder *finder, LibraryClient *library, HighlightsProvider *highlights, GameLibrary *games,
                       VideoHub *videos, MusicPlayer *music, std::function<bool(const QString &)> isOn)
 {
@@ -151,12 +157,8 @@ void addFinderSources(Finder *finder, LibraryClient *library, HighlightsProvider
     finder->addSource({QStringLiteral("games"), QObject::tr("Games"), false, true,
                        [games, isOn] { return isOn(QStringLiteral("games")) && games->available(); },
                        [games](const QString &text, const Reply &reply) { return findGames(games, text, reply); }});
-    for (const QVariant &v : videos->allApps()) {
-        const QString id = str(v.toMap(), "id");
-        const auto on = [isOn, id] { return isOn(id); };
-        finder->addSource({id, str(v.toMap(), "name"), true, true, on,
-                           [videos, id](const QString &text, const Reply &reply) { return findVideos(videos, id, text, reply); }});
-    }
+    for (const QVariant &v : videos->allApps())
+        addVideoApp(finder, videos, str(v.toMap(), "id"), str(v.toMap(), "name"), isOn);
     finder->addSource({QStringLiteral("music"), QObject::tr("Music"), false, true,
                        [music, isOn] { return isOn(QStringLiteral("music")) && !music->servers().isEmpty(); },
                        [music](const QString &text, const Reply &reply) { return findMusic(music, text, reply); }});

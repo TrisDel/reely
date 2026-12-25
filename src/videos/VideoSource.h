@@ -52,6 +52,7 @@ public:
     virtual void home(PageReply reply) { reply({}, {}); }
     virtual void page(const QString &videoId, PageReply reply) { Q_UNUSED(videoId) reply({}, {}); }
     virtual void rest() {}               // off the home screen: nothing runs
+    virtual void setPulled(bool pulled) { Q_UNUSED(pulled) }     // the store took it back: it does nothing any more
     virtual void forget() {}             // removed completely: what it keeps itself goes
 
     // The streams of a video: {url, audioUrl, bitrate}. false: this source leaves it

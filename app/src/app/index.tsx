@@ -76,7 +76,7 @@ export default function Boxes() {
   };
 
   const confirmRemove = (b: Box) => {
-    Alert.alert(`Remove ${b.name}?`, 'This phone forgets it, and it forgets this phone.', [
+    Alert.alert(`Remove ${b.name}?`, 'This phone will no longer be connected to the box.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove', style: 'destructive',

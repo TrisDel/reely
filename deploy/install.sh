@@ -112,7 +112,7 @@ PKGS=(
     qt6-base-dev qt6-base-private-dev qt6-declarative-dev libqt6opengl6-dev
     libmpv-dev libva-dev qt6-httpserver-dev qt6-websockets-dev
     # to run it
-    cage qt6-wayland wlr-randr fonts-inter vainfo alsa-utils wget ca-certificates
+    cage qt6-wayland wlr-randr fonts-inter vainfo alsa-utils wget ca-certificates openssl
     # Wake-on-LAN: the phone app switches the box on (reely-wol.service)
     ethtool
     # reely's picture while the box starts (the setup's "Boot picture"); the

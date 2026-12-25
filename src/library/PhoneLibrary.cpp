@@ -269,7 +269,7 @@ void PhoneLibrary::watchOpen(const QString &id, const QVariantMap &wish, WatchRe
         if (!self || !backend || item.id.isEmpty() || !item.isPlayable()) {
             if (backend)
                 backend->deleteLater();
-            reply({{"error", tr("That one can't be played")}});
+            reply({{"error", tr("This can't be played")}});
             return;
         }
         self->json(item);                    // known: "Back to the TV" may play it

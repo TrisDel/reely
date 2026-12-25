@@ -128,7 +128,7 @@ void Updater::read()
             m_pendingAction.clear();
             m_poll.setInterval(30 * 1000);
         } else if (answered && age > kSilentSecs) {
-            m_error = tr("The updater stopped answering. Its log: /var/lib/reely-update/last.log");
+            m_error = tr("The updater has stopped responding. You can find its log here: /var/lib/reely-update/last.log");
             m_pendingId.clear();
             m_pendingAction.clear();
             m_poll.setInterval(30 * 1000);

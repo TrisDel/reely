@@ -43,7 +43,7 @@ FocusScope {
             { id: 60, label: qsTr("1 hour"), detail: "", selected: false },
             { id: 90, label: qsTr("1½ hours"), detail: "", selected: false },
             { id: 120, label: qsTr("2 hours"), detail: "", selected: false },
-            { id: -1, label: qsTr("At the end of this"), detail: "", selected: mode === "end" },
+            { id: -1, label: qsTr("When this ends"), detail: "", selected: mode === "end" },
         ].concat(mode === "timer" ? [{ id: -2, label: qsTr("%1 min left").arg(left), detail: qsTr("Set"), selected: true }] : [])
     }
     // "Off" first; ticked when no subtitle track is selected.

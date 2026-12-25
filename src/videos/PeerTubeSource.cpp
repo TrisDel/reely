@@ -51,7 +51,7 @@ QObject *PeerTubeSource::list(const QString &site, const QString &pathAndQuery, 
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
         if (r->error() != QNetworkReply::NoError || !o.value(QStringLiteral("data")).isArray()) {
             qWarning("reely: PeerTube: %s: %s", qPrintable(site), qPrintable(r->errorString()));
-            reply({}, code == 404 ? tr("That channel isn't there (any more).")
+            reply({}, code == 404 ? tr("That channel doesn't exist (any more).")
                                   : tr("%1 didn't answer. Try again later.").arg(site));
             return;
         }
@@ -214,7 +214,7 @@ bool PeerTubeSource::resolve(const QVariantMap &video, bool simple, StreamReply 
     const QString id = video.value(QStringLiteral("id")).toString();
     const QString uuid = id.section(QLatin1Char('@'), 0, 0), site = id.section(QLatin1Char('@'), 1);
     if (!siteOk(site) || !matches("[0-9a-f-]{36}", uuid)) {
-        reply({}, tr("This video has no address."));
+        reply({}, tr("This video can't be found."));
         return true;
     }
     QNetworkReply *r = get(site, QStringLiteral("/api/v1/videos/") + uuid);
@@ -228,8 +228,8 @@ bool PeerTubeSource::resolve(const QVariantMap &video, bool simple, StreamReply 
         if (web(url) && (audio.isEmpty() || web(audio)))
             reply(found, {});
         else
-            reply({}, code == 404 ? tr("This video is gone.") : code == 401 || code == 403 ? tr("This video is private.")
-                                  : tr("%1 didn't give this video. Try again later.").arg(site));
+            reply({}, code == 404 ? tr("This video has been removed.") : code == 401 || code == 403 ? tr("This video is private.")
+                                  : tr("The video couldn't be loaded from %1. Try again later.").arg(site));
     });
     return true;
 }

@@ -106,6 +106,8 @@ QString AppRunner::deno()
 
 bool AppRunner::start()
 {
+    if (m_blocked)
+        return false;
     if (m_process)
         return true;
     const QString program = deno();
@@ -232,6 +234,13 @@ void AppRunner::read()
         if (!alive || !m_process)
             return;
     }
+}
+
+void AppRunner::setBlocked(bool blocked)
+{
+    m_blocked = blocked;
+    if (blocked)
+        stop();
 }
 
 void AppRunner::forget()

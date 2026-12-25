@@ -160,7 +160,7 @@ export default function Pad() {
 
       {/* the top bar's middle: what this is, and Pause (the corners stay L and R) */}
       <View style={styles.bar} pointerEvents="box-none">
-        <Pressable hitSlop={10} onPress={() => router.back()} accessibilityLabel="Leave the game (it goes on)">
+        <Pressable hitSlop={10} onPress={() => router.back()} accessibilityLabel="Leave (the game keeps running)">
           <Text style={styles.leave}>‹ Remote</Text>
         </Pressable>
         <Text style={styles.title} numberOfLines={1}>{title}</Text>

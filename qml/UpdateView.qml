@@ -62,11 +62,11 @@ FocusScope {
                     const parts = []
                     parts.push(qsTr("This box has reely %1.").arg(Updater.current))
                     if (Updater.others > 0)
-                        parts.push(Updater.others === 1 ? qsTr("1 Debian update comes along.")
-                                                        : qsTr("%1 Debian updates come along.").arg(Updater.others))
+                        parts.push(Updater.others === 1 ? qsTr("This also installs 1 Debian update.")
+                                                        : qsTr("This also installs %1 Debian updates.").arg(Updater.others))
                     if (Updater.any)
                         parts.push(qsTr("reely restarts by itself when it's done; it takes a few minutes."))
-                    parts.push(qsTr("Last looked %1.").arg(root.ago(Updater.checked)))
+                    parts.push(qsTr("Last checked %1.").arg(root.ago(Updater.checked)))
                     return parts.join(" ")
                 }
                 color: Theme.textDim
@@ -178,7 +178,7 @@ FocusScope {
                         id: stepText
                         text: Updater.step === "downloading" ? qsTr("Downloading…")
                             : Updater.step === "installing" ? qsTr("Installing…")
-                            : qsTr("Looking for updates…")
+                            : qsTr("Checking for updates…")
                         color: Theme.textDim
                         font.pixelSize: 27 * Theme.s
                     }
@@ -192,7 +192,7 @@ FocusScope {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("reely restarts by itself at the end. Keep the box on.")
+                text: qsTr("reely restarts by itself when it's done. Keep the box on.")
                 color: Theme.textDim
                 font.pixelSize: 27 * Theme.s
             }
@@ -216,7 +216,7 @@ FocusScope {
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: Updater.reboot ? qsTr("A new Linux kernel was installed: it's used once the box restarts.")
+            text: Updater.reboot ? qsTr("A new Linux kernel has been installed. Restart the box to start using it.")
                                  : qsTr("Everything is installed.")
             color: Theme.textDim
             font.pixelSize: 30 * Theme.s
@@ -260,7 +260,7 @@ FocusScope {
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: (Updater.message || qsTr("Updating failed.")) + "\n" + qsTr("reely keeps running as it was.")
+            text: (Updater.message || qsTr("Updating failed.")) + "\n" + qsTr("reely keeps working the way it did.")
             color: Theme.textDim
             font.pixelSize: 30 * Theme.s
             lineHeight: 1.35

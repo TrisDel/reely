@@ -104,7 +104,7 @@ export default function Remote() {
   };
 
   const askShutDown = () => {
-    Alert.alert(`Shut down ${box?.name ?? 'the box'}?`, 'Whatever plays stops. Start it again with its power button.', [
+    Alert.alert(`Shut down ${box?.name ?? 'the box'}?`, 'Anything that’s playing stops. You can start the box again with its power button.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Shut down', style: 'destructive', onPress: () => {
@@ -123,7 +123,7 @@ export default function Remote() {
     try {
       const s = await checkUpdates();
       if (!s) showNote('The box didn’t answer. Try again in a minute.', 3000);
-      else if (s.state === 'failed') showNote(`Couldn’t look: ${s.message || 'no answer from the update servers'}`, 4000);
+      else if (s.state === 'failed') showNote(`Couldn’t check: ${s.message || 'no answer from the update servers'}`, 4000);
       else if (!s.available && !s.others && !s.reboot) showNote(`reely ${s.current ?? ''} is up to date`, 3000);
       // else: the update line shows what's ready
     } catch (e) {

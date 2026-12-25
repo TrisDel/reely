@@ -24,9 +24,10 @@ public:
     QString id() const override { return m_id; }
     QString name() const override { return m_name; }
     bool outside() const override { return true; }
-    QVariantMap about() const override;       // {key, name, about, more, version, sites, icon}
+    QVariantMap about() const override;       // {key, name, about, more, by, version, sites, icon}
     void rest() override;
     void forget() override;
+    void setPulled(bool pulled) override;
 
     void home(PageReply reply) override;
     void page(const QString &id, PageReply reply) override;
@@ -50,7 +51,8 @@ private:
     OutsideApp() = default;
     QString silent(const QString &error) const;
 
-    QString m_id, m_name, m_about, m_more, m_version, m_folder;
+    QString m_id, m_name, m_about, m_more, m_by, m_version, m_folder;
+    bool m_pulled = false;
     QStringList m_sites;
     AppRunner *m_runner = nullptr;
 };

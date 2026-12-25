@@ -284,7 +284,7 @@ void Installer::poll()
             QFile::remove(request);
             fail(tr("The installer on the stick didn't start."));
         } else if (m_clock.elapsed() > 3 * pickupMs()) {
-            fail(tr("The installer stopped without a word. Its log: /var/lib/reely-install/last.log"));
+            fail(tr("The installer stopped unexpectedly. You can find its log here: /var/lib/reely-install/last.log"));
         }
         return;
     }
@@ -293,7 +293,7 @@ void Installer::poll()
     const qint64 age = QDateTime::currentSecsSinceEpoch() - status.value(QStringLiteral("updated")).toLongLong();
     if (state == QLatin1String("working")) {
         if (age > kSilentSecs)
-            fail(tr("The installer stopped answering. Its log: /var/lib/reely-install/last.log"));
+            fail(tr("The installer has stopped responding. You can find its log here: /var/lib/reely-install/last.log"));
         else if (action == QLatin1String("install"))
             setInstall(state, status.value(QStringLiteral("step")).toString(),
                        status.value(QStringLiteral("percent")).toInt(), QString());

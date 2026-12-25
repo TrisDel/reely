@@ -5,5 +5,7 @@
   "reely": 1,
   "about": "Free, from long ago",
   "more": "Silent films, comedies and thrillers from the Internet Archive, free to watch. No account needed.",
+  "by": "reely",
+  "licence": "MIT",
   "sites": ["archive.org"]
 }

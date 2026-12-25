@@ -33,7 +33,13 @@ export type TvApp = { key: string; name: string; sub: string; enabled: boolean }
 export type AnyApp = {
   key: string; name: string; about: string; on: boolean;
   /** Not made by reely: what it is, and the websites it can reach. */
-  more?: string; sites?: string[];
+  more?: string; sites?: string[]; by?: string; version?: string;
+  /** It's being downloaded. */
+  adding?: boolean;
+  /** A new version that wants to connect to these websites too. */
+  update?: { version: string; sites: string[] };
+  /** Taken out of the store, and why. */
+  pulled?: string;
   /** It can be removed completely; this much of yours would go with it. */
   kept?: Kept;
 };
@@ -266,6 +272,9 @@ export const api = {
   /** Off the home screen, and everything it keeps deleted. */
   eraseApp: async (box: Box, key: string) =>
     (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { key, erase: true } })).apps,
+  /** Yes to an update that connects to more websites. */
+  allowUpdate: async (box: Box, key: string) =>
+    (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { key, allow: true } })).apps,
   setAppOrder: async (box: Box, order: string[]) =>
     (await call<{ apps: AnyApp[] }>(box.host, '/api/apps', { method: 'POST', token: box.token, body: { order } })).apps,
 

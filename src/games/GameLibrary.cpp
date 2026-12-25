@@ -891,7 +891,7 @@ void GameLibrary::pollSetup()
             QFile::remove(request);
             fail(tr("The installer on the box didn't start. On the box, run: sudo reely-setup"));
         } else if (m_setupClock.elapsed() > 3 * pickupMs()) {
-            fail(tr("The installer stopped without a word. Its log: /var/lib/reely-games/last.log"));
+            fail(tr("The installer stopped unexpectedly. You can find its log here: /var/lib/reely-games/last.log"));
         }
         return;
     }
@@ -902,7 +902,7 @@ void GameLibrary::pollSetup()
     const qint64 age = QDateTime::currentSecsSinceEpoch() - status.value(QStringLiteral("updated")).toLongLong();
     if (state == QLatin1String("working")) {
         if (age > kSilentSecs)
-            fail(tr("The installer stopped answering. Its log: /var/lib/reely-games/last.log"));
+            fail(tr("The installer has stopped responding. You can find its log here: /var/lib/reely-games/last.log"));
         else
             setSetup(state, step, percent, QString());
         return;

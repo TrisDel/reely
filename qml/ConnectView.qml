@@ -109,8 +109,8 @@ FocusScope {
                 width: parent.width
                 visible: root.renewed || root.confirming
                 text: root.renewed
-                      ? qsTr("New password in use. Phones that were remembered sign in again with it.")
-                      : qsTr("A new password signs every remembered phone out. Press OK again to make one.")
+                      ? qsTr("The new password is set. Your phones need to sign in again with it.")
+                      : qsTr("With a new password, every phone has to sign in again. Press OK again to make one.")
                 color: root.renewed ? Theme.textDim : "#f0b27a"
                 font.pixelSize: 25 * Theme.s
                 wrapMode: Text.WordWrap

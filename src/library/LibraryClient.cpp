@@ -551,7 +551,7 @@ void LibraryClient::addServer(const QString &serverInput, const QString &user, c
         const QString id = applyAuthResult(server, QJsonDocument::fromJson(reply->readAll()),
                                            /*use=*/!loggedIn());
         if (id.isEmpty())
-            emit addServerFinished(false, tr("%1 didn't answer like a Jellyfin server.").arg(server));
+            emit addServerFinished(false, tr("There's no Jellyfin server at %1.").arg(server));
         else
             emit addServerFinished(true, server);
     });
