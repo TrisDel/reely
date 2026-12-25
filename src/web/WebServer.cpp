@@ -11,6 +11,7 @@
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
 #include "videos/VideoHub.h"
+#include "search/Finder.h"
 #include "input/RemoteControl.h"
 #include "PadHub.h"
 
@@ -33,6 +34,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QPromise>
+#include <QMimeDatabase>
 #include <QRegularExpression>
 #include <QNetworkInterface>
 #include <QSaveFile>
@@ -389,7 +391,30 @@ WebServer::WebServer(QObject *parent)
                     });
     m_server->route(QStringLiteral("/api/library/image/<arg>"), QHttpServerRequest::Method::Get,
                     [this](const QString &key, const QHttpServerRequest &request) {
-                        return libraryImage(request, key);
+                        return pictureByKey(request, key, s_library ? s_library->imageUrl(key) : QString());
+                    });
+    // Searching every app: which there are, what one finds, its pictures,
+    // opening something (or the app's own search) on the TV.
+    m_server->route(QStringLiteral("/api/search"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [] {
+                            return s_finder ? QHttpServerResponse(s_finder->apps())
+                                            : QHttpServerResponse(QHttpServerResponse::StatusCode::ServiceUnavailable);
+                        });
+                    });
+    m_server->route(QStringLiteral("/api/search/image/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &key, const QHttpServerRequest &request) {
+                        return pictureByKey(request, key, s_finder ? s_finder->pictureUrl(key) : QString());
+                    });
+    m_server->route(QStringLiteral("/api/search/in/<arg>"), QHttpServerRequest::Method::Get,
+                    [this](const QString &app, const QHttpServerRequest &request) { return findIn(request, app); });
+    m_server->route(QStringLiteral("/api/search/open"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return findAction(request, false); });
+                    });
+    m_server->route(QStringLiteral("/api/search/all"), QHttpServerRequest::Method::Post,
+                    [this](const QHttpServerRequest &request) {
+                        return authed(request, [&] { return findAction(request, true); });
                     });
     m_server->route(QStringLiteral("/api/library/<arg>"), QHttpServerRequest::Method::Post,
                     [this](const QString &action, const QHttpServerRequest &request) {
@@ -482,6 +507,7 @@ Power *WebServer::s_power = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
 SoundCheck *WebServer::s_sound = nullptr;
 VideoHub *WebServer::s_videos = nullptr;
+Finder *WebServer::s_finder = nullptr;
 QPointer<QObject> WebServer::s_music, WebServer::s_weather, WebServer::s_shelf;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
@@ -1278,7 +1304,8 @@ QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) cons
     // up: typing is done, on to the results. (As a plain Enter it pressed
     // whatever letter was highlighted on the TV.)
     if (body.value(QStringLiteral("key")).toString() == QLatin1String("enter"))
-        for (QObject *search : {static_cast<QObject *>(s_jellyfin), static_cast<QObject *>(s_videos), s_music.data(), s_weather.data()})
+        for (QObject *search : {static_cast<QObject *>(s_jellyfin), static_cast<QObject *>(s_videos), s_music.data(), s_weather.data(),
+                                static_cast<QObject *>(s_finder)})
             if (search && search->property("searchOpen").toBool()) {
                 QMetaObject::invokeMethod(search, "searchSubmitted");
                 return QHttpServerResponse(QJsonObject{{"ok", true}});
@@ -1350,6 +1377,9 @@ QHttpServerResponse WebServer::remoteState() const
                                      : s_weather && s_weather->property("searchActive").toBool() ? s_weather.data() : nullptr) {
         state[QStringLiteral("search")] = QJsonObject{
             {"text", page->property("searchText").toString()}, {"searching", false}, {"results", QJsonArray()}};
+    } else if (s_finder && s_finder->property("searchActive").toBool()) {
+        state[QStringLiteral("search")] = QJsonObject{
+            {"text", s_finder->searchText()}, {"searching", s_finder->searching()}, {"results", QJsonArray()}};
     } else {
         state[QStringLiteral("search")] = QJsonValue::Null;
     }
@@ -1572,7 +1602,7 @@ QFuture<QHttpServerResponse> WebServer::libraryCall(const QHttpServerRequest &re
     return future;
 }
 
-QFuture<QHttpServerResponse> WebServer::libraryImage(const QHttpServerRequest &request, const QString &key)
+QFuture<QHttpServerResponse> WebServer::pictureByKey(const QHttpServerRequest &request, const QString &key, const QString &url)
 {
     if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
         return ready(QHttpServerResponse(QHttpServerResponse::StatusCode::Unauthorized));
@@ -1585,10 +1615,17 @@ QFuture<QHttpServerResponse> WebServer::libraryImage(const QHttpServerRequest &r
     };
     if (const Picture *p = m_pictures.object(key))
         return ready(picture(*p));
-    // Only pictures the library listed: never an address a phone made up.
-    const QString url = s_library ? s_library->imageUrl(key) : QString();
+    // Only pictures that were listed: never an address a phone made up.
     if (url.isEmpty())
         return ready(QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound));
+    // On the box itself: a game's box, a cover that was looked up.
+    if (const QUrl local(url); local.isLocalFile()) {
+        QFile file(local.toLocalFile());
+        const QByteArray type = QMimeDatabase().mimeTypeForFile(file.fileName()).name().toLatin1();
+        if (!type.startsWith("image/") || file.size() > 4 * 1024 * 1024 || !file.open(QIODevice::ReadOnly))
+            return ready(QHttpServerResponse(QHttpServerResponse::StatusCode::NotFound));
+        return ready(picture({type, file.readAll()}));
+    }
     if (!m_net)
         m_net = new QNetworkAccessManager(this);
     QNetworkRequest req{QUrl(url)};
@@ -1611,6 +1648,47 @@ QFuture<QHttpServerResponse> WebServer::libraryImage(const QHttpServerRequest &r
         promise->finish();
     });
     return future;
+}
+
+// GET /api/search/in/<app>?q=moon: {items: [{id, title, sub, shape, pic}],
+// summary, more} (error: that app couldn't say).
+QFuture<QHttpServerResponse> WebServer::findIn(const QHttpServerRequest &request, const QString &app)
+{
+    if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
+        return ready(QHttpServerResponse(QStringLiteral("Sign in required"),
+                                         QHttpServerResponse::StatusCode::Unauthorized));
+    const QString text = request.query().queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded).trimmed().left(100);
+    auto promise = std::make_shared<QPromise<QHttpServerResponse>>();
+    QFuture<QHttpServerResponse> future = promise->future();
+    promise->start();
+    auto done = std::make_shared<bool>(false);
+    auto reply = [promise, done](const QJsonObject &body) {
+        if (std::exchange(*done, true))
+            return;
+        promise->addResult(QHttpServerResponse(body));
+        promise->finish();
+    };
+    if (!s_finder || !s_finder->ask(app, text, reply))
+        return ready(jsonError("there's no such app on the TV", QHttpServerResponse::StatusCode::NotFound));
+    QTimer::singleShot(30000, this, [reply] {
+        reply(QJsonObject{{"items", QJsonArray()}, {"summary", QString()}, {"error", "It didn't answer."}});
+    });
+    return future;
+}
+
+// POST /api/search/open  {"id"}: on the TV, as if OK was pressed on it there.
+// POST /api/search/all   {"app", "text"}: that app's own search page.
+QHttpServerResponse WebServer::findAction(const QHttpServerRequest &request, bool all) const
+{
+    if (!s_finder)
+        return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
+    if (m_pads && !m_pads->gameState().isEmpty())
+        return jsonError("a game is on: leave it first", QHttpServerResponse::StatusCode::Conflict);
+    const QJsonObject body = bodyObject(request);
+    const auto field = [&body](const char *name) { return body.value(QLatin1String(name)).toString().left(200); };
+    if (!(all ? s_finder->openAll(field("app"), field("text")) : s_finder->openOnTv(field("id"))))
+        return jsonError("reely doesn't know that one: search again", QHttpServerResponse::StatusCode::NotFound);
+    return QHttpServerResponse(QJsonObject{{"ok", true}});
 }
 
 // POST /api/library/play      {"id", "fromStart": bool}

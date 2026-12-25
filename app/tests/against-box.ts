@@ -154,6 +154,16 @@ if (process.env.REELY_LIBRARY) {
   await until('stopped', () => api.state(box), (x) => !x.playing);
 }
 
+const searchable = await api.searchApps(box);
+if (searchable.length > 0) {
+  const quick = searchable.find((a) => !a.slow)!;
+  const inIt = await api.searchIn(box, quick.key, 'a');
+  assert.ok(Array.isArray(inIt.items));
+  await assert.rejects(api.searchIn(box, 'nope', 'a'), (e: ReelyError) => e.status === 404);
+  await assert.rejects(api.openFound(box, 'never-shown'), (e: ReelyError) => e.status === 404);
+  ok(`searching everything: ${searchable.map((a) => a.name).join(', ')}`);
+}
+
 await api.unpair(box);
 await assert.rejects(api.state(box), (e: ReelyError) => e.unpaired);
 ok('unpaired: the token no longer works');

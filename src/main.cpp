@@ -15,6 +15,9 @@
 #include "music/MusicPlayer.h"
 #include "weather/Weather.h"
 #include "videos/VideoHub.h"
+#include "search/Finder.h"
+#include "search/FinderSources.h"
+#include "games/GameLibrary.h"
 #include "videos/PeerTubeSource.h"
 #include "videos/YouTubeSource.h"
 #include "player/TestTone.h"
@@ -106,6 +109,13 @@ int main(int argc, char *argv[])
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");
     videos->addSource(new YouTubeSource([highlights] { return highlights->program(); }));
     videos->addSource(new PeerTubeSource);
+    // Searching all of it at once, from the home screen or the phone.
+    auto *finder = engine.singletonInstance<Finder *>("Reely", "Finder");
+    addFinderSources(finder, engine.singletonInstance<LibraryClient *>("Reely", "Library"), highlights,
+                     engine.singletonInstance<GameLibrary *>("Reely", "Games"), videos, music);
+#ifdef REEL_WEB
+    WebServer::setFinder(finder);
+#endif
     // Made now, so the web page can manage screensaver videos straight away.
     engine.singletonInstance<ScreensaverClips *>("Reely", "ScreensaverClips");
 #ifdef REEL_WEB

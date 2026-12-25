@@ -79,6 +79,7 @@ FocusScope {
         else if (page === "search") keys.forceActiveFocus()
         else if (page === "queue") list.forceActiveFocus()
         else bar.forceActiveFocus()
+        if (straight) { straight = false; submit() }
     }
     StackView.onDeactivated: leaveSearch()
     Component.onDestruction: leaveSearch()
@@ -108,13 +109,15 @@ FocusScope {
     Connections {
         target: Music
         enabled: root.page === "search"
-        function onSearchSubmitted() {
-            root.submitted = true
-            root.wantResults = true
-            Music.searchActive = false
-            if (pause.running) { pause.stop(); root.load() }
-            root.showResults()
-        }
+        function onSearchSubmitted() { root.submit() }
+    }
+    property bool straight: false     // opened with a text: to its results
+    function submit() {
+        submitted = true
+        wantResults = true
+        Music.searchActive = false
+        if (pause.running) { pause.stop(); load() }
+        showResults()
     }
     Keys.onPressed: event => {
         if (page !== "search") return

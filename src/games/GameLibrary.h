@@ -101,6 +101,8 @@ public:
     void quitGame();
 
     Q_INVOKABLE void refresh();
+    // The games whose title has all of these words, the best match first.
+    Q_INVOKABLE QVariantList search(const QString &text) const;
     // Launches the ROM fullscreen; no-op while one is running or when
     // RetroArch is missing.
     Q_INVOKABLE void play(const QString &systemId, const QString &fileName);

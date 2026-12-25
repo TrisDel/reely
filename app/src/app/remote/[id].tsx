@@ -17,7 +17,7 @@ import ReelyWake from '../../../modules/reely-wake';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
 import { api, Key, CONSOLE_NAMES, TvApp } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
-import { tick, useRemoteState, useTvApps, useUpdates, useVolumeButtons } from '@/lib/hooks.ts';
+import { tick, useCanFind, useRemoteState, useTvApps, useUpdates, useVolumeButtons } from '@/lib/hooks.ts';
 import { clock, homeLayout, textChange, updateLine } from '@/lib/logic.ts';
 import { C } from '@/lib/theme.ts';
 
@@ -29,6 +29,7 @@ export default function Remote() {
   const { state, setState, reach, refresh } = useRemoteState(box, focused);
   const { status: updates, act: updateAct, check: checkUpdates } = useUpdates(box, focused && reach === 'ok');
   const apps = useTvApps(box, focused && reach === 'ok');
+  const canFind = useCanFind(box, focused && reach === 'ok');
   const [room, setRoom] = useState(0);   // the height there is for the tiles and the pad
   const [menuOpen, setMenuOpen] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -317,6 +318,13 @@ export default function Remote() {
           </View>
         ) : (
           <View style={{ flex: 1 }}>
+            {canFind && (
+              <Pressable style={({ pressed }) => [styles.find, pressed && { backgroundColor: C.surfaceHi }]}
+                         onPress={() => { tick(); router.push(`/find/${box.id}`); }} accessibilityLabel="Search everything">
+                <MaterialIcons name="search" size={20} color={C.dim} />
+                <Text style={styles.findText}>Search everything</Text>
+              </Pressable>
+            )}
             <View style={styles.room} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
               {room > 0 && apps.length > 0 && (
                 <TvApps box={box} apps={apps} version={updates?.current ?? ''} columns={layout.columns}
@@ -361,6 +369,8 @@ const styles = StyleSheet.create({
   boxName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   title: { color: C.text, fontSize: 20, fontWeight: '600', flexShrink: 1 },
+  find: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, borderRadius: 22, paddingHorizontal: 14, height: 44, marginBottom: 6 },
+  findText: { color: C.dim, fontSize: 16 },
   room: { flex: 1, paddingTop: 6 },
   padPlace: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   keys: { marginTop: 8, marginBottom: 10, gap: 10, paddingHorizontal: 8 },

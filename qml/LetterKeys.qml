@@ -14,8 +14,8 @@ FocusScope {
     signal leftToRight()        // Right from the last column
 
     readonly property var keys: "abcdefghijklmnopqrstuvwxyz1234567890".split("").concat(["space", "delete"])
-    readonly property real cell: 104 * Theme.s
-    readonly property real gap: 14 * Theme.s
+    property real cell: 104 * Theme.s
+    readonly property real gap: cell * 0.135
     property int index: 0
 
     function rowOf(i) { return i < 36 ? Math.floor(i / 6) : 6 }
@@ -33,7 +33,7 @@ FocusScope {
             y: keyboard.rowOf(index) * (keyboard.cell * 0.84 + keyboard.gap)
             width: wide ? 3 * keyboard.cell + 2 * keyboard.gap : keyboard.cell
             height: keyboard.cell * 0.84
-            radius: 18 * Theme.s
+            radius: keyboard.cell * 0.173
             color: focused ? Theme.text : Theme.surface
             scale: focused ? 1.08 : 1
             z: focused ? 1 : 0
@@ -42,7 +42,7 @@ FocusScope {
                 anchors.centerIn: parent
                 text: parent.wide ? (parent.modelData === "space" ? qsTr("space") : qsTr("delete")) : parent.modelData
                 color: parent.focused ? Theme.background : (parent.wide ? Theme.textDim : Theme.text)
-                font.pixelSize: (parent.wide ? 26 : 34) * Theme.s
+                font.pixelSize: keyboard.cell * (parent.wide ? 0.25 : 0.327)
                 font.weight: Font.DemiBold
             }
         }

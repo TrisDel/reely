@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.31.1 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.32.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,6 +64,8 @@ set(REEL_SOURCES
     src/ui/QrCode.h                 src/ui/QrCode.cpp
     src/ui/BoxInfo.h                src/ui/BoxInfo.cpp
     src/ui/AppShelf.h
+    src/search/Finder.h             src/search/Finder.cpp
+    src/search/FinderSources.h      src/search/FinderSources.cpp
     src/core/Installer.h            src/core/Installer.cpp
     src/core/Updater.h              src/core/Updater.cpp
     src/core/Power.h                src/core/Power.cpp
@@ -111,6 +113,12 @@ qt_add_qml_module(reely
         qml/HighlightsView.qml
         qml/GamesView.qml
         qml/SearchView.qml
+        qml/FindView.qml
+        qml/FoundCard.qml
+        qml/RomCard.qml
+        qml/GamesSearchView.qml
+        qml/SearchButton.qml
+        qml/SearchGlass.qml
         qml/LetterKeys.qml
         qml/VideosView.qml
         qml/VideoSearchView.qml
@@ -162,7 +170,7 @@ qt_add_qml_module(reely
 )
 
 # The generated QML type registrations include headers by bare name.
-target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/music src/weather src/web src/games src/ui)
+target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/music src/weather src/web src/games src/ui src/search)
 target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
 if(REEL_HAVE_WEB)

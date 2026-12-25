@@ -399,15 +399,26 @@ void VideoHub::search(const QString &app, const QString &text)
 
 void VideoHub::webSearch(const QString &app, const QString &text, VideoSource::Reply reply)
 {
+    find(app, text, std::move(reply));
+}
+
+QObject *VideoHub::find(const QString &app, const QString &text, VideoSource::Reply reply)
+{
     VideoSource *s = source(app);
     if (!s || text.trimmed().isEmpty()) {
         reply({}, tr("Type something to search for."));
-        return;
+        return nullptr;
     }
-    s->search(text, [this, reply](const QVariantList &videos, const QString &error) {
+    return s->search(text, [this, reply](const QVariantList &videos, const QString &error) {
         remember(videos);
         reply(withProgress(videos), error);
     });
+}
+
+void VideoHub::cancelFind(const QString &app, QObject *job)
+{
+    if (VideoSource *s = source(app); s && job)
+        s->cancel(job);
 }
 
 // ---------------------------------------------------------------------------

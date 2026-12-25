@@ -6,7 +6,7 @@ import { AppState } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { VolumeManager } from 'react-native-volume-manager';
 
-import { api, Box, ReelyError, RemoteState, TvApp, UpdateStatus } from './api.ts';
+import { api, Box, FoundIn, ReelyError, RemoteState, SearchApp, TvApp, UpdateStatus } from './api.ts';
 import { VOLUME_HOME, volumeStep } from './logic.ts';
 
 export type Reach = 'ok' | 'unreachable' | 'unpaired' | 'connecting';
@@ -70,6 +70,56 @@ export function useTvApps(box: Box | undefined, active: boolean) {
   }, [box, active]);
   return apps;
 }
+
+/** Whether the box can search everything (0.32 and later). */
+export function useCanFind(box: Box | undefined, active: boolean) {
+  const [can, setCan] = useState(false);
+  useEffect(() => {
+    if (!box || !active) return;
+    let alive = true;
+    api.searchApps(box).then((a) => { if (alive) setCan(a.length > 0); })
+      .catch((e: ReelyError) => { if (alive && e.status > 0) setCan(false); });
+    return () => { alive = false; };
+  }, [box, active]);
+  return can;
+}
+
+/**
+ * Asks every app of the box by itself, a moment after the last letter (the
+ * ones that ask the internet a longer moment): each fills in when it's ready.
+ */
+export function useFind(box: Box | undefined, query: string) {
+  const [apps, setApps] = useState<SearchApp[]>([]);
+  // Each app's last answer, with the text it's for.
+  const [answers, setAnswers] = useState<Record<string, { text: string; found: FoundIn }>>({});
+  const [error, setError] = useState<string | null>(null);
+  const text = query.trim();
+  useEffect(() => {
+    if (!box) return;
+    let alive = true;
+    api.searchApps(box).then((a) => { if (alive) setApps(a); }).catch((e: ReelyError) => { if (alive) setError(e.message); });
+    return () => { alive = false; };
+  }, [box]);
+  useEffect(() => {
+    if (!box) return;
+    let alive = true;
+    const timers = apps.filter((a) => asks(a, text)).map((a) => setTimeout(() => {
+      api.searchIn(box, a.key, text)
+        .catch((e: ReelyError): FoundIn => ({ items: [], summary: '', error: e.message }))
+        .then((found) => { if (alive && !found.replaced) setAnswers((was) => ({ ...was, [a.key]: { text, found } })); });
+    }, a.slow ? 900 : 300));
+    return () => { alive = false; timers.forEach(clearTimeout); };
+  }, [box, apps, text]);
+  // What was there stays (dimmed) until the answer for this text comes.
+  const found: Record<string, FoundIn> = {};
+  for (const a of apps) {
+    if (!asks(a, text)) continue;
+    const last = answers[a.key];
+    found[a.key] = { ...(last?.found ?? { items: [], summary: '' }), waiting: last?.text !== text };
+  }
+  return { apps, found, error, searching: Object.values(found).some((f) => f.waiting) };
+}
+const asks = (a: SearchApp, text: string) => text.length >= (a.slow ? 2 : 1);
 
 /** The box's updates: every minute while the remote shows, every 2 s while it updates. */
 export function useUpdates(box: Box | undefined, active: boolean) {

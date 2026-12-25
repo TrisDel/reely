@@ -117,10 +117,17 @@ target_link_libraries(test_weather PRIVATE Qt6::Network Qt6::Qml Qt6::Test)
 add_test(NAME weather COMMAND test_weather)
 
 qt_add_executable(test_games test_games.cpp ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp
-    ../src/games/BoxArt.h ../src/games/BoxArt.cpp ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp)
+    ../src/games/BoxArt.h ../src/games/BoxArt.cpp ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp
+    ../src/search/Finder.h ../src/search/Finder.cpp)
 target_include_directories(test_games PRIVATE ../src ../src/games)
 target_link_libraries(test_games PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Test)
 add_test(NAME games COMMAND test_games)
+
+qt_add_executable(test_finder test_finder.cpp ../src/search/Finder.h ../src/search/Finder.cpp)
+target_include_directories(test_finder PRIVATE ../src)
+target_link_libraries(test_finder PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
+add_test(NAME finder COMMAND test_finder)
+
 
 qt_add_executable(test_qr test_qr.cpp ../src/ui/QrCode.h ../src/ui/QrCode.cpp
     ../src/third_party/qrcodegen/qrcodegen.hpp ../src/third_party/qrcodegen/qrcodegen.cpp)
@@ -150,7 +157,7 @@ if(REEL_HAVE_WEB)
         ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
         ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/core/ScreensaverClips.h ../src/core/ScreensaverClips.cpp ../src/core/SoundCheck.h ../src/core/SoundCheck.cpp
         ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp
-        ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp)
+        ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp ../src/search/Finder.h ../src/search/Finder.cpp)
     target_include_directories(test_web PRIVATE ../src ../src/web ../src/games)
     target_compile_definitions(test_web PRIVATE REEL_VERSION="${PROJECT_VERSION}" REEL_WEB
         REEL_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

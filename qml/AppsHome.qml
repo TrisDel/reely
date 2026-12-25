@@ -21,6 +21,7 @@ FocusScope {
     signal openVideos(string app)  // YouTube, ...
     signal openMusic()
     signal openWeather()
+    signal searchRequested(string text)   // everything at once
     signal connectRequested()      // hold OK on the TV tile: phone sign-in
 
     readonly property string nbaStatus: statusFor("nba")
@@ -100,7 +101,7 @@ FocusScope {
     StackView.onActivated: {
         entered = false
         settle.restart()
-        tiles.forceActiveFocus()
+        if (!searchButton.activeFocus) tiles.forceActiveFocus()
         if (Highlights.available)
             Highlights.refresh()
         Games.refresh()
@@ -133,6 +134,7 @@ FocusScope {
         const i = apps.findIndex(a => a.key === key)
         if (i < 0 || !enabledFor(key)) return
         tiles.go(i)
+        tiles.forceActiveFocus()
         openApp(apps[i])
     }
     function openApp(app) {
@@ -146,6 +148,22 @@ FocusScope {
             if (Games.available && !gamesWorking && Games.setupState !== "failed") openGames()
             else openGamesSetup()
         } else openHighlights(app.key)
+    }
+
+    // Typing on the phone here searches everything, from the first letter.
+    // (Its letters come without a key code: see RemoteControl::type.)
+    Keys.onPressed: event => {
+        if (event.key !== Qt.Key_unknown || event.text.trim().length !== 1) return
+        root.searchRequested(event.text.toLowerCase())
+        event.accepted = true
+    }
+
+    SearchButton {
+        id: searchButton
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 46 * Theme.s
+        onChosen: root.searchRequested("")
+        Keys.onDownPressed: tiles.forceActiveFocus()
     }
 
     GridView {
@@ -285,6 +303,7 @@ FocusScope {
                 if (row < Math.floor(last / columns)) go(Math.min(currentIndex + columns, last))
             } else if (event.key === Qt.Key_Up) {
                 if (row > 0) go(currentIndex - columns)
+                else searchButton.forceActiveFocus()
             } else if (Theme.isSelect(event.key) && root.enabledFor(app.key)) {
                 root.openApp(app)
             } else if (Theme.isMenu(event.key) && app.key === "tv") {
@@ -299,8 +318,7 @@ FocusScope {
     // Just updated (reely restarted after installing): said once, briefly.
     Rectangle {
         id: updatedNote
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 32 * Theme.s
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 60 * Theme.s }
         width: noteText.implicitWidth + 64 * Theme.s
         height: 72 * Theme.s
         radius: height / 2

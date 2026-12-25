@@ -90,6 +90,9 @@ public:
     // For the web page.
     QVariantMap status() const;
     void webSearch(const QString &app, const QString &text, VideoSource::Reply reply);
+    // Searching beside the search page (Finder); the job is for cancelFind.
+    QObject *find(const QString &app, const QString &text, VideoSource::Reply reply);
+    void cancelFind(const QString &app, QObject *job);
     QVariantMap known(const QString &key) const { return m_known.value(key); }  // handed out before
     bool playOnTv(const QString &key);
 

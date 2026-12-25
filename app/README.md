@@ -2,7 +2,7 @@
 
 The phone app for reely boxes: pair by scanning the TV's code, find boxes on
 the network, the remote (pad with arrows and swipes, the buttons, typing for
-the TV's search, the phone's volume buttons for the TV's volume), and now
+the TV's search, searching every app at once, the phone's volume buttons for the TV's volume), and now
 playing (picture, progress bar to drag, play/pause, -10/+30, audio and
 subtitle tracks, stop).
 

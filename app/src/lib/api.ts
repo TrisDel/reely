@@ -80,6 +80,11 @@ export type LibDetails = {
 };
 export type LibSearch = { movies: LibItem[]; shows: LibItem[]; episodes: LibItem[] };
 
+/** Searching everything: an app that can be searched, and what it found. */
+export type SearchApp = { key: string; name: string; slow: boolean; hasAll: boolean };
+export type FoundItem = { id: string; title: string; sub: string; shape: 'poster' | 'wide' | 'square'; pic?: string };
+export type FoundIn = { items: FoundItem[]; summary: string; error?: string; replaced?: boolean; waiting?: boolean };
+
 /** A paired box. wake: what switches it on (Wake-on-LAN), once it was seen. */
 export type Box = { id: string; name: string; host: string; token: string; wake?: Wake };
 
@@ -230,6 +235,18 @@ export const api = {
   openApp: (box: Box, key: string) =>
     call(box.host, '/api/remote/apps', { method: 'POST', token: box.token, body: { key } }),
 
+  /** Searching everything (older boxes answer 404). */
+  searchApps: async (box: Box) =>
+    (await call<{ apps: SearchApp[] }>(box.host, '/api/search', { token: box.token })).apps,
+  searchIn: (box: Box, app: string, text: string) =>
+    call<FoundIn>(box.host, `/api/search/in/${encodeURIComponent(app)}?q=${encodeURIComponent(text)}`,
+      { token: box.token, timeoutMs: 32000 }),
+  openFound: (box: Box, id: string) =>
+    call(box.host, '/api/search/open', { method: 'POST', token: box.token, body: { id } }),
+  /** An app's own search on the TV, with the text filled in. */
+  searchOnTv: (box: Box, app: string, text: string) =>
+    call(box.host, '/api/search/all', { method: 'POST', token: box.token, body: { app, text } }),
+
   /** Open a search result on the TV. */
   open: (box: Box, id: string) =>
     call(box.host, '/api/remote/open', { method: 'POST', token: box.token, body: { id } }),
@@ -240,6 +257,14 @@ export function pictureSource(box: Box, key: string | undefined) {
   if (!key) return undefined;
   return {
     uri: `${baseUrl(box.host)}/api/library/image/${encodeURIComponent(key)}`,
+    headers: { Authorization: `Bearer ${box.token}` },
+  };
+}
+
+/** The picture of something that was found. */
+export function foundPicture(box: Box, key: string) {
+  return {
+    uri: `${baseUrl(box.host)}/api/search/image/${encodeURIComponent(key)}`,
     headers: { Authorization: `Bearer ${box.token}` },
   };
 }

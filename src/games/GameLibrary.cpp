@@ -1,6 +1,7 @@
 #include "GameLibrary.h"
 
 #include "../core/AudioLevel.h"
+#include "../search/Finder.h"
 #include "BoxArt.h"
 
 #ifdef REEL_WEB
@@ -246,6 +247,17 @@ bool GameLibrary::hasRom(const QString &systemId, const QString &fileName) const
 void GameLibrary::refresh()
 {
     scan();
+}
+
+QVariantList GameLibrary::search(const QString &text) const
+{
+    QVariantList out;
+    for (const QVariant &system : m_systems)
+        for (const QVariant &rom : system.toMap().value(QStringLiteral("roms")).toList())
+            if (Finder::matches(rom.toMap().value(QStringLiteral("title")).toString(), text))
+                out << rom;
+    Finder::sort(out, text);
+    return out;
 }
 
 bool GameLibrary::importRom(const QString &systemId, const QString &fileName, const QByteArray &data)

@@ -26,7 +26,7 @@ FocusScope {
     function submit() {
         submitted = true
         Videos.searchActive = false
-        if (pause.running) { pause.stop(); Videos.search(app, text) }
+        if (pause.running) { pause.stop(); if (Videos.searchText !== text) Videos.search(app, text) }
         toResults = true
         showResults()
     }
@@ -50,11 +50,13 @@ FocusScope {
 
     Timer { id: pause; interval: 900; onTriggered: if (Videos.searchText !== root.text) Videos.search(root.app, root.text) }
 
-    Component.onCompleted: Videos.search(app, "")
+    property bool straight: false     // opened with a text: to its results
+    Component.onCompleted: Videos.search(app, text)
     StackView.onActivated: {
         Videos.searchOpen = true
         if (!onResults) Videos.searchActive = true   // back from a video: the phone stays a remote
         if (!grid.activeFocus) (root.onResults && grid.count > 0 ? grid : keyboard).forceActiveFocus()
+        if (straight) { straight = false; submit() }
     }
     StackView.onDeactivated: { Videos.searchActive = false; Videos.searchOpen = false }
     Component.onDestruction: { Videos.searchActive = false; Videos.searchOpen = false }

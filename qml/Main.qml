@@ -234,6 +234,67 @@ ApplicationWindow {
     }
     Connections { target: Shelf; function onOpenRequested(key) { win.openFromPhone(key) } }
 
+    // ---- Searching everything (FindView) ----------------------------------
+    // Something it found, opened as its own app would. row: what else that
+    // app found (a song plays with the other songs after it).
+    function openFound(item, row) {
+        const d = item.data
+        if (item.kind === "item") open(d, false)
+        else if (item.kind === "highlight") player.playHighlight(d)
+        else if (item.kind === "game") Games.play(d.system, d.name)
+        else if (item.kind === "video") playVideo(d, false)
+        else if (item.kind === "track") {
+            const songs = row ? row.items.filter(i => i.kind === "track").map(i => i.data) : [d]
+            Music.play(songs, Math.max(0, songs.findIndex(s => s.id === d.id)))
+            openMusicNow()
+        } else stack.push(musicPage, { page: item.kind, item: d })
+    }
+    function showFoundActions(item) {
+        if (item.kind === "item") showActions(item.data, "")
+        else if (item.kind === "video") showVideoActions(item.data)
+        else if (item.kind === "artist" || item.kind === "album" || item.kind === "track") showMusicActions(item.data, null, 0)
+    }
+    // An app's own search, with the text filled in already.
+    function searchIn(app, text) {
+        const at = { text: text, straight: true }
+        if (app === "tv") stack.push(searchPage, at)
+        else if (app === "games") stack.push(gamesSearchPage, at)
+        else if (app === "music") stack.push(musicPage, Object.assign({ page: "search" }, at))
+        else stack.push(videoSearchPage, Object.assign({ app: app }, at))
+    }
+    // A search button on the remote: in an app its own search, else everything.
+    function searchHere() {
+        const page = stack.currentItem, name = page ? page.objectName : ""
+        if (player.showing || page && page.takesText !== undefined && ["find", "search", "videoSearch", "gamesSearch"].indexOf(name) >= 0) return
+        if (name === "home") stack.push(searchPage)
+        else if (name === "games") stack.push(gamesSearchPage)
+        else if (name === "videos") stack.push(videoSearchPage, { app: page.app })
+        else if (name === "music" || name === "musicNow") { if (page.page !== "search") stack.push(musicPage, { page: "search" }) }
+        else stack.push(findPage)
+    }
+    // Tapped on the phone: a result, or "See all" of an app.
+    function openFromPhoneSearch(what) {
+        if (Games.running || Installer.state === "working" || win.shuttingDown) return
+        win.lastActivity = Date.now()
+        Power.activity()
+        if (screensaver.active) screensaver.stop()
+        if (player.showing) {
+            win.pendingPlay = { found: what }
+            player.stop()
+            return
+        }
+        actionMenu.close()
+        serverPicker.close()
+        if (stack.depth > 1) stack.pop(null, StackView.Immediate)
+        if (what.item) openFound(what.item, null)
+        else searchIn(what.app, what.text)
+    }
+    Connections {
+        target: Finder
+        function onOpenRequested(item) { win.openFromPhoneSearch({ item: item }) }
+        function onAllRequested(app, text) { win.openFromPhoneSearch({ app: app, text: text }) }
+    }
+
     function showStart() {
         stack.clear()
         stack.push(appsHomePage)
@@ -435,6 +496,9 @@ ApplicationWindow {
         Keys.onPressed: event => {
             if (Music.active && win.musicKey(event.key)) {
                 event.accepted = true
+            } else if (event.key === Qt.Key_Search) {
+                win.searchHere()
+                event.accepted = true
             } else if (Theme.isHome(event.key)) {
                 win.goHome()
                 event.accepted = true
@@ -493,6 +557,8 @@ ApplicationWindow {
         id: appsHomePage
         AppsHome {
             objectName: "apps"
+            // At once: the next letters typed on the phone land there.
+            onSearchRequested: text => stack.push(findPage, { text: text }, text ? StackView.Immediate : StackView.PushTransition)
             onOpenTv: stack.push(Library.loggedIn ? homePage : addServerPage)
             onOpenGames: stack.push(gamesPage)
             onOpenGamesSetup: stack.push(gamesSetupPage)
@@ -511,7 +577,16 @@ ApplicationWindow {
     }
     Component {
         id: gamesPage
-        GamesView { }
+        GamesView { onSearchRequested: stack.push(gamesSearchPage) }
+    }
+    Component { id: gamesSearchPage; GamesSearchView { } }
+    Component {
+        id: findPage
+        FindView {
+            onChosen: (item, row) => win.openFound(item, row)
+            onActionsRequested: item => win.showFoundActions(item)
+            onAllRequested: (app, text) => win.searchIn(app, text)
+        }
     }
     Component {
         id: gamesSetupPage
@@ -720,6 +795,7 @@ ApplicationWindow {
                 const next = win.pendingPlay
                 win.pendingPlay = null
                 if (next.app) { win.openFromPhone(next.app); return }
+                if (next.found) { win.openFromPhoneSearch(next.found); return }
                 if (next.video) win.playVideo(next.video, false)
                 else win.play(next.item, next.fromStart)
                 return

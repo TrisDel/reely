@@ -19,6 +19,7 @@ class Power;
 class ScreensaverClips;
 class SoundCheck;
 class VideoHub;
+class Finder;
 class PadHub;
 class RemoteControl;
 
@@ -69,6 +70,7 @@ public:
     static void setWeather(QObject *weather) { s_weather = weather; }   // likewise its search page
     // The home screen's tiles (AppShelf: apps, openRequested).
     static void setShelf(QObject *shelf) { s_shelf = shelf; }
+    static void setFinder(Finder *finder) { s_finder = finder; }   // searching every app
     static void setSound(SoundCheck *sound) { s_sound = sound; }
     static void setScreensaver(ScreensaverClips *clips) { s_screensaver = clips; }
     static ScreensaverClips *screensaver() { return s_screensaver; }
@@ -123,7 +125,10 @@ private:
     // /api/library/...: answered once the media server has (a future).
     using LibraryCall = std::function<void(std::function<void(int, QJsonObject)>)>;
     QFuture<QHttpServerResponse> libraryCall(const QHttpServerRequest &request, LibraryCall call);
-    QFuture<QHttpServerResponse> libraryImage(const QHttpServerRequest &request, const QString &key);
+    // A picture by its key, from an address that was handed out ("": unknown).
+    QFuture<QHttpServerResponse> pictureByKey(const QHttpServerRequest &request, const QString &key, const QString &url);
+    QFuture<QHttpServerResponse> findIn(const QHttpServerRequest &request, const QString &app);
+    QHttpServerResponse findAction(const QHttpServerRequest &request, bool all) const;
     QFuture<QHttpServerResponse> libraryAction(const QHttpServerRequest &request, const QString &action);
     QHttpServerResponse installStatus() const;
     QHttpServerResponse installAction(const QString &action, const QHttpServerRequest &request) const;
@@ -172,6 +177,7 @@ private:
     static ScreensaverClips *s_screensaver;
     static SoundCheck *s_sound;
     static VideoHub *s_videos;
+    static Finder *s_finder;
     static QPointer<QObject> s_music, s_weather, s_shelf;
     QHttpServerResponse remoteApps() const;
     QHttpServerResponse openApp(const QHttpServerRequest &request) const;

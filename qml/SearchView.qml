@@ -48,14 +48,15 @@ FocusScope {
         shelves.currentIndex = 0
         shelves.forceActiveFocus()
     }
+    function submit() {
+        submitted = true
+        wantResults = true
+        Library.searchActive = false
+        showResults()
+    }
     Connections {
         target: Library
-        function onSearchSubmitted() {
-            root.submitted = true
-            root.wantResults = true
-            Library.searchActive = false
-            root.showResults()
-        }
+        function onSearchSubmitted() { root.submit() }
         function onSearchChanged() { Qt.callLater(root.showResults) }
     }
     function open(item) {
@@ -68,10 +69,12 @@ FocusScope {
         if (submitted && shelves.count > 0) { shelves.forceActiveFocus(); return }   // back from a film
         Library.searchActive = true
         keyboard.forceActiveFocus()
+        if (straight) { straight = false; submit() }
     }
     StackView.onDeactivated: { Library.searchActive = false; Library.searchOpen = false }
     Component.onDestruction: { Library.searchActive = false; Library.searchOpen = false }
-    Component.onCompleted: Library.search("")
+    Component.onCompleted: Library.search(text)   // a text already: "See all" of the big search
+    property bool straight: false                 // then to its results as soon as they're there
 
     // Letters from the phone (or a keyboard): wherever the focus is.
     Keys.onPressed: event => {
@@ -105,7 +108,7 @@ FocusScope {
         Row {
             anchors { left: parent.left; leftMargin: 34 * Theme.s; verticalCenter: parent.verticalCenter }
             spacing: 22 * Theme.s
-            SearchIcon { size: 38 * Theme.s; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+            SearchGlass { size: 38 * Theme.s; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.text.length > 0 ? root.text : qsTr("Movies, shows, episodes")
@@ -309,24 +312,6 @@ FocusScope {
             font.pixelSize: 30 * Theme.s
             width: parent.width - Theme.margin
             wrapMode: Text.WordWrap
-        }
-    }
-
-    // A magnifying glass, drawn (no icon font needed).
-    component SearchIcon: Item {
-        property real size: 32
-        property color color: "white"
-        width: size; height: size
-        Rectangle {
-            x: 0; y: 0
-            width: parent.size * 0.68; height: width; radius: width / 2
-            color: "transparent"; border.width: parent.size * 0.11; border.color: parent.color
-        }
-        Rectangle {
-            x: parent.size * 0.56; y: parent.size * 0.66
-            width: parent.size * 0.44; height: parent.size * 0.11; radius: height / 2
-            color: parent.color
-            rotation: 45; transformOrigin: Item.Left
         }
     }
 }

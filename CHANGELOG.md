@@ -5,6 +5,17 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.32.0
+- Search everything at once: Search above the tiles on the home screen (Up
+  from the top row) looks through your films and shows, NBA and MLB games,
+  Games, YouTube, PeerTube and Music, with a row for each. OK opens or plays
+  it; "See all" goes on in that app's own search. Typing on the phone while
+  the TV shows the home screen starts it too.
+- Games has a search of its own.
+- A search button on a remote searches the app you're in, or everything.
+- Phone app 1.5.0: "Search everything" above the tiles. It looks on the phone
+  and opens what you tap on the TV.
+
 ## 0.31.1
 - Games have sound. RetroArch looked for a sound system the box doesn't have
   and went on without; now it uses the same output as films and music, also

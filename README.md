@@ -33,6 +33,7 @@ watch.
 | 🗣️ **The right language, automatically** | Audio and subtitles follow your preferences, and what you pick for a series is remembered for every episode. |
 | 🎞️ **Smooth films** | The TV switches to the film's own frame rate, so slow pans don't stutter. |
 | 🔑 **No typing to sign in** | reely finds your server on the network. You approve a code on your phone, and that's it. |
+| 🔎 **Search everything** | One search over films, shows, videos, music and games, on the TV or the phone. |
 | 📱 **Your phone as a remote** | Scan a QR code on the TV and your phone becomes the remote, with a keyboard for search. |
 | 🏀 **Sports highlights** | NBA and MLB game recaps from the last few days, without spoiling the score. |
 | 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, with phones as controllers for up to four players. |
