@@ -60,6 +60,8 @@ FocusScope {
         highlightTitle = entry.title
         highlightThumb = entry.thumbUrl || ""
         highlightUrl = entry.watchUrl
+        streamsPage = ""
+        part = { from: 0, to: 0 }
         video = asVideo || null
         videoLength = 0
         // Not a film: track choices made now mustn't land on the last film's
@@ -86,6 +88,10 @@ FocusScope {
         playHighlight(v, v)
     }
     property int startVideoAt: 0
+    // Only a part of it plays (a chapter), and the page its streams come from
+    // when an app from the store plays something on YouTube.
+    property var part: ({ from: 0, to: 0 })
+    property string streamsPage: ""
 
     // Back pressed before the video even opened.
     // Stop whatever plays (its position is reported as usual); closed() follows.
@@ -123,15 +129,21 @@ FocusScope {
     Connections { target: Highlights; function onStreamResolved(u, s) { root.streamsFound(u, s) } function onStreamResolveFailed(u, m) { root.streamsFailed(u, m) } }
     Connections { target: Videos; function onStreamResolved(u, s) { root.streamsFound(u, s) } function onStreamResolveFailed(u, m) { root.streamsFailed(u, m) } }
     function streamsFound(watchUrl, streams) {
-        if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
+        if (!root.highlight || !root.loading || (watchUrl !== root.highlightUrl && watchUrl !== root.streamsPage)) return
+        if (streams.to || streams.from) root.part = { from: streams.from, to: streams.to }
+        if (streams.page) {                // it's on YouTube: that's yt-dlp's
+            root.streamsPage = streams.page
+            Highlights.resolve(streams.page, root.retried)
+            return
+        }
         root.method = root.video ? Videos.appName(root.video.app) : "YouTube"
         // Only YouTube's own headers (a client's User-Agent): never the
         // Jellyfin token, which play() would otherwise keep from the last film.
         mpv.play(streams.url, streams.headers || "", root.video ? root.startVideoAt : 0, [], streams.audioUrl || "",
-                 streams.bitrate || 0)
+                 streams.bitrate || 0, root.part.from, root.part.to)
     }
     function streamsFailed(watchUrl, message) {
-        if (!root.highlight || !root.loading || watchUrl !== root.highlightUrl) return
+        if (!root.highlight || !root.loading || (watchUrl !== root.highlightUrl && watchUrl !== root.streamsPage)) return
         console.warn("reely: resolve failed:", message)
         root.highlight = false
         root.highlightTitle = ""
@@ -156,7 +168,9 @@ FocusScope {
         artwork: root.highlight ? root.highlightThumb
                : root.item ? (root.item.posterUrl || root.item.thumbUrl || "") : ""
         itemId: !root.highlight && root.item ? root.item.itemId : ""
-        webPage: root.highlight && root.highlightUrl.startsWith("https://www.youtube.com/") ? root.highlightUrl : ""
+        webPage: !root.highlight ? ""
+               : root.streamsPage ? root.streamsPage + (root.part.from > 0 ? "&t=" + Math.floor(root.part.from) + "s" : "")
+               : root.highlightUrl.startsWith("https://www.youtube.com/") ? root.highlightUrl : ""
 
         onStarted: {
             root.loading = false

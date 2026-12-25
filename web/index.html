@@ -1259,9 +1259,9 @@ const LABELS = {
   display: ["Picture", { matchFrameRate: "Match the film's frame rate", switchDelayMs: "Wait after switching (ms)",
                          intro: "Start-up animation" }],
   home: ["Home screen", { recentlyAdded: "Show Recently added" }],
-  highlights: ["Highlights", { nbaUrl: "NBA channel", mlbUrl: "MLB channel", days: "Days to show",
+  highlights: ["Highlights", { mlbUrl: "MLB channel", days: "Days to show",
                                updateMinutes: "Look for YouTube fixes every (minutes)", minDurationSec: "Shortest clip (seconds)",
-                               nbaRequireMatchup: "NBA: only game recaps", mlbRequireMatchup: "MLB: only game recaps" }],
+                               mlbRequireMatchup: "MLB: only game recaps" }],
   web: ["This web page", { enabled: "Web page on", port: "Port", user: "User", password: "New password" }],
 }
 const CHOICES = { maxChannels: [["0", "All there are"], ["2", "Stereo"], ["6", "5.1"], ["8", "7.1"]] }
@@ -2772,7 +2772,7 @@ $("hereBtn").addEventListener("click", e => {
   if (!playingNow) return
   if (playingNow.canWatch) return watchHere({ takeOver: true }, e.currentTarget)
   const u = new URL(playingNow.webPage)
-  if (/(^|\.)youtube\.com$/.test(u.hostname)) u.searchParams.set("t", Math.floor(playingNow.position) + "s")
+  if (/(^|\.)youtube\.com$/.test(u.hostname)) u.searchParams.set("t", Math.floor((parseInt(u.searchParams.get("t")) || 0) + playingNow.position) + "s")
   api("/api/remote/player", { method: "POST", json: { action: "pause" } }).catch(() => {})
   location.href = u.href
 })

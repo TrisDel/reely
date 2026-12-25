@@ -5,6 +5,7 @@
 #include <QJsonObject>
 
 class AppRunner;
+class YouTubeSource;
 
 // An app that doesn't come from reely's own code: a folder with app.json
 // (what it is), main.ts (what it does, see apps/reely.ts) and icon.png. To
@@ -42,6 +43,10 @@ public:
 
     AppRunner *runner() const { return m_runner; }
 
+    // What apps ask of YouTube goes through this one (main.cpp).
+    static void setYouTube(YouTubeSource *youtube);
+    static constexpr int kKit = 2;            // what this reely offers apps: "reely" in app.json, 1 up to this
+
     static bool siteOk(const QString &site);  // a real domain, nothing at home
     QString address(const QJsonValue &url) const;     // of one of its sites, or ""
     QVariantMap card(const QJsonValue &v) const;      // as a video (VideoSource); empty when it can't be
@@ -49,6 +54,7 @@ public:
 
 private:
     OutsideApp() = default;
+    void help(const QJsonObject &wish, std::function<void(const QJsonValue &, const QString &)> reply);
     QString silent(const QString &error) const;
 
     QString m_id, m_name, m_about, m_more, m_by, m_version, m_folder;

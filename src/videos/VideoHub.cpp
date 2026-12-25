@@ -57,6 +57,11 @@ QString VideoHub::cachePath()
     return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/videos-feeds.json");
 }
 
+QString VideoHub::homesPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/videos-homes.json");
+}
+
 VideoHub::VideoHub(QObject *parent)
     : QObject(parent)
 {
@@ -78,7 +83,8 @@ void VideoHub::addSource(VideoSource *source)
             s->rest();
             s->deleteLater();
             s = source;
-            m_homes.remove(source->id());
+            if (const auto h = m_homes.find(source->id()); h != m_homes.end())
+                *h = {{}, h->rows, false, {}};       // the new version is asked; until then what was there
             emit appsChanged();
             emit changed();
             return;
@@ -202,6 +208,7 @@ void VideoHub::forget(const QString &app)
     s->forget();
     save();
     saveFeeds();
+    saveHomes();
     emit changed();
 }
 
@@ -271,6 +278,22 @@ void VideoHub::loadFeeds()
         remember(f.videos);
         m_feeds.insert(it.key(), f);
     }
+    const QJsonObject homes = readJson(homesPath());
+    for (auto it = homes.begin(); it != homes.end(); ++it) {
+        if (!m_added.contains(it.key()))
+            continue;
+        Home h;
+        for (const QJsonValue &r : it->toArray()) {
+            QVariantList videos;
+            for (const QJsonValue &v : r[QStringLiteral("videos")].toArray())
+                if (const QVariantMap video = clean(v.toObject().toVariantMap()); video.value(QStringLiteral("app")).toString() == it.key())
+                    videos.append(video);
+            if (const QString title = r[QStringLiteral("title")].toString(); !videos.isEmpty())
+                h.rows.append(QVariantMap{{"id", QStringLiteral("own:") + title}, {"title", title}, {"videos", videos}});
+            remember(videos);
+        }
+        m_homes.insert(it.key(), h);
+    }
 }
 
 void VideoHub::saveFeeds() const
@@ -283,6 +306,17 @@ void VideoHub::saveFeeds() const
             o.insert(key, QJsonObject{{"at", f->at.toSecsSinceEpoch()}, {"videos", QJsonArray::fromVariantList(f->videos)}});
     }
     writeJson(cachePath(), o);
+}
+
+// What was there last time, straight away: no waiting for a website after a
+// restart. Asked again all the same.
+void VideoHub::saveHomes() const
+{
+    QJsonObject o;
+    for (auto it = m_homes.cbegin(); it != m_homes.cend(); ++it)
+        if (!it->rows.isEmpty())
+            o.insert(it.key(), QJsonArray::fromVariantList(it->rows));
+    writeJson(homesPath(), o);
 }
 
 void VideoHub::remember(const QVariantList &videos)
@@ -396,6 +430,7 @@ void VideoHub::refresh(const QString &app, bool force)
                 home.rows = page.value(QStringLiteral("rows")).toList();
                 for (const QVariant &r : std::as_const(home.rows))
                     remember(r.toMap().value(QStringLiteral("videos")).toList());
+                saveHomes();
             }
             emit changed();
         });

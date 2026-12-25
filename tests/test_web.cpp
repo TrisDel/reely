@@ -298,7 +298,7 @@ private slots:
             {R"({"display":{"switchDelayMs":"3000"},"web":{"password":"123"}})", "web/password"},
             {R"({"display":{"switchDelayMs":"3000"},"home":{"recentlyAdded":"maybe"}})", "home/recentlyAdded"},
             // Anything but a web address could become an option for yt-dlp.
-            {R"({"display":{"switchDelayMs":"3000"},"highlights":{"nbaUrl":"--exec=touch /tmp/x"}})", "highlights/nbaUrl"},
+            {R"({"display":{"switchDelayMs":"3000"},"highlights":{"mlbUrl":"--exec=touch /tmp/x"}})", "highlights/mlbUrl"},
             {R"({"display":{"switchDelayMs":"3000"},"highlights":{"mlbUrl":"file:/etc/passwd"}})", "highlights/mlbUrl"},
         };
         // (and the shapes that aren't values at all)

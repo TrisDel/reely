@@ -13,12 +13,14 @@
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTest>
+#include <QTimer>
 #include <memory>
 
 #include "apps/AppRunner.h"
 #include "apps/OutsideApp.h"
 #include "ui/AppShelf.h"
 #include "videos/VideoHub.h"
+#include "videos/YouTubeSource.h"
 
 namespace {
 QByteArray q(QByteArray text) { return text.replace('\'', '"'); }      // JSON, easier to read
@@ -74,7 +76,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':2,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':3,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -309,6 +311,121 @@ private slots:
         QVERIFY(a.value.isNull() || a.value.isUndefined());
         QVERIFY(!r.running());
         qputenv("REEL_DENO", m_deno);
+    }
+
+    // An app with channels on YouTube: reely asks, the app doesn't.
+    void youTube()
+    {
+        const auto plain = made(kGood);
+        QCOMPARE(plain->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")), QString());
+        const QByteArray about = q("{'id':'courts','name':'Courts','version':'1.0.0','reely':2,'sites':['youtube.com']}");
+        const auto app = made(about);
+        QVERIFY(app);
+        QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
+        QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':3,'sites':['youtube.com']}")));
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
+        OutsideApp::setYouTube(&tube);
+        QFile::remove(YouTubeSource::detailsPath());
+        qputenv("REEL_FAKE_LOG", m_dir.filePath("asked").toUtf8());
+        const QByteArray code = R"(import { app, video, youtube } from "reely";
+            app({
+              home: async () => {
+                const [first] = (await youtube.channel("@NBA", 50)).filter((v) => /Nightly/.test(v.title));
+                const [a, b] = await Promise.all([youtube.video(first.id), youtube.video(first.id)]);
+                return [{ title: a.chapters.length + " " + b.at, items: a.chapters.map((c) => video({ id: first.id + ":" + c.from + ":" + c.to, title: c.title, art: first.art })) }];
+              },
+              open: async (id) => ({ title: await youtube.channel(id).then(() => "fine", (e) => "no: " + e.message) }),
+              play: (id) => { const [youtube, from, to] = id.split(":"); return { youtube, from: Number(from), to: Number(to) }; },
+            });)";
+        const auto a = made(about, code);
+        QVariantMap home;
+        QString error;
+        a->home([&](const QVariantMap &page, const QString &e) { home = page; error = e; });
+        QTRY_VERIFY_WITH_TIMEOUT(!home.isEmpty() || !error.isEmpty(), 30000);
+        QCOMPARE(error, QString());
+        const QVariantMap row = home["rows"].toList().value(0).toMap();
+        QCOMPARE(row["title"].toString(), QStringLiteral("7 1798000000"));
+        const QVariantMap second = row["videos"].toList().value(1).toMap();
+        QCOMPARE(second["title"].toString(), QStringLiteral("Pistons at Thunder"));
+        QCOMPARE(second["thumbUrl"].toString(), QStringLiteral("https://i.ytimg.com/vi/sg4bd04NB1I/hqdefault.jpg"));
+        // One look at the video for two questions, and none after a restart.
+        const QByteArray asked = contents(m_dir.filePath("asked"));
+        QCOMPARE(asked.count("watch?v=sg4bd04NB1I"), 1);
+        YouTubeSource again([] { return QStringLiteral("/nowhere"); });
+        QJsonValue known;
+        again.details("sg4bd04NB1I", [&](const QJsonValue &v, const QString &) { known = v; });
+        QTRY_COMPARE(known["chapters"].toArray().size(), 7);
+        // Its streams are for yt-dlp, and only that part is played.
+        QVariantMap streams;
+        a->resolve(second, false, [&](const QVariantMap &s, const QString &) { streams = s; });
+        QTRY_COMPARE_WITH_TIMEOUT(streams["page"].toString(), QStringLiteral("https://www.youtube.com/watch?v=sg4bd04NB1I"), 10000);
+        QCOMPARE(streams["from"].toDouble(), 200.0);
+        QCOMPARE(streams["to"].toDouble(), 381.0);
+        QVERIFY(!streams.contains("url"));
+        // Nothing but a channel's name gets as far as yt-dlp.
+        for (const char *odd : {"--exec=touch /tmp/x", "https://example.com/", "@a/../b", "UC", ""}) {
+            QString said;
+            a->page(QString::fromLatin1(odd), [&](const QVariantMap &p, const QString &) { said = p["title"].toString(); });
+            QTRY_VERIFY_WITH_TIMEOUT(!said.isEmpty(), 10000);
+            QVERIFY2(said.startsWith("no: "), odd);
+        }
+        QVERIFY(!contents(m_dir.filePath("asked")).contains("exec"));
+        // Without youtube.com among its sites it gets nothing.
+        const auto other = made(kGood, code);
+        QString why;
+        other->home([&](const QVariantMap &, const QString &e) { why = e; });
+        QTRY_VERIFY_WITH_TIMEOUT(why.contains("isn't in its sites"), 20000);
+        qunsetenv("REEL_FAKE_LOG");
+    }
+    // What it waits for from reely doesn't count as its own slowness.
+    void helpTakesItsTime()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        AppRunner r("test", "import { app, youtube } from \"reely\"; app({ home: async () => (await youtube.channel(\"@a\")).length });", {"youtube.com"});
+        Answer first;
+        r.setHelper([](const QJsonObject &, AppRunner::Reply reply) { reply(QJsonArray{1}, {}); });
+        wait(r, "home", {}, &first);
+        r.setTimes(700, 60000);
+        r.setHelper([&r](const QJsonObject &, AppRunner::Reply reply) { QTimer::singleShot(2000, &r, [reply] { reply(QJsonArray{1, 2, 3}, {}); }); });
+        Answer a;
+        wait(r, "home", {}, &a);
+        QCOMPARE(a.value.toInt(), 3);
+        // Stopped in between: the answer that comes later goes nowhere.
+        Answer b;
+        r.ask("home", {}, [&b](const QJsonValue &v, const QString &e) { b = {true, v, e}; });
+        QTest::qWait(300);
+        r.stop();
+        QVERIFY(b.there);
+        QTest::qWait(2200);
+        wait(r, "home", {}, &a);
+        QCOMPARE(a.value.toInt(), 3);
+    }
+    // The first page is there again after a restart, before anybody answers.
+    void homeIsKept()
+    {
+        QVariantList was;
+        {
+            VideoHub hub;
+            hub.addSource(made(kGood, "import { app, video } from \"reely\"; app({ home: () => [{ title: \"New\", items: [video({ id: \"1\", title: \"One\" })] }] });").release());
+            hub.setAppOn("harbour", true);
+            if (AppRunner::deno().isEmpty())
+                QSKIP("no Deno here");
+            hub.refresh("harbour");
+            QTRY_COMPARE_WITH_TIMEOUT(hub.homeRows("harbour").size(), 1, 30000);
+            was = hub.homeRows("harbour");
+        }
+        VideoHub hub;
+        hub.addSource(made(kGood).release());
+        QCOMPARE(hub.homeRows("harbour").size(), 1);
+        const auto first = [](const QVariantList &rows) { return rows.first().toMap()["videos"].toList().first().toMap(); };
+        for (const char *k : {"key", "id", "title", "watchUrl", "app"})
+            QCOMPARE(first(hub.homeRows("harbour"))[k], first(was)[k]);
+        hub.forget("harbour");
+        QCOMPARE(VideoHub().homeRows("harbour").size(), 0);
     }
 
     // The app that comes along, with a stand-in for its website.

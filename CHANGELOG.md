@@ -5,6 +5,21 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.39.0
+- The NBA app is new, and it now comes from the store. Every evening has its own
+  row, with a short recap of two or three minutes for each game. You can also
+  watch the whole evening in one video.
+- Below every picture you see who played, on which day and how long the video
+  is. The score is never shown.
+- If NBA was on your home screen, reely fetches the new app by itself after the
+  update, and puts it back in the same place. That can take a minute.
+- There is an NFL app in the store as well, with the highlights of every game,
+  week by week. You'll find it on the Apps page.
+- Apps from the store show what they had last time as soon as you open them,
+  also after a restart. Meanwhile they look for something new.
+- An app from the store can now show YouTube channels and play one part of a
+  video. It asks reely to do that, so it still can't run programs itself.
+
 ## 0.38.0
 - The app store is here. On the Apps page you'll find the apps you can add
   under "From the store". For now that's Old Films, and more will follow.

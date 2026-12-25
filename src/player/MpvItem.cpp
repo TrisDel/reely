@@ -271,9 +271,17 @@ void MpvItem::setPreferences(const QVariantMap &prefs)
     emit preferencesChanged();
 }
 
-void MpvItem::play(const QString &url, const QString &httpHeader, double startSeconds,
-                   const QVariantList &externalSubtitles, const QString &audioUrl, double hlsBitrate)
+double MpvItem::partLength(double file) const
 {
+    return qMax(0.0, (m_to > 0 && (file <= 0 || m_to < file) ? m_to : file) - m_from);
+}
+
+void MpvItem::play(const QString &url, const QString &httpHeader, double startSeconds,
+                   const QVariantList &externalSubtitles, const QString &audioUrl, double hlsBitrate,
+                   double from, double to)
+{
+    m_from = qMax(0.0, from);
+    m_to = to > m_from ? to : 0;
     mpv_set_property_string(m_h->mpv, "hls-bitrate", hlsBitrate > 0 ? QByteArray::number(qint64(hlsBitrate)).constData() : "max");
     m_externalSubs = externalSubtitles;
     m_tracksApplied = false;
@@ -311,8 +319,9 @@ void MpvItem::play(const QString &url, const QString &httpHeader, double startSe
     m_pendingAudio = audioUrl;
     m_addedExternalAudio = false;
 
-    const QByteArray start = startSeconds > 5 ? QByteArray::number(startSeconds, 'f', 1) : "none";
-    mpv_set_property_string(m_h->mpv, "start", start.constData());
+    const double at = m_from + (startSeconds > 5 ? startSeconds : 0);
+    mpv_set_property_string(m_h->mpv, "start", at > 0 ? QByteArray::number(at, 'f', 1).constData() : "none");
+    mpv_set_property_string(m_h->mpv, "end", m_to > 0 ? QByteArray::number(m_to, 'f', 1).constData() : "none");
     mpv_set_property_string(m_h->mpv, "pause", m_startPaused ? "yes" : "no");
 
     // The render context is created on the first frame this item renders.
@@ -465,8 +474,19 @@ double MpvItem::frameRate() const
         mpv_get_property(m_h->mpv, "estimated-vf-fps", MPV_FORMAT_DOUBLE, &fps);
     return fps > 0 ? fps : 0;
 }
-void MpvItem::seek(double s) { const QByteArray v = QByteArray::number(s); command({"seek", v.constData(), "relative"}); }
-void MpvItem::seekTo(double s) { const QByteArray v = QByteArray::number(qMax(0.0, s)); command({"seek", v.constData(), "absolute"}); }
+void MpvItem::seek(double s)
+{
+    if (m_from > 0 || m_to > 0)              // not out of its part
+        return seekTo(m_position + s);
+    const QByteArray v = QByteArray::number(s); command({"seek", v.constData(), "relative"});
+}
+void MpvItem::seekTo(double s)
+{
+    s = m_from + qMax(0.0, s);
+    if (m_to > 0)
+        s = qMin(s, m_to);
+    const QByteArray v = QByteArray::number(s); command({"seek", v.constData(), "absolute"});
+}
 void MpvItem::stop() { m_pendingUrl.clear(); command({"stop"}); }
 void MpvItem::cycleAudio() { command({"cycle", "aid"}); }
 void MpvItem::cycleSubtitles() { command({"cycle", "sid"}); }
@@ -600,8 +620,8 @@ void MpvItem::processEvents()
             if (p->format == MPV_FORMAT_NONE)
                 break; // property unavailable (e.g. no file loaded)
             switch (ev->reply_userdata) {
-            case ObsTimePos: m_position = *static_cast<double *>(p->data); emit positionChanged(); break;
-            case ObsDuration: m_duration = *static_cast<double *>(p->data); emit durationChanged(); break;
+            case ObsTimePos: m_position = qMax(0.0, *static_cast<double *>(p->data) - m_from); emit positionChanged(); break;
+            case ObsDuration: m_duration = partLength(*static_cast<double *>(p->data)); emit durationChanged(); break;
             case ObsPause: m_paused = *static_cast<int *>(p->data); emit pausedChanged(); break;
             case ObsBuffering: m_buffering = *static_cast<int *>(p->data); emit bufferingChanged(); break;
             }

@@ -68,6 +68,16 @@ private slots:
         AppShelf s;
         fill(s);
         QStringList gone;
+        {   // one the store still has to bring: its place waits for it
+            QSettings().setValue("home/order", QStringList{"tv", "games", "ball", "music"});
+            QSettings().setValue("home/removed", QStringList{});
+            AppShelf later;
+            fill(later, {"tv", "games", "music", "radio"});
+            later.move("music", 0);
+            QVERIFY(later.setOn("radio", false));
+            later.addApp("ball", "Ball", "", {{"key", "ball"}});
+            QCOMPARE(on(later), (QStringList{"music", "tv", "games", "ball"}));
+        }
         s.setErasable({"nba"}, [](const QString &) { return QVariantMap{{"later", 3}}; },
                       [&](const QString &key) { QVERIFY(!s.isOn(key)); gone << key; });
         for (const QVariant &a : s.all())

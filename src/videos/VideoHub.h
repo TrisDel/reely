@@ -44,6 +44,7 @@ public:
     void setPulled(const QString &app, bool pulled);
     static QString storePath();
     static QString cachePath();
+    static QString homesPath();
 
     QVariantList apps() const;
     QVariantList allApps() const;            // [{id, name, on}]
@@ -133,6 +134,7 @@ private:
     void save() const;
     void loadFeeds();
     void saveFeeds() const;
+    void saveHomes() const;                  // the first pages of the apps from outside
     void nextFeed();
     void remember(const QVariantList &videos);
     static QVariantMap clean(const QVariantMap &video);

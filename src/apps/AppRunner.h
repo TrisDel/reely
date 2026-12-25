@@ -2,6 +2,7 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
 #include <QProcess>
@@ -34,6 +35,11 @@ public:
     void forget();                            // and its folder goes
     void setBlocked(bool blocked);            // taken back by the store: it never starts
 
+    // What the app may ask of reely (youtube.channel(...) in apps/reely.ts):
+    // answered once, later. Its own answer may take as long as this does.
+    using Helper = std::function<void(const QJsonObject &wish, Reply reply)>;
+    void setHelper(Helper helper) { m_helper = std::move(helper); }
+
     bool running() const { return m_process != nullptr; }
     QStringList can() const { return m_can; }     // known once it has started
     static QString deno();                    // where it is, or ""
@@ -46,6 +52,7 @@ private:
     bool start();
     void read();
     void ended(const QString &why);
+    void help(const QJsonObject &wish);
 
     QString m_id;
     QByteArray m_code;
@@ -55,6 +62,8 @@ private:
     qsizetype m_logged = 0;
     QHash<int, Asked> m_asked;
     int m_last = 0;
+    Helper m_helper;
+    int m_helping = 0;                        // wishes still open
     int m_answerMs = 30000;
     bool m_blocked = false;
     QElapsedTimer m_clock;

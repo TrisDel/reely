@@ -35,9 +35,11 @@ export type App = {
   home: () => Row[] | Promise<Row[]>;
   search?: (text: string) => Card[] | Promise<Card[]>;
   open?: (id: string) => Page | Promise<Page>;
-  /** The film itself, https, from one of your sites. */
-  play?: (id: string) => { url: string } | Promise<{ url: string }>;
+  play?: (id: string) => Film | Promise<Film>;
 };
+/** What to play: the film itself (https, from one of your sites) or a
+ * YouTube video by its id. With from and to (seconds) only that part. */
+export type Film = ({ url: string } | { youtube: string }) & { from?: number; to?: number };
 
 type WithoutKind = Omit<Card, "kind">;
 /** A wide picture, 16:9. */
@@ -48,6 +50,19 @@ export const poster = (card: WithoutKind): Card => ({ kind: "poster", ...card })
 /** Something the person may read: throw new Say("This film isn't there any more"). */
 export class Say extends Error {}
 
+/** A video on YouTube. about: roughly when it was put there (seconds since 1970). */
+export type Tube = { id: string; title: string; art: string; seconds?: number; about?: number };
+export type Chapter = { title: string; from: number; to: number };
+/** YouTube, asked by reely itself: no key, no account. For apps with
+ * "youtube.com" in sites, and "reely": 2. */
+export const youtube = {
+  /** A channel's newest videos, without Shorts: "@NBA". Up to 300; more take longer. */
+  channel: (name: string, count = 30) => ask("channel", name, { count }) as Promise<Tube[]>,
+  /** One video: its chapters, and exactly when it was put there (at, seconds
+   * since 1970). A few seconds each, two at once; reely remembers them. */
+  video: (id: string) => ask("video", id) as Promise<{ title: string; seconds?: number; at?: number; chapters: Chapter[] }>,
+};
+
 let answers: App | undefined;
 export function app(a: App) { answers = a; }
 
@@ -56,6 +71,15 @@ const line = (o: unknown) => {
   const bytes = new TextEncoder().encode("\u001ereely " + JSON.stringify(o) + "\n");
   for (let at = 0; at < bytes.length;) at += Deno.stdout.writeSync(bytes.subarray(at));
 };
+// What the app asks of reely.
+const wishes = new Map<number, (o: { answer?: unknown; error?: string }) => void>();
+let wished = 0;
+const ask = (what: string, of: string, more = {}) =>
+  new Promise<unknown>((yes, no) => {
+    const want = ++wished;
+    wishes.set(want, (o) => o.error === undefined ? yes(o.answer) : no(new Say(o.error)));
+    line({ want, what, of, ...more });
+  });
 // What an app prints goes to reely's log.
 console.log = console.info = console.debug = console.error;
 addEventListener("unhandledrejection", (e) => { console.error(e.reason); e.preventDefault(); });
@@ -77,7 +101,12 @@ export async function serve() {
   for await (const part of Deno.stdin.readable.pipeThrough(new TextDecoderStream())) {
     const lines = (rest + part).split("\n");
     rest = lines.pop()!;
-    for (const l of lines) if (l) answer(JSON.parse(l));    // several at once
+    for (const l of lines) {
+      if (!l) continue;
+      const o = JSON.parse(l);
+      if (o.got === undefined) answer(o);    // several at once
+      else { wishes.get(o.got)?.(o); wishes.delete(o.got); }
+    }
   }
   Deno.exit(0);
 }

@@ -40,6 +40,10 @@ public:
     // The apps that are on the box already, into the hub (at start).
     void setHub(VideoHub *hub);
     static QString folder();                 // ~/.local/share/reely/apps
+    // An app that was part of reely and now lives in the store: a box that
+    // used it gets it from there by itself, in the same place on the home
+    // screen. Before anything reads the settings (main.cpp), once per app.
+    static void moveOut(const QString &key, const QStringList &sites, bool used);
 
     bool checking() const { return m_checking; }
     QString problem() const { return m_problem; }
@@ -78,6 +82,7 @@ private:
     void get(const QString &path, qint64 most, Done done);
     void verify(const QByteArray &list, const QByteArray &signature, std::function<void(bool)> done);
     bool take(const QByteArray &list, bool fresh);     // false: not a list we understand
+    bool waiting() const;                    // for one that was added, but isn't here yet
     void settle();                           // updates, icons, what was taken back
     void fetch(const Entry &entry, std::function<void(const QString &error)> done);
     void done(const QString &problem);

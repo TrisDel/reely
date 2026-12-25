@@ -177,8 +177,7 @@ bool AppShelf::setOn(const QString &key, bool on)
         m_removed << key;
         order.removeAll(key);
     }
-    m_order = order;
-    keep();
+    keep(order);
     emit switched(key, on);
     return true;
 }
@@ -210,8 +209,7 @@ void AppShelf::move(const QString &key, int to)
     if (from < 0 || from == to)
         return;
     order.move(from, to);
-    m_order = order;
-    keep();
+    keep(order);
 }
 
 void AppShelf::setOrder(const QStringList &keys)
@@ -223,12 +221,20 @@ void AppShelf::setOrder(const QStringList &keys)
             order << key;
     if (order == was)
         return;
-    m_order = order;
-    keep();
+    keep(order);
 }
 
-void AppShelf::keep()
+void AppShelf::keep(QStringList order)
 {
+    // One that isn't here (yet) keeps its place, behind what it was behind.
+    for (qsizetype i = 0; i < m_order.size(); ++i)
+        if (const QString &key = m_order.at(i); !has(key) && !order.contains(key)) {
+            qsizetype at = 0;
+            for (qsizetype before = i - 1; before >= 0 && at == 0; --before)
+                at = order.indexOf(m_order.at(before)) + 1;
+            order.insert(at, key);
+        }
+    m_order = order;
     QSettings s;
     s.setValue(QStringLiteral("home/order"), m_order);
     s.setValue(QStringLiteral("home/removed"), m_removed);

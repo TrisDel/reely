@@ -82,7 +82,7 @@ private:
     struct App { QString key, name, about; QVariantMap outside; };
     bool has(const QString &key) const;
     QStringList shown() const;                 // on the home screen, in order
-    void keep();
+    void keep(QStringList order);
 
     std::function<QVariantList()> m_offers;
     std::function<QVariantMap(const QString &)> m_note;

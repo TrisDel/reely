@@ -24,8 +24,7 @@ FocusScope {
     signal searchRequested(string text)   // everything at once
     signal menuRequested(string key, string name)   // hold OK on a tile
 
-    readonly property string nbaStatus: statusFor("nba")
-    readonly property string mlbStatus: statusFor("mlb")
+    readonly property string mlbStatus: sportStatus()
     readonly property bool gamesWorking: Games.setupState === "working"
     readonly property bool gamesNotSetUp: !Games.available && Games.canSetUp && !gamesWorking
     readonly property string gamesStatus: {
@@ -61,7 +60,7 @@ FocusScope {
     // time the highlights refreshed on returning here).
     function subFor(key) {
         return key === "tv" ? (Updater.supported && !Installer.live ? qsTr("Movies & Shows · hold OK for more")
-                                                                     : qsTr("Movies & Shows · hold OK to connect a phone")) : key === "nba" ? nbaStatus
+                                                                     : qsTr("Movies & Shows · hold OK to connect a phone"))
              : key === "mlb" ? mlbStatus : key === "install" ? installStatus
              : key === "music" ? (Music.active ? Music.title : qsTr("Your albums and playlists"))
              : key === "apps" ? (Shelf.all.some(a => a.on && (a.update || a.pulled)) ? qsTr("One of your apps needs your attention") : qsTr("Add, remove or move apps"))
@@ -75,16 +74,15 @@ FocusScope {
         return app && app.pulled ? qsTr("No longer available") : ""
     }
     function enabledFor(key) {
-        return key === "tv" || key === "apps" || key === "music" || key === "weather" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
+        return key === "tv" || key === "apps" || key === "music" || key === "weather" || key === "install" || key === "update" ? true
              : key === "mlb" ? Highlights.mlbEnabled
              : key !== "games" || Games.available || Games.canSetUp || gamesWorking
     }
 
-    function statusFor(sport) {
-        const enabled = sport === "nba" ? Highlights.nbaEnabled : Highlights.mlbEnabled
-        if (!enabled) return ""
+    function sportStatus() {
+        if (!Highlights.mlbEnabled) return ""
         if (!Highlights.available) return qsTr("yt-dlp not installed")
-        const m = sport === "nba" ? Highlights.nba : Highlights.mlb
+        const m = Highlights.mlb
         if (m.loading) return qsTr("Loading\u2026")
         return m.count > 0 ? qsTr("%1 games in the last days").arg(m.count)
                            : qsTr("No games in the last days")

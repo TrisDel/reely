@@ -22,6 +22,7 @@
 namespace {
 
 constexpr qsizetype kMaxLine = 4 * 1024 * 1024;      // an answer
+constexpr int kMaxWishes = 40;                        // open at once
 constexpr qsizetype kMaxLog = 64 * 1024;             // what it prints, per run
 
 QByteArray dataUrl(const QByteArray &code) { return "data:application/typescript;base64," + code.toBase64(); }
@@ -83,6 +84,8 @@ AppRunner::AppRunner(const QString &id, const QByteArray &code, const QStringLis
     connect(&m_idle, &QTimer::timeout, this, &AppRunner::stop);
     m_watch.setInterval(250);
     connect(&m_watch, &QTimer::timeout, this, [this] {
+        if (m_helping > 0)
+            return;                          // it waits for reely, not the other way round
         for (const Asked &a : std::as_const(m_asked))
             if (m_clock.elapsed() - a.at > m_answerMs) {
                 ended(QStringLiteral("it took too long to answer"));     // may be stuck: a new one next time
@@ -222,6 +225,12 @@ void AppRunner::read()
             m_can = can.toVariant().toStringList();
             continue;
         }
+        if (o.contains(QStringLiteral("want"))) {
+            help(o);
+            if (!m_process)
+                return;
+            continue;
+        }
         const Asked a = m_asked.take(o.value(QStringLiteral("id")).toInt());
         if (!a.reply)
             continue;
@@ -234,6 +243,36 @@ void AppRunner::read()
         if (!alive || !m_process)
             return;
     }
+}
+
+void AppRunner::help(const QJsonObject &wish)
+{
+    const QPointer<QProcess> asker(m_process);      // a new run doesn't get the old one's answers
+    const QJsonValue number = wish.value(QStringLiteral("want"));
+    const auto tell = [asker, number](const QJsonValue &answer, const QString &error) {
+        QJsonObject o{{"got", number}};
+        if (error.isEmpty())
+            o.insert(QStringLiteral("answer"), answer);
+        else
+            o.insert(QStringLiteral("error"), error);
+        if (asker)
+            asker->write(QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n');
+    };
+    if (!m_helper || m_helping >= kMaxWishes) {
+        tell({}, m_helper ? QStringLiteral("too many questions at once")
+                          : QStringLiteral("this app can't use YouTube: \"youtube.com\" isn't in its sites"));
+        return;
+    }
+    ++m_helping;
+    m_helper(wish, [self = QPointer<AppRunner>(this), asker, tell](const QJsonValue &answer, const QString &error) {
+        if (!self || !asker || self->m_process != asker)
+            return;
+        --self->m_helping;
+        for (Asked &a : self->m_asked)       // the clock starts again
+            a.at = self->m_clock.elapsed();
+        self->m_idle.start();
+        tell(answer, error);
+    });
 }
 
 void AppRunner::setBlocked(bool blocked)
@@ -260,6 +299,7 @@ void AppRunner::stop()
 {
     m_idle.stop();
     m_watch.stop();
+    m_helping = 0;
     if (m_process) {
         m_process->disconnect(this);
         m_process->kill();

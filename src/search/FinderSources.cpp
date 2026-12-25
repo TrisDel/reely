@@ -148,9 +148,6 @@ void addFinderSources(Finder *finder, LibraryClient *library, HighlightsProvider
     finder->addSource({QStringLiteral("tv"), QObject::tr("TV"), false, true,
                        [library, isOn] { return isOn(QStringLiteral("tv")) && library->backend() != nullptr; },
                        [library](const QString &text, const Reply &reply) { return findInLibrary(library, text, reply); }});
-    finder->addSource({QStringLiteral("nba"), QStringLiteral("NBA"), false, false,
-                       [highlights, isOn] { return isOn(QStringLiteral("nba")) && highlights->nbaEnabled(); },
-                       [highlights](const QString &text, const Reply &reply) { return findHighlights(highlights->nba(), text, reply); }});
     finder->addSource({QStringLiteral("mlb"), QStringLiteral("MLB"), false, false,
                        [highlights, isOn] { return isOn(QStringLiteral("mlb")) && highlights->mlbEnabled(); },
                        [highlights](const QString &text, const Reply &reply) { return findHighlights(highlights->mlb(), text, reply); }});

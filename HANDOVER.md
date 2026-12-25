@@ -545,7 +545,17 @@ suite is the safety net — run it before every image build.
   new reely release first.
 - Trying it out without GitHub: REEL_STORE (an address that ends in /) and
   REEL_STORE_KEY (a public key). tests/test_store.cpp does the same.
-- Next: YouTube, PeerTube, NBA and MLB move to the store. They need two things
-  an app can't do yet: channels to follow, and playing through yt-dlp.
+- NBA left the program in 0.39.0 and is in the store, together with NFL. A box
+  that used it gets it back by itself (AppStore::moveOut, called in main.cpp).
+  Its feed in HighlightsProvider is still there but switched off; remove it
+  together with MLB.
+- "reely": 2 in app.json (OutsideApp::kKit) means the app may use youtube.*
+  and from/to. reely runs yt-dlp for it (AppRunner::setHelper,
+  OutsideApp::help, YouTubeSource::details). tests/fake_ytdlp.py stands in for
+  yt-dlp, here and in reely-apps.
+- The NBA app cuts the "Nightly Recap" of the NBA's channel into its chapters.
+  Without chapters it shows the longer video of each game.
+- Next: MLB, YouTube and PeerTube move to the store. YouTube and PeerTube still
+  need channels that the owner picks and follows himself.
 - Texts: write whole, natural sentences, the way you would say them. The owner
   asked for that explicitly.

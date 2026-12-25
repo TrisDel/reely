@@ -6,8 +6,8 @@ see the [README](../README.md).
 
 A Jellyfin (and Plex) client for the TV, built to feel like an Apple TV: boots into an
 app launcher, works with a 7-button remote, and stays out of the way while
-you watch. The Jellyfin library is the main app; NBA and MLB highlights apps
-share the shelf.
+you watch. The Jellyfin library is the main app; MLB highlights and the
+other apps share the shelf.
 
 ## What works
 
@@ -73,7 +73,7 @@ share the shelf.
 - **Weather**: Open-Meteo's forecast for the places picked on the TV, asked
   again after ten minutes while it's on screen. Places are kept in reely.conf
   (`[weather]`).
-- **NBA & MLB highlights**: the last days' games from configured YouTube
+- **MLB highlights**: the last days' games from configured YouTube
   channels, listed per day as landscape shelves. Scores are never shown —
   every entry is "Team A vs Team B" (no final score, overtime or extra
   innings either). Only matchup-titled recaps make the list, not interviews,
@@ -81,6 +81,10 @@ share the shelf.
   Games are grouped by the US day they were played. Select plays the recap:
   yt-dlp resolves the stream (H.264 first, which every box decodes in
   hardware), mpv plays it like anything else.
+- **NBA and NFL**: apps from the store. The NBA's channel posts one video with
+  every game of the evening, and each game is a chapter in it; the app shows
+  every chapter as a short recap. The NFL app shows one video per game, in
+  rows by week. The score is never shown.
 - **Self-updating yt-dlp**: the highlights apps run on a reely-owned copy of
   yt-dlp, downloaded on first use (or during installation) and checked for
   updates every 15 minutes. YouTube also needs a JavaScript runtime: the
@@ -225,7 +229,7 @@ qml/
   Main.qml                  window, navigation stack, player overlay, toasts
   Theme.qml                 colours, sizes (1080p canvas, scales to 4K), key helpers
   LoginView / AppsHome / HomeView / DetailView / GridPage / PlayerView
-  HighlightsView            the NBA/MLB shelves
+  HighlightsView            the MLB shelves
   MediaRow / PosterCard / Backdrop / DetailButton / ActionMenu
   ServerPicker              the Jellyfin servers list (switch, add, remove)
   TrackPanel / Screensaver / AppIcon
@@ -361,7 +365,6 @@ mode=auto
 
 [highlights]
 # Where the apps' games come from (defaults shown).
-nbaUrl=https://www.youtube.com/@TheGametimeHighlights/videos
 mlbUrl=https://www.youtube.com/@MLB/videos
 # How many days back the listings go (default 3).
 days=3
@@ -372,7 +375,6 @@ updateMinutes=15
 minDurationSec=180
 # The channels post interviews, top-play shows and headlines next to their
 # recaps; only matchup-titled videos ("A vs B") make the list (default true).
-nbaRequireMatchup=true
 mlbRequireMatchup=true
 
 [music]

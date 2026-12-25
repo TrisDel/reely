@@ -158,7 +158,9 @@ private slots:
         {
             Box b;
             QVERIFY(look(b));
-            QCOMPARE(b.shelf.keys(), (QStringList{"tv", "harbour", "trains"}));
+            QStringList keys = b.shelf.keys();        // whichever picture was there first
+            keys.sort();
+            QCOMPARE(keys, (QStringList{"harbour", "trains", "tv"}));
             const QVariantMap c = b.card("harbour");
             QCOMPARE(c["on"].toBool(), false);
             QCOMPARE(c["by"].toString(), QStringLiteral("Sam"));
@@ -222,6 +224,39 @@ private slots:
         QVERIFY(publish({{"harbour", "1.1.1", {"c.example.org"}}}));   // fewer: no question
         QVERIFY(look(b));
         QTRY_COMPARE(b.version("harbour"), QStringLiteral("1.1.1"));
+    }
+
+    // NBA was part of reely and is an app of the store now.
+    void movedOut()
+    {
+        const auto start = [this](const QStringList &order, const QStringList &removed, bool used) {
+            init();
+            QSettings s;
+            if (!order.isEmpty())
+                s.setValue("home/order", order);
+            s.setValue("home/removed", removed);
+            s.setValue("store/checkedAt", QDateTime::currentDateTimeUtc());
+            AppStore::moveOut("harbour", {"archive.org"}, used);
+            AppStore::moveOut("harbour", {"archive.org"}, true);          // once
+        };
+        start({}, {}, true);
+        {
+            QVERIFY(publish({{"harbour", "1.0.0", {"archive.org"}}}));
+            Box b;
+            QTRY_VERIFY(b.shelf.isOn("harbour"));       // by itself
+            QStringList on;
+            for (const QVariant &v : b.shelf.all())
+                if (v.toMap()["on"].toBool())
+                    on << v.toMap()["key"].toString();
+            QCOMPARE(on.mid(0, 2), (QStringList{"tv", "harbour"}));
+        }
+        for (const bool used : {true, false}) {         // taken off, or never there: only in the store
+            start({"tv"}, used ? QStringList{"harbour"} : QStringList{}, used);
+            QVERIFY(publish({{"harbour", "1.0.0", {"archive.org"}}}));
+            Box b;
+            QTRY_VERIFY(!b.card("harbour").isEmpty());
+            QVERIFY(!b.shelf.isOn("harbour"));
+        }
     }
 
     void takenBack()

@@ -74,12 +74,10 @@ constexpr ConfigKey kConfigKeys[] = {
     {"display", "matchFrameRate", Kind::Bool, "true"},
     {"display", "switchDelayMs", Kind::Int, "2000", 0, 10000},
     {"display", "intro", Kind::Bool, "true"},
-    {"highlights", "nbaUrl", Kind::Url, "https://www.youtube.com/@TheGametimeHighlights/videos"},
     {"highlights", "mlbUrl", Kind::Url, "https://www.youtube.com/@MLB/videos"},
     {"highlights", "days", Kind::Int, "3", 1, 14},
     {"highlights", "updateMinutes", Kind::Int, "15", 0, 1440},
     {"highlights", "minDurationSec", Kind::Int, "180", 0, 3600},
-    {"highlights", "nbaRequireMatchup", Kind::Bool, "true"},
     {"highlights", "mlbRequireMatchup", Kind::Bool, "true"},
     {"web", "enabled", Kind::Bool, "true"},
     {"web", "port", Kind::Int, "8080", 1024, 65535},   // reely isn't root: no ports below 1024

@@ -67,6 +67,34 @@ QString AppStore::folder()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/apps");
 }
+void AppStore::moveOut(const QString &key, const QStringList &sites, bool used)
+{
+    QSettings s;
+    QStringList moved = s.value(QStringLiteral("store/movedOut")).toStringList();
+    if (moved.contains(key))
+        return;
+    s.setValue(QStringLiteral("store/movedOut"), moved << key);
+    if (!used || s.value(QStringLiteral("home/removed")).toStringList().contains(key))
+        return;                              // it's in the store for whoever wants it
+    QStringList added = s.value(QStringLiteral("videos/added")).toStringList(), order = s.value(QStringLiteral("home/order")).toStringList();
+    if (!added.contains(key))
+        s.setValue(QStringLiteral("videos/added"), added << key);
+    if (!order.contains(key)) {              // nobody moved anything: it was right after TV
+        if (order.isEmpty())
+            order << QStringLiteral("tv");
+        order.insert(order.indexOf(QStringLiteral("tv")) + 1, key);
+        s.setValue(QStringLiteral("home/order"), order);
+    }
+    s.setValue(QStringLiteral("store/sites/") + key, sites);
+    s.remove(QStringLiteral("store/checkedAt"));      // look today, whenever it looked last
+}
+
+bool AppStore::waiting() const
+{
+    const QStringList added = QSettings().value(QStringLiteral("videos/added")).toStringList();
+    return std::any_of(added.cbegin(), added.cend(), [this](const QString &key) { return !m_here.contains(key) && !m_pulled.contains(key); });
+}
+
 QString AppStore::cache()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/store");
@@ -128,7 +156,7 @@ void AppStore::setHub(VideoHub *hub)
         m_hub->addSource(a);
     }
     take(contents(cache() + QStringLiteral("/index.json")), false);     // as it was yesterday
-    QTimer::singleShot(qEnvironmentVariableIsSet("REEL_STORE") ? 0 : 60000, this, [this] { refresh(); });
+    QTimer::singleShot(qEnvironmentVariableIsSet("REEL_STORE") ? 0 : waiting() ? 3000 : 60000, this, [this] { refresh(waiting()); });
 }
 
 // ---------------------------------------------------------------------------
@@ -192,6 +220,8 @@ void AppStore::done(const QString &problem)
     if (!problem.isEmpty())
         qWarning("reely: store: %s", qPrintable(problem));
     m_problem = problem.isEmpty() ? QString() : tr("The store can't be reached right now. The apps you have keep working.");
+    if (!problem.isEmpty() && waiting())     // no network yet, right after starting
+        QTimer::singleShot(60000, this, [this] { refresh(true); });
     emit changed();
 }
 
@@ -234,7 +264,7 @@ bool AppStore::take(const QByteArray &list, bool fresh)
         const auto text = [&](const char *key) { return v[QLatin1String(key)].toString().simplified().left(300); };
         Entry e{text("id"), text("name").left(24), text("version"), text("about").left(60), text("more"), text("by").left(60), text("path"),
                 v[QStringLiteral("sites")].toVariant().toStringList(), v[QStringLiteral("files")].toObject().toVariantMap()};
-        if (v[QStringLiteral("reely")].toInt() != 1)
+        if (const int kit = v[QStringLiteral("reely")].toInt(); kit < 1 || kit > OutsideApp::kKit)
             continue;                        // made for a newer reely
         bool good = matches("[a-z][a-z0-9-]{1,30}", e.id) && !e.name.isEmpty() && matches("\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}", e.version)
             && e.path == QStringLiteral("apps/%1/%2").arg(e.id, e.version) && !e.sites.isEmpty() && e.sites.size() <= 10
@@ -279,9 +309,12 @@ void AppStore::settle()
         // A new version of what's here, or an app that was added on this
         // box before (a backup put back): in it comes.
         if (agreed && (m_here.contains(e.id) ? newer(e.version, m_here.value(e.id)) : on.contains(e.id)))
-            fetch(e, [id = e.id](const QString &error) {
-                if (!error.isEmpty())
-                    qWarning("reely: store: %s: %s", qPrintable(id), qPrintable(error));
+            fetch(e, [this, id = e.id](const QString &error) {
+                if (error.isEmpty())
+                    return;
+                qWarning("reely: store: %s: %s", qPrintable(id), qPrintable(error));
+                if (!m_here.contains(id))
+                    QTimer::singleShot(5 * 60000, this, [this] { settle(); });
             });
     }
 }

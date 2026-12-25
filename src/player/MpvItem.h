@@ -84,7 +84,11 @@ public:
     // apart); empty = the container carries audio itself.
     Q_INVOKABLE void play(const QString &url, const QString &httpHeader, double startSeconds,
                           const QVariantList &externalSubtitles = {}, const QString &audioUrl = {},
-                          double hlsBitrate = 0);     // of a playlist's versions, the best up to this (0: the best)
+                          double hlsBitrate = 0,      // of a playlist's versions, the best up to this (0: the best)
+                          double from = 0, double to = 0);
+    // from, to: only this part of the file (to 0: until its end). It's a film
+    // of its own then: startSeconds, position, duration and seeking count
+    // from where it begins.
     Q_INVOKABLE void setAudioTrack(int id);
     Q_INVOKABLE void setSubtitleTrack(int id); // 0 = off
     // The viewer picked a track (track panel): select it and remember it.
@@ -151,6 +155,8 @@ private:
     QString m_memoryKey;
     QString m_title;
     QString m_artwork;
+    double partLength(double file) const;
+    double m_from = 0, m_to = 0;
     QString m_itemId, m_webPage;
     bool m_buffering = false;
     bool m_hasFrame = false;

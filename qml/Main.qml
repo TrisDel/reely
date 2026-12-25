@@ -651,8 +651,7 @@ ApplicationWindow {
             onOpenMusic: stack.push(musicPage)
             onOpenWeather: stack.push(weatherPage)
             onOpenHighlights: sport => stack.push(highlightsPage, {
-                title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),
-                model: sport === "nba" ? Highlights.nba : Highlights.mlb
+                title: qsTr("MLB Highlights"), model: Highlights.mlb
             })
         }
     }

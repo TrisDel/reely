@@ -40,7 +40,7 @@ more. Keep the apps you like on your home screen and take the others off.
 | 🔎 **Search everything** | One search over films, shows, videos, music and games, on the TV or the phone. |
 | 📱 **Your phone as a remote** | Scan a QR code on the TV and your phone becomes the remote, with a keyboard for search. |
 | 🎵 **Your music** | Albums, artists and playlists from the same server, with covers and an equalizer, while you browse on. |
-| 🏀 **Sports highlights** | NBA and MLB game recaps from the last few days, without spoiling the score. |
+| 🏀 **Sports highlights** | Short NBA recaps, NFL highlights and MLB games, without spoiling the score. |
 | 💻 **Watch it elsewhere** | Take a film along to your phone or laptop at the same second, and back to the TV. In the browser, nothing to install. |
 | 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, for up to four players. Plug in a PlayStation, Xbox or Switch controller, or use your phones. |
 | 🌄 **A screensaver worth looking at** | Your own artwork drifting by, or your own aerial clips, with the time in the corner. |
@@ -56,13 +56,14 @@ more. Keep the apps you like on your home screen and take the others off.
 | **Weather** | Now, the next hours and the coming days |
 | **YouTube** | Search and follow channels, no account needed |
 | **PeerTube** | Videos from independent sites, no ads |
-| **NBA** and **MLB** | Recaps of the last few days' games |
+| **MLB** | Recaps of the last few days' games |
+| **NBA** and **NFL** *(from the store)* | Short recaps of every game, evening by evening or week by week |
 | **Old Films** | Films up to 1930 from the Internet Archive, free to watch. You can add it from the store |
 
 You can add, remove and move apps with the **Apps** tile, or by holding **OK**
 on any tile. When you remove an app from the home screen, everything you saved
 in it is kept, so you can add it back later. You can also remove YouTube,
-PeerTube, NBA, MLB and the apps from the store **completely**, together with
+PeerTube, MLB and the apps from the store **completely**, together with
 everything you saved in them.
 
 ### The store

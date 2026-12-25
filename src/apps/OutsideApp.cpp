@@ -1,6 +1,7 @@
 #include "OutsideApp.h"
 
 #include "AppRunner.h"
+#include "videos/YouTubeSource.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -12,7 +13,9 @@
 
 namespace {
 
-constexpr int kRows = 20, kCards = 60;
+constexpr int kRows = 20, kCards = 60, kChannel = 300;
+const QString kYouTube = QStringLiteral("youtube.com");
+QPointer<YouTubeSource> theYouTube;
 
 bool matches(const char *pattern, const QString &text)
 {
@@ -74,8 +77,8 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
         return no(QStringLiteral("app.json: id has to be small letters, digits and dashes"));
     if (a->m_name.isEmpty())
         return no(QStringLiteral("app.json: name is missing"));
-    if (o.value(QStringLiteral("reely")).toInt() != 1)
-        return no(QStringLiteral("app.json: made for another reely (\"reely\": 1 is this one)"));
+    if (const int kit = o.value(QStringLiteral("reely")).toInt(); kit < 1 || kit > kKit)
+        return no(QStringLiteral("app.json: made for another reely (\"reely\": 1 to %1 is this one)").arg(kKit));
     for (const QJsonValue &v : o.value(QStringLiteral("sites")).toArray()) {
         if (!siteOk(v.toString()))
             return no(QStringLiteral("app.json: \"%1\" is no website's name").arg(v.toString()));
@@ -84,7 +87,39 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
     if (a->m_sites.isEmpty() || a->m_sites.size() > 10)
         return no(QStringLiteral("app.json: sites has to name one to ten websites"));
     a->m_runner = new AppRunner(a->m_id, code, a->m_sites, a.get());
+    if (a->m_sites.contains(kYouTube))
+        a->m_runner->setHelper([app = a.get()](const QJsonObject &wish, AppRunner::Reply reply) { app->help(wish, std::move(reply)); });
     return a.release();
+}
+
+void OutsideApp::setYouTube(YouTubeSource *youtube) { theYouTube = youtube; }
+
+// Only these two, and only for what is a channel's or a video's name.
+void OutsideApp::help(const QJsonObject &wish, std::function<void(const QJsonValue &, const QString &)> reply)
+{
+    const QString what = wish.value(QStringLiteral("what")).toString(), of = wish.value(QStringLiteral("of")).toString();
+    if (!theYouTube)
+        return reply({}, QStringLiteral("there's no YouTube on this box"));
+    if (what == QLatin1String("channel") && theYouTube->channelIdOk(of)) {
+        theYouTube->channel(of, qBound(1, wish.value(QStringLiteral("count")).toInt(30), kChannel), [reply](const QVariantList &videos, const QString &error) {
+            QJsonArray out;
+            for (const QVariant &v : videos) {
+                const QVariantMap m = v.toMap();
+                QJsonObject o{{"id", m.value(QStringLiteral("id")).toString()}, {"title", m.value(QStringLiteral("title")).toString()},
+                              {"art", m.value(QStringLiteral("thumbUrl")).toString()}};
+                if (const int seconds = m.value(QStringLiteral("durationSec")).toInt(); seconds > 0)
+                    o.insert(QStringLiteral("seconds"), seconds);
+                if (const qint64 at = m.value(QStringLiteral("timestamp")).toLongLong(); at > 0)
+                    o.insert(QStringLiteral("about"), at);
+                out.append(o);
+            }
+            reply(out, error);
+        });
+        return;
+    }
+    if (what == QLatin1String("video") && YouTubeSource::videoIdOk(of))
+        return theYouTube->details(of, reply);
+    reply({}, QStringLiteral("\"%1\" is no channel (\"@name\") or video").arg(of.left(80)));
 }
 
 QVariantMap OutsideApp::about() const
@@ -125,6 +160,9 @@ QString OutsideApp::address(const QJsonValue &v) const
     for (const QString &site : m_sites)
         if (url.host() == site || url.host().endsWith(QLatin1Char('.') + site))
             return url.toString(QUrl::FullyEncoded);
+    // YouTube keeps its pictures somewhere else.
+    if (m_sites.contains(kYouTube) && url.host() == QLatin1String("i.ytimg.com"))
+        return url.toString(QUrl::FullyEncoded);
     return {};
 }
 
@@ -216,11 +254,23 @@ bool OutsideApp::resolve(const QVariantMap &video, bool simple, StreamReply repl
 {
     Q_UNUSED(simple)
     m_runner->ask(QStringLiteral("play"), video.value(QStringLiteral("id")).toString(), [this, reply](const QJsonValue &a, const QString &error) {
+        // A part of it: from here to there, in seconds.
+        const double from = qBound(0.0, a[QStringLiteral("from")].toDouble(), 1e6), to = qBound(0.0, a[QStringLiteral("to")].toDouble(), 1e6);
+        QVariantMap streams{{"from", from}, {"to", to > from ? to : 0.0}};
+        // On YouTube: where its streams are is for reely's yt-dlp to find.
+        if (const QString id = a[QStringLiteral("youtube")].toString(); m_sites.contains(kYouTube) && YouTubeSource::videoIdOk(id)) {
+            streams.insert(QStringLiteral("page"), QStringLiteral("https://www.youtube.com/watch?v=") + id);
+            reply(streams, {});
+            return;
+        }
         const QString url = address(a[QStringLiteral("url")]);
-        if (url.isEmpty())
+        if (url.isEmpty()) {
             reply({}, silent(error));
-        else
-            reply({{"url", standIn(url)}, {"audioUrl", QString()}}, {});
+            return;
+        }
+        streams.insert(QStringLiteral("url"), standIn(url));
+        streams.insert(QStringLiteral("audioUrl"), QString());
+        reply(streams, {});
     });
     return true;
 }

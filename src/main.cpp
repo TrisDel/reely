@@ -1,6 +1,8 @@
 #include <QSet>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QStandardPaths>
+#include <QFile>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTimer>
@@ -18,6 +20,7 @@
 #include "music/MusicPlayer.h"
 #include "weather/Weather.h"
 #include "apps/AppStore.h"
+#include "apps/OutsideApp.h"
 #include "videos/VideoHub.h"
 #include "search/Finder.h"
 #include "ui/AppShelf.h"
@@ -62,6 +65,11 @@ int main(int argc, char *argv[])
         QGuiApplication::setOverrideCursor(Qt::BlankCursor);
 
     DiskCacheNamFactory namFactory; // must outlive the engine
+    // The NBA app moved to the store in 0.39. It listed its games on every
+    // start, so a box that had it on the home screen has that list.
+    const QString nbaList = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/highlights-nba.json");
+    AppStore::moveOut(QStringLiteral("nba"), {QStringLiteral("youtube.com")}, QFile::exists(nbaList));
+    QFile::remove(nbaList);
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
 
@@ -127,7 +135,10 @@ int main(int argc, char *argv[])
     // The video apps: each is a source; the rest is shared (VideoHub).
     auto *highlights = engine.singletonInstance<HighlightsProvider *>("Reely", "Highlights");
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");
-    videos->addSource(new YouTubeSource([highlights] { return highlights->program(); }));
+    auto *youtube = new YouTubeSource([highlights] { return highlights->program(); });
+    videos->addSource(youtube);
+    OutsideApp::setYouTube(youtube);         // for the apps from the store that show channels
+    highlights->setFeedOn(QStringLiteral("nba"), false);      // that one is in the store now
     videos->addSource(new PeerTubeSource);
     // Apps from outside reely's own code: what's here already, and the store.
     auto *store = engine.singletonInstance<AppStore *>("Reely", "Store");
@@ -136,7 +147,6 @@ int main(int argc, char *argv[])
     auto *shelf = engine.singletonInstance<AppShelf *>("Reely", "Shelf");
     const auto tr = [](const char *text) { return QCoreApplication::translate("Apps", text); };
     shelf->addApp(QStringLiteral("tv"), QStringLiteral("TV"), tr("Movies and shows"));
-    shelf->addApp(QStringLiteral("nba"), QStringLiteral("NBA"), tr("Game recaps"));
     shelf->addApp(QStringLiteral("mlb"), QStringLiteral("MLB"), tr("Game recaps"));
     shelf->addApp(QStringLiteral("games"), tr("Games"), tr("Retro consoles"));
     // A video app can be switched on the web page too: the two keep in step.
@@ -169,7 +179,7 @@ int main(int argc, char *argv[])
     for (const QString &key : shelf->removed())
         highlights->setFeedOn(key, false);
     // TV, Games, Music and Weather belong to reely; the others can go for good.
-    QStringList erasable{QStringLiteral("nba"), QStringLiteral("mlb")};
+    QStringList erasable{QStringLiteral("mlb")};
     for (const QVariant &v : videos->allApps())
         erasable << v.toMap().value(QStringLiteral("id")).toString();
     shelf->setErasable(erasable, [videos](const QString &key) { return videos->kept(key); },
