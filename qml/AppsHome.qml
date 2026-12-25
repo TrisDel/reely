@@ -19,6 +19,7 @@ FocusScope {
     signal openInstall()
     signal openUpdate()
     signal openVideos(string app)  // YouTube, ...
+    signal openMusic()
     signal connectRequested()      // hold OK on the TV tile: phone sign-in
 
     readonly property string nbaStatus: statusFor("nba")
@@ -60,11 +61,12 @@ FocusScope {
         return key === "tv" ? (Updater.supported && !Installer.live ? qsTr("Movies & Shows · hold OK for more")
                                                                      : qsTr("Movies & Shows · hold OK to connect a phone")) : key === "nba" ? nbaStatus
              : key === "mlb" ? mlbStatus : key === "install" ? installStatus
+             : key === "music" ? (Music.active ? Music.title : qsTr("Your albums and playlists"))
              : key === "update" ? updateStatus : key === "games" ? gamesStatus
              : qsTr("Search, and new from your channels")
     }
     function enabledFor(key) {
-        return key === "tv" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
+        return key === "tv" || key === "music" || key === "install" || key === "update" ? true : key === "nba" ? Highlights.nbaEnabled
              : key === "mlb" ? Highlights.mlbEnabled
              : key !== "games" || Games.available || Games.canSetUp || gamesWorking
     }
@@ -110,6 +112,7 @@ FocusScope {
         { key: "mlb", name: "MLB" },
         { key: "games", name: "Games" },
     ].concat(Videos.apps.map(a => ({ key: a.id, name: a.name, video: true })))
+     .concat([{ key: "music", name: qsTr("Music") }])
      .concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
      .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
     // A tile coming or going (Update, a video app switched off on the
@@ -263,6 +266,7 @@ FocusScope {
                 root.openVideos(app.key)
             } else if (Theme.isSelect(event.key) && root.enabledFor(app.key)) {
                 if (app.key === "tv") root.openTv()
+                else if (app.key === "music") root.openMusic()
                 else if (app.key === "install") root.openInstall()
                 else if (app.key === "update") root.openUpdate()
                 else if (app.key === "games") {

@@ -237,6 +237,8 @@
   .wide.danger { background: var(--bad); color: #1b0f0d; }
   .failed { border-radius: 14px; padding: 12px 14px; background: rgba(255,159,143,.1); color: var(--bad); font-size: 14px; line-height: 1.45; }
   /* ---- playing along: the phone as a game controller ---- */
+  .song { flex: none; width: 40px; height: 40px; border-radius: 20px; border: 0; background: transparent; color: var(--text, #ebe6dd); display: grid; place-items: center; }
+  .song[hidden] { display: none; }
   #playAlong { height: 36px; padding: 0 14px; border-radius: 18px; border: 0; background: var(--accent); color: var(--on-accent);
                font-size: 14px; font-weight: 700; flex-shrink: 0; }
   .slot { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 0 16px; font-size: 15px; }
@@ -382,6 +384,8 @@
       <div class="bar" id="nowBar" hidden><div id="nowFill"></div></div>
     </div>
     <div id="nowTime"></div>
+    <button class="song" id="songPrev" aria-label="Previous song" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M20 5v14l-9-7zM4 5h3v14H4z"></path></svg></button>
+    <button class="song" id="songNext" aria-label="Next song" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 5v14l9-7zM17 5h3v14h-3z"></path></svg></button>
     <button id="playAlong" hidden>Play along</button>
   </section>
 
@@ -863,6 +867,7 @@ function showState(st) {
   $("nowFill").style.width = p && p.duration ? Math.min(100, 100 * p.position / p.duration) + "%" : "0"
   $("nowTime").textContent = p ? (p.duration ? fmt(p.position) + " / " + fmt(p.duration) : fmt(p.position)) : ""
   $("nowIcon").setAttribute("d", p && !p.paused ? "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" : "M8 5.5v13l10.5-6.5z")
+  $("songPrev").hidden = $("songNext").hidden = !(p && p.music)
   showGame(st.game || null)
   showSearch(st.search || null)
 }
@@ -896,6 +901,12 @@ async function poll() {
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll() })
 
+for (const [id, action] of [["songPrev", "previous"], ["songNext", "next"]])
+  $(id).addEventListener("click", () => {
+    buzz(8)
+    send("/api/remote/player", { action })
+    clearTimeout(pollTimer); pollTimer = setTimeout(poll, 400)
+  })
 $("mute").addEventListener("click", () => {
   muted = !muted
   showVolume()

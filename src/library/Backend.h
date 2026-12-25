@@ -97,6 +97,13 @@ public:
     virtual void reportStopped(const QString &id, double seconds, std::function<void()> done) = 0;
     virtual void setPlaying(const QString &id, const QVariantMap &info) { Q_UNUSED(id) Q_UNUSED(info) }
 
+    // ---- Music ----------------------------------------------------------------
+    // Music lists, as MusicPlayer describes them. kind: albums, artists,
+    // songs, playlists, played, added (albums); with an id: album, playlist,
+    // artist-songs (tracks), artist (albums); with a text: search-artist,
+    // search-album, search-track. ok: the server answered.
+    virtual void music(const QString &kind, const QString &id, std::function<void(QVariantList items, bool ok)> done) = 0;
+
     // ---- The account --------------------------------------------------------
     // Is the server there right now, and what does it call itself.
     virtual void check(std::function<void(bool online, QString name)> done) = 0;

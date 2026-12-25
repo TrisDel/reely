@@ -5,6 +5,24 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.27.0
+reely's own music player.
+- **Music** on the home screen: the music on your Plex or Jellyfin server, by
+  albums, artists, songs and playlists, with search (your phone types too).
+  Hold OK on anything for play next, add to queue, go to album or artist.
+- Songs follow each other without a gap, with a queue, shuffle and repeat.
+  The music plays on while you browse, small in the corner; a film, video or
+  game stops it.
+- The page of what's playing: the cover, and an equalizer that moves with the
+  music. Press Up for a big one. The screensaver shows both while music plays.
+- Covers your server doesn't have are looked up at MusicBrainz and its Cover
+  Art Archive (free, no account; only the artist's and album's names are
+  sent) and kept on the box. `[music] findCovers=false` in reely.conf turns
+  that off.
+- On the phone: the song and its cover, with buttons for the previous and
+  the next one.
+- Every app has its own colour on the home screen: easier to tell apart.
+
 ## 0.26.4
 - YouTube's tile is a film reel now, in the style of the TV and Games tiles.
 

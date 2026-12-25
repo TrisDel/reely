@@ -106,6 +106,57 @@ ApplicationWindow {
         actionMenu.open(video.title, actions)
     }
 
+    // ---- Music ---------------------------------------------------------------
+    // The remote's play, stop and skip buttons, on any page that has no use
+    // for them itself.
+    function musicKey(key) {
+        if (Theme.isPlayPause(key)) Music.togglePause()
+        else if (Theme.isStop(key)) Music.stop()
+        else if (key === Qt.Key_MediaNext) Music.next()
+        else if (key === Qt.Key_MediaPrevious) Music.previous()
+        else return false
+        return true
+    }
+    function openMusicNow() {
+        if (stack.currentItem && stack.currentItem.objectName !== "musicNow") stack.push(musicNowPage)
+    }
+    // Hold OK on a song, album, artist or playlist.
+    function showMusicActions(item, list, index) {
+        if (!item || !item.id) return
+        const page = stack.currentItem, track = item.kind === "track"
+        const actions = []
+        if (page.objectName !== "musicNow") {
+            actions.push({ label: qsTr("Play"), run: () => {
+                if (track && list) Music.play(list, index); else Music.playAll(item, "play")
+                win.openMusicNow()
+            } })
+            if (!track) actions.push({ label: qsTr("Shuffle"), run: () => { Music.playAll(item, "shuffle"); win.openMusicNow() } })
+            if (Music.active) {
+                actions.push({ label: qsTr("Play next"), run: () => { Music.playAll(item, "next"); toast.show(qsTr("Playing next: %1").arg(item.title)) } })
+                actions.push({ label: qsTr("Add to queue"), run: () => { Music.playAll(item, "last"); toast.show(qsTr("In the queue: %1").arg(item.title)) } })
+            }
+        }
+        const here = id => page.item && page.item.id === id
+        if (track && item.albumId && !here(item.albumId))
+            actions.push({ label: qsTr("Go to album"), run: () => stack.push(musicPage, { page: "album", item: {
+                kind: "album", id: item.albumId, title: item.album, artist: item.albumArtist || item.artist, artUrl: item.artUrl } }) })
+        if (item.kind !== "artist" && item.artistId && !here(item.artistId))
+            actions.push({ label: qsTr("Go to artist"), run: () => stack.push(musicPage, { page: "artist", item: {
+                kind: "artist", id: item.artistId, title: item.albumArtist || item.artist } }) })
+        if (page.objectName === "musicNow") actions.push({ label: qsTr("Stop the music"), run: () => Music.stop() })
+        if (actions.length > 0) actionMenu.open(item.title, actions)
+    }
+    Connections {
+        target: Music
+        function onFailed(message) { toast.show(message) }
+        function onActiveChanged() {   // the queue is over
+            if (!Music.active && stack.currentItem && stack.currentItem.objectName === "musicNow") stack.pop()
+        }
+    }
+    // A film, video or game has its own sound.
+    Connections { target: player; function onShowingChanged() { if (player.showing) Music.stop() } }
+    Connections { target: Games; function onRunningChanged() { if (Games.running) Music.stop() } }
+
     // Gives focus back to whatever is in charge: an open menu, the player, or
     // the current page. Pages remember which of their own parts had focus.
     // (Used after overlays close. Never relies on a remembered item: it may
@@ -207,7 +258,7 @@ ApplicationWindow {
     Binding {
         target: Power
         property: "busy"
-        value: (player.showing && !player.paused) || Games.running || Installer.state === "working"
+        value: (player.showing && !player.paused) || Music.playing || Games.running || Installer.state === "working"
                || Updater.state === "working"
     }
     // The last minute: any button keeps the box on.
@@ -270,6 +321,7 @@ ApplicationWindow {
         function onAboutToShutDown() {
             win.shuttingDown = true
             if (player.showing) player.stop()
+            Music.stop()
         }
         function onShutDownFailed() {
             win.shuttingDown = false
@@ -333,7 +385,9 @@ ApplicationWindow {
 
         // Keys no page handled.
         Keys.onPressed: event => {
-            if (Theme.isHome(event.key)) {
+            if (Music.active && win.musicKey(event.key)) {
+                event.accepted = true
+            } else if (Theme.isHome(event.key)) {
                 win.goHome()
                 event.accepted = true
             } else if (Theme.isBack(event.key) && stack.depth > 1) {
@@ -399,6 +453,7 @@ ApplicationWindow {
             onConnectRequested: win.showTvMenu()
             onOpenUpdate: stack.push(updatePage)
             onOpenVideos: app => stack.push(videosPage, { app: app })
+            onOpenMusic: stack.push(musicPage)
             onOpenHighlights: sport => stack.push(highlightsPage, {
                 title: sport === "nba" ? qsTr("NBA Highlights") : qsTr("MLB Highlights"),
                 model: sport === "nba" ? Highlights.nba : Highlights.mlb
@@ -445,6 +500,21 @@ ApplicationWindow {
             onActionsRequested: video => win.showVideoActions(video)
             onSearchRequested: stack.push(videoSearchPage, { app: app })
             onPageRequested: page => stack.push(videosPage, { app: app, page: page })
+        }
+    }
+    Component {
+        id: musicPage
+        MusicView {
+            onPageRequested: (page, item) => stack.push(musicPage, { page: page, item: item })
+            onNowRequested: win.openMusicNow()
+            onActionsRequested: (item, list, index) => win.showMusicActions(item, list, index)
+        }
+    }
+    Component {
+        id: musicNowPage
+        MusicNowView {
+            onQueueRequested: stack.push(musicPage, { page: "queue" })
+            onActionsRequested: item => win.showMusicActions(item, null, 0)
         }
     }
     Component {
@@ -523,6 +593,60 @@ ApplicationWindow {
             } else {
                 win.playVideo(video, false)
             }
+        }
+    }
+
+    // What plays, small in the corner while browsing.
+    Rectangle {
+        id: miniBar
+        readonly property var page: stack.currentItem
+        readonly property bool wanted: Music.active && !player.showing && page && page.objectName !== "musicNow"
+        anchors { right: parent.right; bottom: parent.bottom; margins: 40 * Theme.s }
+        width: 500 * Theme.s
+        height: 100 * Theme.s
+        radius: 22 * Theme.s
+        color: "#f2202329"
+        z: 40
+        opacity: wanted ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.normal } }
+        MusicCover {
+            id: miniCover
+            x: 12 * Theme.s
+            anchors.verticalCenter: parent.verticalCenter
+            width: 76 * Theme.s; height: width; radius: 12 * Theme.s
+            pixels: 160
+            item: miniBar.visible ? Music.track : null
+        }
+        Column {
+            anchors { left: miniCover.right; leftMargin: 20 * Theme.s; right: miniIcon.left; rightMargin: 16 * Theme.s; verticalCenter: parent.verticalCenter }
+            Text {
+                width: parent.width
+                text: Music.track.title || ""
+                textFormat: Text.PlainText
+                color: Theme.text; elide: Text.ElideRight
+                font.pixelSize: 26 * Theme.s; font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width
+                text: Music.track.artist || ""
+                textFormat: Text.PlainText
+                color: Theme.textDim; elide: Text.ElideRight
+                font.pixelSize: 21 * Theme.s
+            }
+        }
+        MusicIcon {
+            id: miniIcon
+            anchors { right: parent.right; rightMargin: 24 * Theme.s; verticalCenter: parent.verticalCenter }
+            width: Math.round(30 * Theme.s); height: width
+            kind: Music.paused ? "pause" : "note"
+            color: Theme.accent
+        }
+        Rectangle {
+            anchors { left: miniCover.right; leftMargin: 20 * Theme.s; bottom: parent.bottom; bottomMargin: 9 * Theme.s }
+            width: (parent.width - miniCover.width - 56 * Theme.s) * (Music.duration > 0 ? Math.min(1, Music.position / Music.duration) : 0)
+            height: 3 * Theme.s
+            color: Theme.accent
         }
     }
 

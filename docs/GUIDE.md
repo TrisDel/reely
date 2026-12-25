@@ -64,6 +64,12 @@ share the shelf.
   TV (your Jellyfin library, or sign-in when there's no session yet) and one
   tile per highlights app. Focus enlarges the icon with a soft shadow; the
   app's name and status sit underneath.
+- **Music**: reely's own player for the music on the Plex or Jellyfin server
+  in use. A second libmpv without a picture, gapless, with a queue; songs
+  half heard count as played on the server. The equalizer comes from a
+  third, silent one that decodes the song ahead. Missing covers come from
+  MusicBrainz and the Cover Art Archive and are kept in
+  `~/.local/share/reely/covers`.
 - **NBA & MLB highlights**: the last days' games from configured YouTube
   channels, listed per day as landscape shelves. Scores are never shown —
   every entry is "Team A vs Team B" (no final score, overtime or extra
@@ -131,7 +137,7 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `POST /api/remote/pair` | `{"code"}` from the TV's QR code (or the password) → the phone's token |
 | `GET /api/remote/state` | volume, what's playing (with its tracks and a picture key), the TV's search |
 | `POST /api/remote/key`, `/text`, `/volume`, `/open` | as the web remote |
-| `POST /api/remote/player` | `{"action": "pause"/"play"/"toggle"/"stop"}`, `{"action": "seek", "position" or "delta"}`, `{"action": "audio"/"subtitles", "id"}` |
+| `POST /api/remote/player` | `{"action": "pause"/"play"/"toggle"/"stop"}` (music also `"next"`/`"previous"`), `{"action": "seek", "position" or "delta"}`, `{"action": "audio"/"subtitles", "id"}` |
 | `GET /api/remote/artwork` | the playing item's picture |
 | `GET /api/update`, `POST /api/update/check`, `/install`, `/restart` | updates (below) |
 | `POST /api/power/shutdown` | switch the box off (what plays stops first; not while updating) |
@@ -323,6 +329,9 @@ minDurationSec=180
 # recaps; only matchup-titled videos ("A vs B") make the list (default true).
 nbaRequireMatchup=true
 mlbRequireMatchup=true
+
+[music]
+findCovers=true          # look up covers the server doesn't have
 
 [web]
 # The phone remote and settings page (default on): open http://reely:8080 on

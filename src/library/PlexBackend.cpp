@@ -719,3 +719,116 @@ void PlexBackend::tryAddresses(QStringList left, std::function<void(bool, QStrin
         self->tryAddresses(left, done);
     }, /*quiet=*/true, 4000);
 }
+
+// ---------------------------------------------------------------------------
+// Music
+
+namespace {
+
+QVariantMap musicFrom(const QJsonObject &m, const QString &server, const QString &token)
+{
+    const QString type = m.value("type").toString();
+    auto str = [&](const char *key) { return m.value(QLatin1String(key)).toString(); };
+    auto id = [&](const char *key) { return m.value(QLatin1String(key)).toVariant().toString(); };
+    QVariantMap out{{"kind", type}, {"id", id("ratingKey")}, {"title", str("title")}, {"year", m.value("year").toInt()},
+                    {"count", m.value("leafCount").toInt()}};
+    QString art = str("thumb");
+    if (type == QLatin1String("album")) {
+        out.insert("artist", str("parentTitle"));
+        out.insert("artistId", id("parentRatingKey"));
+    } else if (type == QLatin1String("track")) {
+        const QString part = m.value("Media").toArray().first().toObject().value("Part").toArray().first().toObject()
+                                 .value("key").toString();
+        out.insert("artist", str("originalTitle").isEmpty() ? str("grandparentTitle") : str("originalTitle"));
+        out.insert("albumArtist", str("grandparentTitle"));
+        out.insert("artistId", id("grandparentRatingKey"));
+        out.insert("album", str("parentTitle"));
+        out.insert("albumId", id("parentRatingKey"));
+        out.insert("index", m.value("index").toInt());
+        out.insert("disc", m.value("parentIndex").toInt(1));
+        out.insert("durationSec", m.value("duration").toDouble() / kMs);
+        out.insert("url", part.isEmpty() ? QString() : server + part);
+        if (!str("parentThumb").isEmpty())
+            art = str("parentThumb");
+    } else if (type == QLatin1String("playlist")) {
+        art = str("composite");
+    }
+    out.insert("artUrl", image(server, token, art, 500, 500));
+    return out;
+}
+
+} // namespace
+
+void PlexBackend::music(const QString &kind, const QString &id, std::function<void(QVariantList, bool)> done)
+{
+    const QString server = m_account.url, token = m_account.token;
+    const auto ask = [this, server, token](const QString &path, const QUrlQuery &query, std::function<void(QVariantList, bool)> then) {
+        call("GET", url(path, query), headers(), QByteArray(), [then, server, token](const Reply &r) {
+            const QJsonObject mc = QJsonDocument::fromJson(r.body).object().value("MediaContainer").toObject();
+            QJsonArray list = metadataOf(mc);
+            for (const QJsonValue &h : mc.value("Hub").toArray())
+                for (const QJsonValue &v : h.toObject().value("Metadata").toArray())
+                    list.append(v);
+            QVariantList out;
+            for (const QJsonValue &v : std::as_const(list)) {
+                const QVariantMap m = musicFrom(v.toObject(), server, token);
+                if (v.toObject().value("type").toString() != QLatin1String("album") || !m.value("title").toString().isEmpty())
+                    out.append(m);
+            }
+            then(out, r.ok);
+        });
+    };
+    const auto only = [done](const QString &type) {
+        return [done, type](QVariantList items, bool ok) {
+            items.removeIf([&](const QVariant &v) { return v.toMap().value("kind").toString() != type; });
+            done(items, ok);
+        };
+    };
+    QUrlQuery q;
+    if (kind.startsWith(QLatin1String("search-"))) {
+        q.addQueryItem("query", QString::fromLatin1(QUrl::toPercentEncoding(id)));
+        q.addQueryItem("limit", "18");
+        ask("/hubs/search", q, only(kind.mid(7)));
+        return;
+    }
+    if (kind == QLatin1String("album"))
+        return ask(QStringLiteral("/library/metadata/%1/children").arg(id), q, only("track"));
+    if (kind == QLatin1String("artist"))
+        return ask(QStringLiteral("/library/metadata/%1/children").arg(id), q, only("album"));
+    if (kind == QLatin1String("artist-songs"))
+        return ask(QStringLiteral("/library/metadata/%1/allLeaves").arg(id), q, only("track"));
+    if (kind == QLatin1String("playlist"))
+        return ask(QStringLiteral("/playlists/%1/items").arg(id), q, only("track"));
+    if (kind == QLatin1String("playlists")) {
+        q.addQueryItem("playlistType", "audio");
+        return ask("/playlists", q, only("playlist"));
+    }
+    // The rest: from every music library.
+    const bool recent = kind == QLatin1String("played") || kind == QLatin1String("added");
+    const QString type = kind == QLatin1String("artists") ? "8" : kind == QLatin1String("songs") ? "10" : "9";
+    q.addQueryItem("type", type);
+    q.addQueryItem("sort", kind == QLatin1String("played") ? "lastViewedAt:desc" : kind == QLatin1String("added") ? "addedAt:desc" : "titleSort");
+    if (kind == QLatin1String("played"))
+        q.addQueryItem("viewCount>", "0");
+    q.addQueryItem("X-Plex-Container-Start", "0");
+    q.addQueryItem("X-Plex-Container-Size", recent ? "12" : "3000");
+    QPointer<PlexBackend> self(this);
+    call("GET", url("/library/sections"), headers(), QByteArray(), [self, ask, q, done](const Reply &r) {
+        if (!self)
+            return;
+        QStringList keys;
+        for (const QJsonValue &v : QJsonDocument::fromJson(r.body).object().value("MediaContainer").toObject().value("Directory").toArray())
+            if (v.toObject().value("type").toString() == QLatin1String("artist"))
+                keys << v.toObject().value("key").toString();
+        if (keys.isEmpty())
+            return done({}, r.ok);
+        auto all = std::make_shared<QVariantList>();
+        auto left = std::make_shared<int>(int(keys.size()));
+        for (const QString &key : std::as_const(keys))
+            ask(QStringLiteral("/library/sections/%1/all").arg(key), q, [all, left, done](const QVariantList &items, bool ok) {
+                *all += items;
+                if (--*left == 0)
+                    done(*all, ok);
+            });
+    });
+}

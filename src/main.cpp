@@ -12,6 +12,7 @@
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
 #include "highlights/HighlightsProvider.h"
+#include "music/MusicPlayer.h"
 #include "videos/VideoHub.h"
 #include "videos/YouTubeSource.h"
 #include "player/TestTone.h"
@@ -76,12 +77,16 @@ int main(int argc, char *argv[])
                          [window] { QMetaObject::invokeMethod(window, "userActivity"); });
     }
 
+    // The music on the same server.
+    auto *music = engine.singletonInstance<MusicPlayer *>("Reely", "Music");
+    music->setLibrary(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
 #ifdef REEL_WEB
     // The phone remote lists, adds and switches Jellyfin servers through it.
     WebServer::setJellyfin(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
     // The phone app's library: browse, search, play on the TV.
     PhoneLibrary phoneLibrary(engine.singletonInstance<LibraryClient *>("Reely", "Library"));
     WebServer::setLibrary(&phoneLibrary);
+    WebServer::setMusic(music);
     // On the live stick, the page installs reely on the box (registers itself).
     engine.singletonInstance<Installer *>("Reely", "Installer");
     // The management UI: a phone/browser on the LAN configures the box.

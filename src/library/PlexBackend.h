@@ -56,6 +56,7 @@ public:
     void reportProgress(const QString &id, double seconds, bool paused) override;
     void reportStopped(const QString &id, double seconds, std::function<void()> done) override;
 
+    void music(const QString &kind, const QString &id, std::function<void(QVariantList, bool)> done) override;
     void check(std::function<void(bool, QString)> done) override;
     void signOut() override {}   // a Plex token is the whole account's: nothing to end here
 

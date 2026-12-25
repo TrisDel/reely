@@ -24,7 +24,9 @@ FocusScope {
     property var localClips: []    // clips on the box: [{url, name, seconds, onBox}]
     property bool videosFailed: false // every clip failed to play: show backdrops
     readonly property bool serverVideos: videos !== null && !videos.loading && videos.count > 0
-    readonly property bool videoMode: (localClips.length > 0 || serverVideos) && !videosFailed
+    // Music plays: its cover and the equalizer instead.
+    readonly property bool musicMode: Music.playing
+    readonly property bool videoMode: (localClips.length > 0 || serverVideos) && !videosFailed && !musicMode
     // Known whether there are videos (or the server took too long to say):
     // until then only black and the clock, so no backdrop flashes first.
     property bool videosTimedOut: false
@@ -152,7 +154,7 @@ FocusScope {
         interval: 18000
         repeat: true
         triggeredOnStart: true
-        running: root.active && root.decided && !root.videoMode
+        running: root.active && root.decided && !root.videoMode && !root.musicMode
                  && root.photos !== null && root.photos.count > 0
         onTriggered: root.showNext()
     }
@@ -333,6 +335,61 @@ FocusScope {
         gradient: Gradient {
             GradientStop { position: 0.0; color: "#00000000" }
             GradientStop { position: 1.0; color: "#80000000" }
+        }
+    }
+
+    // ---- Music ---------------------------------------------------------------
+    Rectangle {
+        anchors.fill: parent
+        color: "black"
+        opacity: root.musicMode ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 1200 } }
+        Item {
+            id: drift       // never long in one place (kind to OLED screens)
+            width: parent.width; height: parent.height
+            property int step: 0
+            x: [0, 70, 20, -50][step] * Theme.s
+            y: [0, -50, 60, 20][step] * Theme.s
+            Behavior on x { NumberAnimation { duration: 20000; easing.type: Easing.InOutSine } }
+            Behavior on y { NumberAnimation { duration: 20000; easing.type: Easing.InOutSine } }
+            Timer { interval: 25000; repeat: true; running: root.active && root.musicMode; onTriggered: drift.step = (drift.step + 1) % 4 }
+            MusicCover {
+                id: art
+                x: 190 * Theme.s
+                y: 300 * Theme.s
+                width: 480 * Theme.s; height: width
+                radius: 18 * Theme.s
+                item: root.active && root.musicMode ? Music.track : null
+                opacity: 0.85
+            }
+            Text {
+                id: song
+                x: art.x + art.width + 80 * Theme.s
+                y: art.y + 10 * Theme.s
+                width: parent.width - x - 200 * Theme.s
+                text: Music.track.title || ""
+                textFormat: Text.PlainText
+                color: "#dedfe3"
+                elide: Text.ElideRight
+                font.pixelSize: 48 * Theme.s
+                font.weight: Font.DemiBold
+            }
+            Text {
+                anchors { left: song.left; right: song.right; top: song.bottom; topMargin: 6 * Theme.s }
+                text: Music.track.artist || ""
+                textFormat: Text.PlainText
+                color: Theme.textDim
+                elide: Text.ElideRight
+                font.pixelSize: 32 * Theme.s
+            }
+            Equalizer {
+                x: song.x
+                width: song.width
+                height: 250 * Theme.s
+                y: art.y + art.height - height
+                opacity: 0.8
+            }
         }
     }
 

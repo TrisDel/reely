@@ -1,5 +1,5 @@
 # Tests. Enable with -DREEL_BUILD_TESTS=ON, then run: ctest --test-dir build
-find_package(Qt6 REQUIRED COMPONENTS Test Qml)
+find_package(Qt6 REQUIRED COMPONENTS Test Qml DBus)
 
 set(CLIENT_SOURCES
     ../src/library/LibraryClient.cpp ../src/library/LibraryClient.h
@@ -97,6 +97,16 @@ qt_add_executable(test_videos test_videos.cpp
 target_include_directories(test_videos PRIVATE ../src)
 target_link_libraries(test_videos PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
 add_test(NAME videos COMMAND test_videos)
+
+qt_add_executable(test_music test_music.cpp ${CLIENT_SOURCES}
+    ../src/music/MusicPlayer.h ../src/music/MusicPlayer.cpp ../src/music/CoverArt.h ../src/music/CoverArt.cpp
+    ../src/music/Spectrum.h ../src/music/Spectrum.cpp ../src/player/AudioOptions.h ../src/player/AudioOptions.cpp
+    ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/SleepBlocker.h ../src/core/SleepBlocker.cpp)
+target_include_directories(test_music PRIVATE ../src ../src/library ../src/core ../src/music)
+target_compile_definitions(test_music PRIVATE
+    REEL_VERSION="${PROJECT_VERSION}" REEL_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(test_music PRIVATE Qt6::Network Qt6::Qml Qt6::DBus Qt6::Test PkgConfig::VA PkgConfig::MPV)
+add_test(NAME music COMMAND test_music)
 
 qt_add_executable(test_games test_games.cpp ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp
     ../src/games/BoxArt.h ../src/games/BoxArt.cpp)

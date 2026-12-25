@@ -63,6 +63,16 @@ add({"Id": "lib-movies", "Name": "Movies", "Type": "CollectionFolder", "Collecti
 add({"Id": "lib-shows", "Name": "Shows", "Type": "CollectionFolder", "CollectionType": "tvshows",
      "ImageTags": {"Primary": "t"}})
 add({"Id": "lib-music", "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"})
+add({"Id": "ar1", "Name": "Mira Vale", "Type": "MusicArtist", "ImageTags": {"Primary": "t"}})
+for _al, _name, _year, _songs in (("al1", "Harbour Lights", 2019, ("First Ferry", "Salt & Glass")), ("al2", "Winter Rooms", 2023, ("Frost",))):
+    add({"Id": _al, "Name": _name, "Type": "MusicAlbum", "ParentId": "lib-music", "AlbumArtist": "Mira Vale",
+         "AlbumArtists": [{"Id": "ar1", "Name": "Mira Vale"}], "ProductionYear": _year, "ChildCount": len(_songs),
+         "ImageTags": {"Primary": "t"} if _al == "al1" else {}})
+    for _i, _song in enumerate(_songs, 1):
+        add({"Id": f"{_al}-{_i}", "Name": _song, "Type": "Audio", "ParentId": _al, "Album": _name, "AlbumId": _al,
+             "AlbumArtist": "Mira Vale", "AlbumArtists": [{"Id": "ar1", "Name": "Mira Vale"}], "Artists": ["Mira Vale"],
+             "IndexNumber": _i, "ParentIndexNumber": 1, "RunTimeTicks": 6 * TICKS,
+             **({"AlbumPrimaryImageTag": "t"} if _al == "al1" else {})})
 add({"Id": "lib-saver", "Name": "Screensaver", "Type": "CollectionFolder", "CollectionType": "homevideos"})
 # Screensaver clips: an hour-long compilation with a chapter per scene (AV1,
 # so the server converts it unless the GPU decodes AV1) and a short clip.
@@ -306,6 +316,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({}, 401)
         if not self.authed():
             return self.reply({}, 401)
+        m = re.fullmatch(r"/Audio/([^/]+)/stream", path)
+        if m and m.group(1) in ITEMS:   # six quiet seconds
+            pcm = b"".join(struct.pack("<h", (i * 440 // 16) % 6000 - 3000) for i in range(16000 * 6))
+            wav = (b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+                   + b"data" + struct.pack("<I", len(pcm)) + pcm)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(wav)))
+            self.end_headers()
+            self.wfile.write(wav)
+            return
 
         m = re.fullmatch(r"/Items/([^/]+)/PlaybackInfo", path)
         if m and method == "POST" and m.group(1) in ITEMS:
@@ -344,6 +365,11 @@ class Handler(BaseHTTPRequestHandler):
             items = [dto(i["Id"]) for i in ITEMS.values()
                      if i.get("ParentId") == parent and i["Type"] in ("Movie", "Series")]
             return self.reply(items)  # bare array, like the real server
+        if path == "/Artists/AlbumArtists":
+            return self.reply({"Items": [dto("ar1")]})
+        if path == "/Items" and "albumArtistIds" in q:
+            return self.reply({"Items": [dto(i["Id"]) for i in ITEMS.values() if i["Type"] == q.get("includeItemTypes")
+                                         and i.get("AlbumArtist") == "Mira Vale" and q["albumArtistIds"] == "ar1"]})
         if path == "/Items":
             parent = q.get("parentId")
             types = (q.get("includeItemTypes") or "Movie,Series").split(",")

@@ -469,6 +469,7 @@ Power *WebServer::s_power = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
 SoundCheck *WebServer::s_sound = nullptr;
 VideoHub *WebServer::s_videos = nullptr;
+QPointer<QObject> WebServer::s_music;
 WebServer *WebServer::s_current = nullptr;
 QString WebServer::s_pairCode;
 qint64 WebServer::s_pairUntil = 0;
@@ -1264,7 +1265,7 @@ QHttpServerResponse WebServer::remoteKey(const QHttpServerRequest &request) cons
     // up: typing is done, on to the results. (As a plain Enter it pressed
     // whatever letter was highlighted on the TV.)
     if (body.value(QStringLiteral("key")).toString() == QLatin1String("enter"))
-        for (QObject *search : {static_cast<QObject *>(s_jellyfin), static_cast<QObject *>(s_videos)})
+        for (QObject *search : {static_cast<QObject *>(s_jellyfin), static_cast<QObject *>(s_videos), s_music.data()})
             if (search && search->property("searchOpen").toBool()) {
                 QMetaObject::invokeMethod(search, "searchSubmitted");
                 return QHttpServerResponse(QJsonObject{{"ok", true}});
@@ -1309,6 +1310,7 @@ QHttpServerResponse WebServer::remoteState() const
             {"position", player->property("position").toDouble()},
             {"duration", player->property("duration").toDouble()},
             {"paused", player->property("paused").toBool()},
+            {"music", player->property("isMusic").toBool()},   // songs: previous and next
             // A key for the picture (/api/remote/artwork): changes with it.
             {"artwork", art.isEmpty() ? QString()
                                       : QString::fromLatin1(QCryptographicHash::hash(art.toUtf8(), QCryptographicHash::Sha1).toHex().left(12))},
@@ -1331,6 +1333,9 @@ QHttpServerResponse WebServer::remoteState() const
         // A video app's search page: the phone's keyboard types there too.
         state[QStringLiteral("search")] = QJsonObject{
             {"text", s_videos->searchText()}, {"searching", s_videos->searching()}, {"results", QJsonArray()}};
+    } else if (s_music && s_music->property("searchActive").toBool()) {
+        state[QStringLiteral("search")] = QJsonObject{
+            {"text", s_music->property("searchText").toString()}, {"searching", false}, {"results", QJsonArray()}};
     } else {
         state[QStringLiteral("search")] = QJsonValue::Null;
     }
@@ -1363,7 +1368,7 @@ QHttpServerResponse WebServer::remoteVolume(const QHttpServerRequest &request) c
     return remoteState();
 }
 
-// {"action": "pause" | "play" | "toggle" | "stop"}
+// {"action": "pause" | "play" | "toggle" | "stop"}, for music also "next" | "previous"
 // {"action": "seek", "delta": seconds} or {"action": "seek", "position": seconds}
 // {"action": "audio" | "subtitles", "id": n}   (subtitles 0 = off)
 QHttpServerResponse WebServer::remotePlayer(const QHttpServerRequest &request) const
@@ -1377,6 +1382,9 @@ QHttpServerResponse WebServer::remotePlayer(const QHttpServerRequest &request) c
         QMetaObject::invokeMethod(player, "setPaused", Q_ARG(bool, action == QLatin1String("pause")));
     } else if (action == QLatin1String("toggle")) {
         QMetaObject::invokeMethod(player, "togglePause");
+    } else if (player->property("isMusic").toBool()
+               && (action == QLatin1String("next") || action == QLatin1String("previous") || action == QLatin1String("stop"))) {
+        QMetaObject::invokeMethod(player, action.toLatin1().constData());
     } else if (action == QLatin1String("stop")) {
         // As the remote's Stop: the player closes and reports where it was.
         if (!s_remote || !s_remote->press(QStringLiteral("stop")))
@@ -1414,6 +1422,17 @@ void WebServer::fetchArtwork(const QString &url) const
     m_artUrl = url;
     m_art.clear();
     m_artType.clear();
+    // A cover the music player looked up and kept.
+    static const QString covers = QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                                                      + QStringLiteral("/reely/covers/")).toString();
+    if (url.startsWith(covers) && !url.contains(QLatin1String(".."))) {
+        QFile f(QUrl(url).toLocalFile());
+        if (f.size() <= 4 * 1024 * 1024 && f.open(QIODevice::ReadOnly)) {
+            m_art = f.readAll();
+            m_artType = m_art.startsWith("\x89PNG") ? "image/png" : "image/jpeg";
+        }
+        return;
+    }
     if (url.isEmpty() || !(url.startsWith(QLatin1String("http://")) || url.startsWith(QLatin1String("https://"))))
         return;
     if (!m_net)

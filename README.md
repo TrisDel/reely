@@ -195,6 +195,21 @@ explained in the [full guide](docs/GUIDE.md#settings).
 </details>
 
 <details>
+<summary><b>Music</b></summary>
+
+<br>
+
+The Music tile plays the music on your Plex or Jellyfin server: albums,
+artists, songs, playlists and search. Hold OK on anything to play it next,
+add it to the queue, or go to the album or artist. The music plays on while
+you browse; a film, video or game stops it. On the page of what's playing,
+Up shows the equalizer big. Covers your server doesn't have are looked up at
+[MusicBrainz](https://musicbrainz.org) and the
+[Cover Art Archive](https://coverartarchive.org); only the artist's and
+album's names are sent.
+</details>
+
+<details>
 <summary><b>YouTube</b></summary>
 
 <br>

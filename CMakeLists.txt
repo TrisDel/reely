@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.26.4 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.27.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,6 +68,10 @@ set(REEL_SOURCES
     src/core/ScreensaverClips.h     src/core/ScreensaverClips.cpp
     src/core/SoundCheck.h           src/core/SoundCheck.cpp
     src/player/TestTone.h           src/player/TestTone.cpp
+    src/player/AudioOptions.h       src/player/AudioOptions.cpp
+    src/music/MusicPlayer.h         src/music/MusicPlayer.cpp
+    src/music/CoverArt.h            src/music/CoverArt.cpp
+    src/music/Spectrum.h            src/music/Spectrum.cpp
 )
 
 if(REEL_HAVE_WEB)
@@ -108,6 +112,12 @@ qt_add_qml_module(reely
         qml/VideosView.qml
         qml/VideoSearchView.qml
         qml/VideoCard.qml
+        qml/MusicView.qml
+        qml/MusicNowView.qml
+        qml/MusicList.qml
+        qml/MusicCover.qml
+        qml/MusicIcon.qml
+        qml/Equalizer.qml
         qml/GamesSetupView.qml
         qml/InstallView.qml
         qml/AdminLoginForm.qml
@@ -129,6 +139,7 @@ qt_add_qml_module(reely
         icons/wide/mlb.png
         icons/wide/games.png
         icons/wide/youtube.png
+        icons/wide/music.png
         icons/wide/install.png
         icons/wide/update.png
         icons/install.png
@@ -143,7 +154,7 @@ qt_add_qml_module(reely
 )
 
 # The generated QML type registrations include headers by bare name.
-target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/web src/games src/ui)
+target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/music src/web src/games src/ui)
 target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
 if(REEL_HAVE_WEB)

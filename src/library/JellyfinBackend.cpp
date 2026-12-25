@@ -487,3 +487,113 @@ void JellyfinBackend::signOut()
     call("POST", url("/Sessions/Logout"), {{"Authorization", authorization(m_client, m_account.token).toUtf8()}},
          QByteArray(""), {}, /*quiet=*/true, 5000);
 }
+
+// ---------------------------------------------------------------------------
+// Music
+
+namespace {
+
+QVariantMap musicFrom(const QJsonObject &o, const QString &server)
+{
+    const QString type = o.value("Type").toString(), id = o.value("Id").toString();
+    const QString kind = type == QLatin1String("MusicAlbum") ? QStringLiteral("album") : type == QLatin1String("MusicArtist") ? QStringLiteral("artist")
+                       : type == QLatin1String("Playlist") ? QStringLiteral("playlist") : type == QLatin1String("Audio") ? QStringLiteral("track") : QString();
+    const QJsonObject artist = o.value("AlbumArtists").toArray().first().toObject();
+    QStringList artists;
+    for (const QJsonValue &a : o.value("Artists").toArray())
+        artists << a.toString();
+    QVariantMap out{{"kind", kind}, {"id", id}, {"title", o.value("Name").toString()}, {"year", o.value("ProductionYear").toInt()},
+                    {"count", o.value("ChildCount").toInt()}, {"albumArtist", o.value("AlbumArtist").toString()},
+                    {"artist", kind == QLatin1String("track") && !artists.isEmpty() ? artists.join(QStringLiteral(", ")) : o.value("AlbumArtist").toString()},
+                    {"artistId", artist.value("Id").toString()}};
+    QString artId = id, tag = o.value("ImageTags").toObject().value("Primary").toString();
+    if (kind == QLatin1String("track")) {
+        out.insert("album", o.value("Album").toString());
+        out.insert("albumId", o.value("AlbumId").toString());
+        out.insert("index", o.value("IndexNumber").toInt());
+        out.insert("disc", o.value("ParentIndexNumber").toInt(1));
+        out.insert("durationSec", o.value("RunTimeTicks").toDouble() / 10'000'000.0);
+        out.insert("url", QStringLiteral("%1/Audio/%2/stream?static=true").arg(server, id));
+        if (!o.value("AlbumPrimaryImageTag").toString().isEmpty()) {
+            artId = o.value("AlbumId").toString();
+            tag = o.value("AlbumPrimaryImageTag").toString();
+        }
+    }
+    out.insert("artUrl", tag.isEmpty() ? QString()
+        : QStringLiteral("%1/Items/%2/Images/Primary?fillWidth=500&fillHeight=500&quality=90&tag=%3").arg(server, artId, tag));
+    return out;
+}
+
+} // namespace
+
+void JellyfinBackend::music(const QString &kind, const QString &id, std::function<void(QVariantList, bool)> done)
+{
+    QString path = QStringLiteral("/Items"), types = QStringLiteral("Audio"), sort = QStringLiteral("SortName");
+    QUrlQuery q = userQuery();
+    q.addQueryItem("recursive", "true");
+    int limit = 3000;
+    if (kind == QLatin1String("albums") || kind == QLatin1String("added") || kind == QLatin1String("artist")) {
+        types = QStringLiteral("MusicAlbum");
+        if (kind == QLatin1String("artist")) {
+            q.addQueryItem("albumArtistIds", id);
+            sort = QStringLiteral("ProductionYear,SortName");
+        }
+    } else if (kind == QLatin1String("artists")) {
+        path = QStringLiteral("/Artists/AlbumArtists");
+        types.clear();
+    } else if (kind == QLatin1String("playlists")) {
+        types = QStringLiteral("Playlist");
+    } else if (kind == QLatin1String("playlist")) {
+        path = QStringLiteral("/Playlists/%1/Items").arg(id);
+        types.clear();
+        sort.clear();
+    } else if (kind == QLatin1String("album")) {
+        q.addQueryItem("parentId", id);
+        sort = QStringLiteral("ParentIndexNumber,IndexNumber,SortName");
+    } else if (kind == QLatin1String("artist-songs")) {
+        q.addQueryItem("albumArtistIds", id);
+        sort = QStringLiteral("ProductionYear,Album,ParentIndexNumber,IndexNumber");
+    } else if (kind == QLatin1String("played")) {
+        q.addQueryItem("filters", "IsPlayed");
+        sort = QStringLiteral("DatePlayed");
+        limit = 100;
+    } else if (kind.startsWith(QLatin1String("search-"))) {
+        q.addQueryItem("searchTerm", QString::fromLatin1(QUrl::toPercentEncoding(id)));
+        types = kind.endsWith(QLatin1String("artist")) ? QStringLiteral("MusicArtist")
+              : kind.endsWith(QLatin1String("album")) ? QStringLiteral("MusicAlbum") : QStringLiteral("Audio");
+        limit = 18;
+    }
+    if (kind == QLatin1String("added")) {
+        sort = QStringLiteral("DateCreated");
+        limit = 12;
+    }
+    if (!types.isEmpty())
+        q.addQueryItem("includeItemTypes", types);
+    if (!sort.isEmpty())
+        q.addQueryItem("sortBy", sort);
+    if (kind == QLatin1String("played") || kind == QLatin1String("added"))
+        q.addQueryItem("sortOrder", "Descending");
+    q.addQueryItem("limit", QString::number(limit));
+    const QString server = m_account.url;
+    call("GET", url(path, q), headers(), QByteArray(), [server, kind, done](const Reply &r) {
+        QVariantList out;
+        QStringList albums;
+        for (const QJsonValue &v : QJsonDocument::fromJson(r.body).object().value("Items").toArray()) {
+            QVariantMap m = musicFrom(v.toObject(), server);
+            if (m.value("kind").toString().isEmpty()
+                || (kind == QLatin1String("playlists") && v.toObject().value("MediaType").toString() == QLatin1String("Video")))
+                continue;
+            if (kind == QLatin1String("played")) {
+                // Jellyfin remembers songs: their albums, each once.
+                const QString album = m.value("albumId").toString();
+                if (album.isEmpty() || albums.contains(album) || out.size() >= 12)
+                    continue;
+                albums << album;
+                m = {{"kind", "album"}, {"id", album}, {"title", m.value("album")}, {"artist", m.value("albumArtist")},
+                     {"artistId", m.value("artistId")}, {"artUrl", m.value("artUrl")}};
+            }
+            out.append(m);
+        }
+        done(out, r.ok);
+    });
+}

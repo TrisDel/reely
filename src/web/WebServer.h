@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPointer>
 #include <QObject>
 #include <QHttpServerResponse>
 #include <QCache>
@@ -63,6 +64,8 @@ public:
     static void setPower(Power *power) { s_power = power; }
     static Power *power() { return s_power; }
     static void setVideos(VideoHub *videos) { s_videos = videos; }
+    // The music player (its search page and the found covers' folder).
+    static void setMusic(QObject *music) { s_music = music; }
     static void setSound(SoundCheck *sound) { s_sound = sound; }
     static void setScreensaver(ScreensaverClips *clips) { s_screensaver = clips; }
     static ScreensaverClips *screensaver() { return s_screensaver; }
@@ -166,6 +169,7 @@ private:
     static ScreensaverClips *s_screensaver;
     static SoundCheck *s_sound;
     static VideoHub *s_videos;
+    static QPointer<QObject> s_music;
     static Updater *s_updater;
     static WebServer *s_current;
     static QString s_pairCode;

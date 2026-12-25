@@ -23,6 +23,7 @@ Prints "PORT n" first; then one line per request worth checking.
 """
 import argparse
 import json
+import math
 import struct
 import sys
 import zlib
@@ -44,6 +45,7 @@ def _png(rgb=(58, 61, 69)):
 
 
 PNG = _png()
+COVERS = {"/311/": (32, 96, 140), "/313/": (168, 74, 48), "/301/": (96, 70, 130), "/302/": (60, 120, 90), "/390/": (190, 140, 50)}
 
 SECTIONS = [
     {"key": "1", "type": "movie", "title": "Movies", "composite": "/library/sections/1/composite/1"},
@@ -89,6 +91,48 @@ for key, s, e, title, offset, views in (("2111", 1, 1, "Good News About Hell", 0
                   "grandparentArt": "/library/metadata/201/art/1",
                   "Media": [{"videoCodec": "h264", "duration": 3_000_000,
                              "Part": [{"key": f"/library/parts/{key}/1/file.mkv", "Stream": []}]}]}
+
+
+# Music: Mira Vale (two albums, one without a cover) and The Low Tide.
+def _artist(key, title):
+    ITEMS[key] = {"ratingKey": key, "type": "artist", "title": title, "librarySectionID": "3",
+                  "thumb": f"/library/metadata/{key}/thumb/1"}
+
+
+def _album(key, artist, title, year, songs, cover=True, seconds=6):
+    ITEMS[key] = {"ratingKey": key, "type": "album", "title": title, "year": year, "parentRatingKey": artist,
+                  "parentTitle": ITEMS[artist]["title"], "leafCount": len(songs), "librarySectionID": "3", "index": year,
+                  **({"thumb": f"/library/metadata/{key}/thumb/1"} if cover else {})}
+    for i, name in enumerate(songs, 1):
+        t = f"{key}{i}"
+        ITEMS[t] = {"ratingKey": t, "type": "track", "title": name, "index": i, "parentIndex": 1,
+                    "parentRatingKey": key, "parentTitle": title, "grandparentRatingKey": artist,
+                    "grandparentTitle": ITEMS[artist]["title"], "duration": seconds * 1000, "librarySectionID": "3",
+                    **({"parentThumb": f"/library/metadata/{key}/thumb/1"} if cover else {}),
+                    "Media": [{"Part": [{"key": f"/library/parts/{t}/1/file.wav"}]}]}
+
+
+_artist("301", "Mira Vale")
+_artist("302", "The Low Tide")
+_album("311", "301", "Harbour Lights", 2019, ["First Ferry", "Salt & Glass", "Harbour Lights"])
+_album("312", "301", "Winter Rooms", 2023, ["Frost", "Kettle Song"], cover=False)
+_album("313", "302", "Long Way Down", 2008, ["Undertow", "Long Way Down"], seconds=100)
+SECONDS = {}
+
+
+def wav(key):
+    """A few seconds of notes, a different one per song."""
+    rate, n = 16000, int(ITEMS[key]["duration"] / 1000 * 16000)
+    base = 110 * 2 ** ((int(key) % 24) / 12)
+    out = bytearray()
+    for i in range(n):
+        t = i / rate
+        beat = max(0.0, 1 - (t * 2 % 1) * 1.6)
+        v = 0.30 * math.sin(2 * math.pi * base * t) + 0.18 * beat * math.sin(2 * math.pi * base * 4 * t) \
+            + 0.10 * beat * math.sin(2 * math.pi * base * 13 * t)
+        out += struct.pack("<h", int(v * 30000))
+    return (b"RIFF" + struct.pack("<I", 36 + len(out)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data" + struct.pack("<I", len(out)) + bytes(out))
 
 
 def children(parent):
@@ -184,11 +228,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/identity":
             return self.mc(machineIdentifier=MACHINE, version="1.40.0")
         if path.startswith("/photo/:/transcode"):
-            return self.reply(200, PNG, "image/png")
+            album = [c for c in COVERS if c in q.get("url", "")]   # each album its own colour
+            return self.reply(200, _png(COVERS[album[0]]) if album else PNG, "image/png")
         if token != SERVER_TOKEN:
             self.log(f"DENIED {path}")
             return self.reply(401, b"")
         self.log(f"REQ {method} {path} {json.dumps(q, sort_keys=True)}")
+        if path.startswith("/library/parts/") and path.endswith(".wav"):
+            key = path.split("/")[3]
+            SECONDS[key] = SECONDS.get(key) or wav(key)
+            return self.reply(200, SECONDS[key], "audio/wav")
+        if path == "/playlists":
+            return self.mc(Metadata=[{"ratingKey": "390", "type": "playlist", "title": "Sunday", "playlistType": "audio",
+                                      "leafCount": 3, "composite": "/playlists/390/composite/1"}])
+        if path == "/playlists/390/items":
+            return self.mc(Metadata=[brief(ITEMS[k]) for k in ("3111", "3121", "3132")])
         if path.startswith("/library/parts/") and MEDIA:
             with open(MEDIA, "rb") as f:
                 return self.reply(200, f.read(), "video/mp4")
@@ -197,6 +251,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/library/sections/") and path.endswith("/all"):
             sec = path.split("/")[3]
             items = [brief(v) for v in ITEMS.values() if v.get("librarySectionID") == sec]
+            if sec == "3":
+                want = {"8": "artist", "9": "album", "10": "track"}.get(q.get("type"), "artist")
+                items = [v for v in items if v["type"] == want]
+                if "viewCount>" in q:
+                    items = [v for v in items if v["ratingKey"] == "313"]
             if "actor" in q:
                 items = [v for v in items if v["ratingKey"] == "101" and q["actor"] == "501"]
             if "director" in q:
@@ -228,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/hubs/search":
             text = q.get("query", "").lower()
             hubs = []
-            for hub_type in ("movie", "show", "episode"):
+            for hub_type in ("movie", "show", "episode", "artist", "album", "track"):
                 found = [brief(v) for v in ITEMS.values() if v["type"] == hub_type and text in v["title"].lower()]
                 hubs.append({"type": hub_type, "Metadata": found})
             return self.mc(Hub=hubs)

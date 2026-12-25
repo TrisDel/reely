@@ -39,6 +39,7 @@
 #include "videos/YouTubeSource.h"
 #include "ui/BoxInfo.h"
 #include "games/GameLibrary.h"
+#include "core/NowPlaying.h"
 #include "input/RemoteControl.h"
 #include "web/WebServer.h"
 #include "web/LibraryApi.h"
@@ -116,6 +117,21 @@ public:
 signals:
     void serversChanged();
     void addServerFinished(bool ok, const QString &message);
+};
+
+// What WebServer needs of MusicPlayer.
+class MusicStandIn : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool active MEMBER active)
+    Q_PROPERTY(bool isMusic MEMBER active)
+public:
+    bool active = true;
+    QStringList done;
+public slots:
+    void next() { done << "next"; }
+    void previous() { done << "previous"; }
+    void stop() { done << "stop"; }
 };
 
 class TestWeb : public QObject
@@ -1671,6 +1687,28 @@ private slots:
         QCOMPARE(QSettings().value("state/volume").toInt(), 0);   // kept for the next start
         QCOMPARE(post(R"({"loud": 1})").value("_status").toInt(), 400);
         QCOMPARE(post("not json").value("_status").toInt(), 400);
+    }
+
+    // Music on the TV: the phone sees songs, skips them, and types in its search.
+    void music()
+    {
+        MusicStandIn player;
+        NowPlaying::player() = &player;
+        WebServer::setMusic(&player);
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QScopedPointer<QNetworkReply> state(request("/api/remote/state"));
+        QJsonObject o = json(state.data());
+        QVERIFY(o.value("playing").toObject().value("music").toBool());
+        QVERIFY(o.value("search").isNull());
+        for (const char *action : {"next", "previous", "stop"})
+            QCOMPARE(statusOf("/api/remote/player", m_auth, "POST", QByteArray(R"({"action":")") + action + "\"}"), 200);
+        QCOMPARE(player.done, (QStringList{"next", "previous", "stop"}));
+        player.setProperty("searchActive", true);
+        player.setProperty("searchText", "vale");
+        QScopedPointer<QNetworkReply> typing(request("/api/remote/state"));
+        QCOMPARE(json(typing.data()).value("search").toObject().value("text").toString(), QStringLiteral("vale"));
+        NowPlaying::player() = nullptr;
+        WebServer::setMusic(nullptr);
     }
 
     void keysAndText()
