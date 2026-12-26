@@ -36,7 +36,7 @@ import zipfile
 PROGRAM = os.environ.get("REEL_VOICE_PROGRAM", "https://files.pythonhosted.org/packages/fc/ca/83398cfcd557360a3d7b2d732aee1c5f6999f68618d1645f38d53e14c9ff/vosk-0.3.45-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl")
 PROGRAM_SHA = os.environ.get("REEL_VOICE_PROGRAM_SHA", "25e025093c4399d7278f543568ed8cc5460ac3a4bf48c23673ace1e25d26619f")
 MODEL = os.environ.get("REEL_VOICE_MODEL", "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip")
-MODEL_SHA = os.environ.get("REEL_VOICE_MODEL_SHA", "@MODEL_SHA@")
+MODEL_SHA = os.environ.get("REEL_VOICE_MODEL_SHA", "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498")
 LONGEST = 30                 # seconds of speech at most
 # These need the words after them as they were said.
 OPEN = ("search", "find", "look", "play", "watch", "[unk]")
