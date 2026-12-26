@@ -294,7 +294,14 @@ ApplicationWindow {
         if (what === "pause") { if (music) Music.setPaused(true); else if (player.showing) player.setPaused(true) }
         else if (what === "resume") { if (music) Music.setPaused(false); else if (player.showing) player.setPaused(false) }
         else if (what === "stop") { if (player.showing) player.stop(); else Music.stop() }
-        else if (what === "next") { if (music) Music.next() }
+        else if (what === "next") {
+            if (player.showing && player.item && player.item.type === "Episode") Library.playEpisodeAfter(player.item)
+            else if (music) Music.next()
+            else if (arg === "episode") toast.show(qsTr("Say of which series: \"play the next episode of\" and its name."))
+        }
+        else if (what === "restart") { if (music) Music.seek(-100000); else if (player.showing) player.seek(-100000) }
+        else if (what === "subtitles") { if (player.showing) player.setSubtitles(number > 0) }
+        else if (what === "playing") { if (player.showing) player.showInfo(); else if (!Music.active) toast.show(qsTr("Nothing is playing.")) }
         else if (what === "previous") { if (music) Music.previous() }
         else if (what === "seek") { if (music) Music.seek(number); else if (player.showing) player.seek(number) }
         else if (what === "open") openFromPhone(arg)
@@ -1093,6 +1100,7 @@ ApplicationWindow {
     PlayerView {
         id: player
         onFailed: message => toast.show(message)
+        onVoiceNote: text => toast.show(text)
         onVideoPosition: (video, position, duration) => Videos.savePosition(video, position, duration)
         objectName: "player"
         anchors.fill: parent
@@ -1174,19 +1182,19 @@ ApplicationWindow {
         }
     }
 
-    VoicePill { z: 210 }
+    VoicePill { id: voicePill; z: 210 }
 
     // Small, unobtrusive error toast.
     Rectangle {
         id: toast
         function show(msg) { label.text = msg; opacity = 1; hideTimer.restart() }
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 60 * Theme.s }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: (voicePill.visible ? 90 * Theme.s + voicePill.height : 0) + 60 * Theme.s }
         width: label.implicitWidth + 64 * Theme.s
         height: label.implicitHeight + 32 * Theme.s
         radius: height / 2
         color: "#e6202329"
         opacity: 0
-        z: 100
+        z: 211
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         Text { id: label; anchors.centerIn: parent; color: Theme.text; font.pixelSize: 24 * Theme.s }
         Timer { id: hideTimer; interval: 4000; onTriggered: toast.opacity = 0 }

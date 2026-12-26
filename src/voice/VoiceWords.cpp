@@ -43,7 +43,13 @@ constexpr Said kSaid[] = {
     {"pause", "", 0, "pause|pause it|hold on|pause the film|pause the movie"},
     {"resume", "", 0, "play|resume|continue|go on|keep playing|play it"},
     {"stop", "", 0, "stop|stop it|stop playing|stop the film|stop the movie|stop the music"},
-    {"next", "", 0, "next|next one|next song|next episode|skip"},
+    {"next", "", 0, "next|next one|next song|skip"},
+    {"next", "episode", 0, "next episode|the next episode|play the next episode|play next episode|watch the next episode|skip to the next episode"},
+    {"restart", "", 0, "start over|start again|from the beginning|start from the beginning|go to the beginning|play from the beginning|play it again"},
+    {"subtitles", "", 1, "subtitles|subtitles on|turn on subtitles|turn on the subtitles|turn the subtitles on|show subtitles|show the subtitles"},
+    {"subtitles", "", 0, "subtitles off|no subtitles|turn off subtitles|turn off the subtitles|turn the subtitles off|hide the subtitles"},
+    {"time", "", 0, "what time is it|what's the time"},
+    {"playing", "", 0, "what's playing|what is playing|what is this|what am i watching|how long is left|how much is left"},
     {"previous", "", 0, "previous|previous one|previous song"},
     {"key", "home", 0, "home|go home|home screen"},
     {"key", "back", 0, "back|go back"},
@@ -67,7 +73,10 @@ constexpr Said kSaid[] = {
 };
 constexpr const char *kMore = "open|open the|go to|start|launch|show|show me|play|watch|put on|search|search for|find|look for|search on|for|on|sleep timer|"
     "set a sleep timer for|sleep in|volume|back|go back|forward|skip|second|seconds|minute|minutes|hour|hours|half an hour|an hour|a minute|"
-    "an hour and a half|one and a half hours|hundred|oh";
+    "an hour and a half|one and a half hours|hundred|oh|"
+    "the next episode of|next episode of|the latest episode of|the newest episode of|the last episode of|the first episode of|the latest|the newest|the first|the last|"
+    "season|episode|of|from the beginning|from the start|continue|continue watching|keep watching|resume|"
+    "please|can you|could you|i want to|i want to watch|i want to see|let's watch|some|some music|play some music|the volume to|set the volume to|the app";
 
 QStringList words(const QString &text) { return text.split(QLatin1Char(' '), Qt::SkipEmptyParts); }
 
@@ -103,6 +112,62 @@ QString appSpoken(const QString &name)
 {
     const QString s = VoiceWords::spoken(name);
     return s == QLatin1String("youtube") ? QStringLiteral("you tube") : s;
+}
+
+// "Can you play it, please": only what it's about.
+QString withoutManners(QString said)
+{
+    for (bool more = true; more;) {
+        more = false;
+        for (const char *start : {"please ", "can you ", "could you ", "would you ", "will you ", "hey "})
+            if (said.startsWith(QLatin1String(start))) {
+                said = said.mid(qsizetype(qstrlen(start)));
+                more = true;
+            }
+    }
+    for (const auto &[start, instead] : {std::pair{"i want to watch ", "watch "}, std::pair{"i want to see ", "watch "}, std::pair{"let's watch ", "watch "}, std::pair{"i want to ", ""}, std::pair{"playing ", "play "}})
+        if (said.startsWith(QLatin1String(start)))
+            said = QLatin1String(instead) + said.mid(qsizetype(qstrlen(start)));
+    // "Can you" is easily heard as something else ("game you play...").
+    static const QRegularExpression asked(QStringLiteral("^(?:\\S+ ){0,2}(?:you|to) (?=(?:play|watch|open|search|continue|put on|pause|stop|turn on|turn off) )"));
+    said.remove(asked);
+    if (said.endsWith(QLatin1String(" please")))
+        said.chop(7);
+    return said;
+}
+
+// "the next episode of breaking bad", "breaking bad season two episode five":
+// which one, and what's left is the series.
+bool episodeIn(QString &what, int &which)
+{
+    // They sound the same: "season to", "episode for".
+    static const QRegularExpression two(QStringLiteral("\\b(season|episode) (?:to|too)\\b")), four(QStringLiteral("\\b(season|episode) for\\b"));
+    what.replace(two, QStringLiteral("\\1 two")).replace(four, QStringLiteral("\\1 four"));
+    static const QRegularExpression named(QStringLiteral("^(?:the )?(next|latest|newest|last|first) (?:episode (?:of |from )(.+)|(.+) episode)$"));
+    if (const auto m = named.match(what); m.hasMatch()) {
+        const QString w = m.captured(1);
+        which = w == QLatin1String("next") ? 0 : w == QLatin1String("first") ? 1001 : -1;
+        what = m.captured(2) + m.captured(3);
+        return true;
+    }
+    static const QString n = QStringLiteral("((?:(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
+                                            "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred) ?)+)");
+    static const QRegularExpression after(QStringLiteral("^(.+?) (?:season %1)?(?:episode %1)?$").arg(n)), before(QStringLiteral("^(?:season %1)?(?:episode %1)?(?:of|from) (.+)$").arg(n));
+    QString title, season, episode;
+    if (const auto b = before.match(what); b.hasMatch()) {
+        season = b.captured(1);
+        episode = b.captured(2);
+        title = b.captured(3);
+    } else if (const auto a = after.match(what); a.hasMatch()) {
+        title = a.captured(1);
+        season = a.captured(2);
+        episode = a.captured(3);
+    }
+    if (season.isEmpty() && episode.isEmpty())
+        return false;
+    which = std::max(0, VoiceWords::number(season)) * 1000 + std::clamp(VoiceWords::number(episode), 0, 999);
+    what = title;
+    return true;
 }
 
 // The app these words name, and how many words that took (from the start).
@@ -229,7 +294,7 @@ VoiceWords::Wish VoiceWords::understand(const QString &heard, const QString &fre
     const bool unsure = heard.contains(QLatin1String("[unk]"));
     QStringList w = words(heard);
     w.removeAll(QStringLiteral("[unk]"));
-    const QString said = w.join(QLatin1Char(' ')), all = free.isEmpty() ? said : free;
+    const QString said = withoutManners(w.join(QLatin1Char(' '))), all = free.isEmpty() ? said : withoutManners(free);
     // Something unknown before a command is noise; after it, it belongs to it:
     // "play" and then a word it doesn't know isn't "play".
     if (const Said *s = !heard.endsWith(QLatin1String("[unk]")) ? exact.value(said) : nullptr)
@@ -251,7 +316,7 @@ VoiceWords::Wish VoiceWords::understand(const QString &heard, const QString &fre
     if (const QString by = after(said, {"skip ahead", "go forward", "fast forward", "forward", "skip"}); !by.isEmpty() && !unsure)
         if (const int n = seconds(by); n > 0)
             return {QStringLiteral("seek"), {}, {}, n};
-    if (const QString to = after(said, {"volume"}); !to.isEmpty() && !unsure)
+    if (const QString to = after(said, {"set the volume to", "volume to", "volume"}); !to.isEmpty() && !unsure)
         if (const int n = number(to); n >= 0 && n <= 100)
             return {QStringLiteral("volumeTo"), {}, {}, n};
 
@@ -271,7 +336,7 @@ VoiceWords::Wish VoiceWords::understand(const QString &heard, const QString &fre
         return {QStringLiteral("search"), words.trimmed(), app ? app->key : QString(), 0};
     }
     for (const auto &[verb, starts] : {std::pair{"show", QStringList{"open the", "open", "go to", "start", "launch", "show me", "show"}},
-                                       std::pair{"play", QStringList{"play", "watch", "put on"}}})
+                                       std::pair{"play", QStringList{"play", "watch", "put on", "continue watching", "continue", "keep watching", "resume"}}})
         for (const QString &start : starts) {
             const QString begin = start + QLatin1Char(' ');
             if (!(said + QLatin1Char(' ')).startsWith(begin))
@@ -281,20 +346,43 @@ VoiceWords::Wish VoiceWords::understand(const QString &heard, const QString &fre
                 what = all.startsWith(begin) ? all.mid(begin.size()) : QString();
             if (what.isEmpty())
                 break;
+            if (what.startsWith(QLatin1String("some ")))
+                what = what.mid(5);
             if (const App *app = appIn(what, apps, true); app && !unsure)
                 return {QStringLiteral("open"), app->key, {}, 0};
-            return {QString::fromLatin1(verb), what, {}, 0};
+            Wish wish{QString::fromLatin1(verb), what, {}, 0, what};
+            if (wish.what == QLatin1String("play")) {
+                for (const char *end : {" from the beginning", " from the start"})
+                    if (wish.arg.endsWith(QLatin1String(end))) {
+                        wish.arg.chop(qsizetype(qstrlen(end)));
+                        wish.number = Wish::kFromStart;
+                    }
+                int which = 0;
+                if (episodeIn(wish.arg, which)) {
+                    wish.episode = true;
+                    wish.number = which;
+                }
+            }
+            return wish;
         }
     // Just an app's name.
     if (const App *app = appIn(said, apps, true); app && !unsure)
         return {QStringLiteral("open"), app->key, {}, 0};
-    // Just a title.
+    // Just an episode, or just a title.
+    if (QString what = said; !unsure) {
+        int which = 0;
+        if (episodeIn(what, which)) {
+            Wish wish{QStringLiteral("play"), what, {}, which, said};
+            wish.episode = true;
+            return wish;
+        }
+    }
     if (!said.isEmpty() && !unsure)
         return {QStringLiteral("show"), said, {}, 0};
     return {};
 }
 
-int VoiceWords::find(const QString &said, const QList<Title> &titles)
+int VoiceWords::find(const QString &said, const QList<Title> &titles, const QString &type)
 {
     const QString want = core(said);
     if (want.size() < 2)
@@ -303,6 +391,8 @@ int VoiceWords::find(const QString &said, const QList<Title> &titles)
     double score = 0;
     for (qsizetype i = 0; i < titles.size(); ++i) {
         const Title &t = titles.at(i);
+        if (!type.isEmpty() && t.type != type)
+            continue;
         const QString name = core(spoken(t.name));
         if (name.isEmpty())
             continue;

@@ -13,6 +13,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTime>
 #include <utility>
 
 QString Voice::folder()
@@ -385,16 +386,33 @@ void Voice::understood(const QString &text, const QString &free, int took)
         return;
     }
     if (k == QLatin1String("play") || k == QLatin1String("show")) {
-        int at = VoiceWords::find(w.arg, m_titles);
-        if (at < 0 && !free.isEmpty())
-            at = VoiceWords::find(QString(free).remove(QRegularExpression(QStringLiteral("^(play|watch|put on|open|show me|show) "))), m_titles);
+        // "Star Wars episode four" is a film, "Breaking Bad episode four" isn't.
+        int at = w.episode ? VoiceWords::find(w.whole, m_titles, QStringLiteral("Movie")) : -1;
+        if (at >= 0)
+            w.number = 0, w.episode = false;
+        const QString only = w.episode ? QStringLiteral("Series") : QString();
+        if (at < 0)
+            at = VoiceWords::find(w.arg, m_titles, only);
+        if (at < 0 && !free.isEmpty()) {
+            VoiceWords::Wish again = VoiceWords::understand(free, {}, {});
+            at = VoiceWords::find(again.arg, m_titles, again.episode ? QStringLiteral("Series") : QString());
+            if (at >= 0)
+                w.number = again.number, w.episode = again.episode;
+        }
         if (at < 0) {
-            answer(false, tr("I can't find that. Try it once more, or say \"search for\"."));
+            answer(false, w.episode && !w.arg.isEmpty() ? tr("I can't find a series called \"%1\".").arg(w.arg)
+                                                        : tr("I can't find that. Try it once more, or say \"search for\"."));
             return;
         }
         const VoiceWords::Title &t = m_titles.at(at);
-        emit wished(k, t.id, t.type, 0);
-        answer(true, k == QLatin1String("play") ? tr("Playing %1").arg(t.name) : t.name);
+        if (w.number == VoiceWords::Wish::kFromStart && t.type == QLatin1String("Series"))
+            w.number = 1001, w.episode = true;
+        emit wished(k, t.id, t.type, w.number);
+        const int season = w.number / 1000, episode = w.number % 1000;
+        answer(true, k != QLatin1String("play") ? t.name : !w.episode ? tr("Playing %1").arg(t.name)
+            : w.number < 0 ? tr("The newest episode of %1").arg(t.name) : w.number == 0 ? tr("The next episode of %1").arg(t.name)
+            : !episode ? tr("%1, season %2").arg(t.name).arg(season) : !season ? tr("%1, episode %2").arg(t.name).arg(episode)
+            : tr("%1, season %2, episode %3").arg(t.name).arg(season).arg(episode));
         return;
     }
     if (k == QLatin1String("search")) {
@@ -418,7 +436,9 @@ void Voice::understood(const QString &text, const QString &free, int took)
     };
     const QString time = n >= 60 && n % 60 == 0 ? length(n / 60) : n == 1 ? tr("one second") : tr("%1 seconds").arg(n);
     answer(true, k == QLatin1String("pause") ? tr("Pause") : k == QLatin1String("resume") ? tr("Play") : k == QLatin1String("stop") ? tr("Stop")
-        : k == QLatin1String("next") ? tr("Next") : k == QLatin1String("previous") ? tr("Previous")
+        : k == QLatin1String("next") ? (w.arg.isEmpty() ? tr("Next") : tr("Next episode"))
+        : k == QLatin1String("restart") ? tr("From the beginning") : k == QLatin1String("subtitles") ? (w.number ? tr("Subtitles on") : tr("Subtitles off"))
+        : k == QLatin1String("time") ? QTime::currentTime().toString(QStringLiteral("HH:mm")) : k == QLatin1String("playing") ? tr("What's playing") : k == QLatin1String("previous") ? tr("Previous")
         : k == QLatin1String("seek") ? (w.number < 0 ? tr("Back %1").arg(time) : tr("Forward %1").arg(time))
         : k == QLatin1String("volume") ? (w.number < 0 ? tr("Quieter") : tr("Louder")) : k == QLatin1String("volumeTo") ? tr("Volume %1").arg(w.number)
         : k == QLatin1String("mute") ? tr("Sound off") : k == QLatin1String("unmute") ? tr("Sound on")

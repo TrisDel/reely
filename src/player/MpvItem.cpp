@@ -228,12 +228,19 @@ void MpvItem::updateSleepBlock()
 
 void MpvItem::audioOptionsChanged() { applyAudioOptions(m_h->mpv, true); }
 
+// While something plays, nothing here waits for mpv: it can be busy for a
+// while (opening the sound, a slow server), and the whole TV would stand still.
+static void set(mpv_handle *mpv, const char *name, const char *value)
+{
+    mpv_set_property_async(mpv, 0, name, MPV_FORMAT_STRING, &value);
+}
+
 void MpvItem::applyAudioLevel()
 {
     const AudioLevel *level = AudioLevel::instance();
     double volume = level->heard();
-    mpv_set_property(m_h->mpv, "volume", MPV_FORMAT_DOUBLE, &volume);
-    mpv_set_property_string(m_h->mpv, "mute", level->muted() ? "yes" : "no");
+    mpv_set_property_async(m_h->mpv, 0, "volume", MPV_FORMAT_DOUBLE, &volume);
+    set(m_h->mpv, "mute", level->muted() ? "yes" : "no");
 }
 
 MpvItem::~MpvItem()
@@ -349,13 +356,13 @@ void MpvItem::onRenderContextReady()
 void MpvItem::setAudioTrack(int id)
 {
     const QByteArray v = QByteArray::number(id);
-    mpv_set_property_string(m_h->mpv, "aid", v.constData());
+    set(m_h->mpv, "aid", v.constData());
 }
 
 void MpvItem::setSubtitleTrack(int id)
 {
     const QByteArray v = id > 0 ? QByteArray::number(id) : QByteArrayLiteral("no");
-    mpv_set_property_string(m_h->mpv, "sid", v.constData());
+    set(m_h->mpv, "sid", v.constData());
 }
 
 QList<MediaTrack> MpvItem::readTracks() const
@@ -466,7 +473,7 @@ void MpvItem::togglePause() { command({"cycle", "pause"}); }
 
 void MpvItem::setPaused(bool paused)
 {
-    mpv_set_property_string(m_h->mpv, "pause", paused ? "yes" : "no");
+    set(m_h->mpv, "pause", paused ? "yes" : "no");
 }
 
 double MpvItem::frameRate() const

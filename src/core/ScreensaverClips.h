@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QFile>
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QVariantList>
@@ -44,7 +45,7 @@ public:
     void setSpaceCheck(bool on) { m_spaceCheck = on; }
 
     // What the screensaver plays: [{url, file, name, seconds, bytes, set,
-    // onBox}] (seconds 0 = unknown; the screensaver finds out once the file
+    // onBox, places}] (seconds 0 = unknown; the screensaver finds out once the file
     // is open).
     Q_INVOKABLE QVariantList clips() const;
 
@@ -71,8 +72,11 @@ public:
 
     static bool fileNameOk(const QString &file);
     // The parts the box needs from Apple's catalogue (a tar with
-    // entries.json inside): [{id, name, group, time, url}] or empty.
+    // entries.json inside): [{id, name, group, time, url, places}] or empty.
+    // places: what is in view from which second on, [[0, "Half Dome in…"], …].
     static QVariantList parseCatalogue(const QByteArray &tar);
+    // The texts of a .strings file (a binary property list), by their key.
+    static QHash<QString, QString> strings(const QByteArray &bplist);
     static QString groupOf(const QString &scene, const QString &label, const QString &url);
     static constexpr qint64 kPieceMax = 16 * 1024 * 1024;
 
@@ -80,7 +84,7 @@ signals:
     void changed();
 
 private:
-    struct Aerial { QString id, name, group, time, url, file; qint64 bytes = -1; };
+    struct Aerial { QString id, name, group, time, url, file; qint64 bytes = -1; QVariantList places = {}; };
     struct Job { QString file, url, name; qint64 bytes = 0; };
 
     void loadCache();
@@ -98,7 +102,7 @@ private:
     QString m_folder;
     QStringList m_catalogueUrls;
     QByteArray m_pinnedCa;
-    bool m_spaceCheck = true;
+    bool m_spaceCheck = true, m_oldList = false;      // the list on the box is from before the places
     QNetworkAccessManager *m_net = nullptr;
 
     // Apple's catalogue (also kept on disk, so names survive without it).

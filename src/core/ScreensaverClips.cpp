@@ -15,7 +15,9 @@
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QSslError>
+#include <QMap>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QStorageInfo>
 #include <QUrl>
 
@@ -98,7 +100,8 @@ QString fileForId(const QString &id)
     return QStringLiteral("apple-%1.mov").arg(safe.left(12));
 }
 
-// A member of a tar archive, by its file name (anywhere in the archive).
+// A member of a tar archive, by its file name (anywhere in the archive) or
+// the end of its path.
 QByteArray tarMember(const QByteArray &tar, const QString &name)
 {
     qint64 pos = 0;
@@ -114,7 +117,7 @@ QByteArray tarMember(const QByteArray &tar, const QString &name)
             return {};
         const char type = h[156];
         const QString full = prefix.isEmpty() ? member : prefix + QLatin1Char('/') + member;
-        if ((type == '0' || type == 0) && QFileInfo(full).fileName() == name)
+        if ((type == '0' || type == 0) && (QFileInfo(full).fileName() == name || (name.contains(QLatin1Char('/')) && full.endsWith(QLatin1Char('/') + name))))
             return tar.mid(pos + 512, size);
         pos += 512 + (size + 511) / 512 * 512;
     }
@@ -132,6 +135,10 @@ ScreensaverClips::ScreensaverClips(QObject *parent)
 #ifdef REEL_WEB
     WebServer::setScreensaver(this);
 #endif
+    // A list from before the places were in it: once more, when the box has
+    // settled down and is online.
+    if (m_oldList && !m_aerials.isEmpty())
+        QTimer::singleShot(45000, this, [this] { refreshCatalogue(false); });
 }
 
 ScreensaverClips::~ScreensaverClips()
@@ -216,8 +223,61 @@ QString ScreensaverClips::groupOf(const QString &scene, const QString &label, co
     return QStringLiteral("nature");
 }
 
+QHash<QString, QString> ScreensaverClips::strings(const QByteArray &b)
+{
+    // Only what such a file has: one dictionary of texts. Anything odd: nothing.
+    QHash<QString, QString> out;
+    if (!b.startsWith("bplist00") || b.size() < 40)
+        return out;
+    const auto number = [&b](qint64 at, int size) -> qint64 {
+        if (at < 0 || size < 1 || size > 8 || at + size > b.size())
+            return -1;
+        quint64 n = 0;
+        for (int i = 0; i < size; ++i)
+            n = n << 8 | quint8(b.at(at + i));
+        return n > quint64(b.size()) * 8 ? -1 : qint64(n);
+    };
+    const qint64 end = b.size() - 32;
+    const int offsetSize = quint8(b.at(end + 6)), refSize = quint8(b.at(end + 7));
+    const qint64 count = number(end + 8, 8), top = number(end + 16, 8), table = number(end + 24, 8);
+    if (count < 1 || top < 0 || top >= count || table < 8)
+        return out;
+    const auto place = [&](qint64 object) { return object < 0 || object >= count ? -1 : number(table + object * offsetSize, offsetSize); };
+    // Where an object's contents start, and how many there are.
+    const auto open = [&](qint64 at, int kind) -> std::pair<qint64, qint64> {
+        if (at < 0 || at >= end || quint8(b.at(at)) >> 4 != kind)
+            return {-1, 0};
+        const int low = quint8(b.at(at)) & 15;
+        if (low < 15)
+            return {at + 1, low};
+        if (at + 1 >= end || quint8(b.at(at + 1)) >> 4 != 1)
+            return {-1, 0};
+        const int size = 1 << (quint8(b.at(at + 1)) & 3);
+        return {at + 2 + size, number(at + 2, size)};
+    };
+    const auto text = [&](qint64 object) -> QString {
+        const qint64 at = place(object);
+        if (const auto [from, n] = open(at, 5); from >= 0 && n >= 0 && from + n <= end)
+            return QString::fromLatin1(b.constData() + from, n);
+        if (const auto [from, n] = open(at, 6); from >= 0 && n >= 0 && from + n * 2 <= end) {
+            QString t;
+            for (qint64 i = 0; i < n; ++i)
+                t += QChar(quint16(quint8(b.at(from + i * 2)) << 8 | quint8(b.at(from + i * 2 + 1))));
+            return t;
+        }
+        return {};
+    };
+    const auto [from, n] = open(place(top), 13);
+    if (from < 0 || n < 0 || from + n * 2 * refSize > end)
+        return out;
+    for (qint64 i = 0; i < n; ++i)
+        out.insert(text(number(from + i * refSize, refSize)), text(number(from + (n + i) * refSize, refSize)));
+    return out;
+}
+
 QVariantList ScreensaverClips::parseCatalogue(const QByteArray &tar)
 {
+    const QHash<QString, QString> texts = strings(tarMember(tar, QStringLiteral("en.lproj/Localizable.nocache.strings")));
     const QByteArray json = tarMember(tar, QStringLiteral("entries.json"));
     const QJsonArray assets = QJsonDocument::fromJson(json).object().value(QStringLiteral("assets")).toArray();
     QVariantList out;
@@ -233,8 +293,17 @@ QVariantList ScreensaverClips::parseCatalogue(const QByteArray &tar)
         QString name = a.value(QStringLiteral("accessibilityLabel")).toString().trimmed();
         if (name.isEmpty())
             name = QStringLiteral("Apple aerial");
+        QMap<int, QString> views;
+        const QJsonObject points = a.value(QStringLiteral("pointsOfInterest")).toObject();
+        for (auto p = points.begin(); p != points.end(); ++p)
+            if (const QString t = texts.value(p.value().toString()).simplified(); !t.isEmpty())
+                views.insert(p.key().toInt(), t);
+        QVariantList places;
+        for (auto p = views.cbegin(); p != views.cend(); ++p)
+            places.append(QVariant(QVariantList{p.key(), p.value()}));
         out.append(QVariantMap{
             {"id", id},
+            {"places", places},
             {"name", name},
             {"group", groupOf(a.value(QStringLiteral("scene")).toString(), name, url)},
             {"time", a.value(QStringLiteral("timeOfDay")).toString()},
@@ -250,12 +319,14 @@ void ScreensaverClips::loadCache()
     if (!f.open(QIODevice::ReadOnly))
         return;
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    m_oldList = !o.contains(QStringLiteral("places"));
     m_catalogueAt = QDateTime::fromString(o.value(QStringLiteral("at")).toString(), Qt::ISODate);
     for (const QJsonValue &v : o.value(QStringLiteral("aerials")).toArray()) {
         const QJsonObject a = v.toObject();
         Aerial x{a.value("id").toString(), a.value("name").toString(), a.value("group").toString(),
                  a.value("time").toString(), a.value("url").toString(), {},
                  a.value("bytes").toInteger(-1)};
+        x.places = a.value("places").toArray().toVariantList();
         x.file = fileForId(x.id);
         if (!x.id.isEmpty() && x.url.startsWith(QLatin1String("https://")))
             m_aerials.append(x);
@@ -267,10 +338,11 @@ void ScreensaverClips::saveCache() const
     QJsonArray list;
     for (const Aerial &a : m_aerials)
         list.append(QJsonObject{{"id", a.id}, {"name", a.name}, {"group", a.group},
-                                {"time", a.time}, {"url", a.url}, {"bytes", a.bytes}});
+                                {"time", a.time}, {"url", a.url}, {"bytes", a.bytes},
+                                {"places", QJsonArray::fromVariantList(a.places)}});
     QSaveFile f(path(QStringLiteral(".apple-aerials.json")));
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(QJsonObject{{"at", m_catalogueAt.toString(Qt::ISODate)}, {"aerials", list}})
+        f.write(QJsonDocument(QJsonObject{{"at", m_catalogueAt.toString(Qt::ISODate)}, {"places", true}, {"aerials", list}})
                     .toJson(QJsonDocument::Compact));
         f.commit();
     }
@@ -280,7 +352,7 @@ void ScreensaverClips::refreshCatalogue(bool force)
 {
     if (m_catalogueLoading || m_catalogueUrls.isEmpty())
         return;
-    if (!force && !m_aerials.isEmpty() && m_catalogueAt.isValid()
+    if (!force && !m_oldList && !m_aerials.isEmpty() && m_catalogueAt.isValid()
         && m_catalogueAt.secsTo(QDateTime::currentDateTimeUtc()) < 7 * 24 * 3600)
         return;
     if (!force && !m_catalogueError.isEmpty() && m_catalogueAt.isValid()
@@ -330,10 +402,12 @@ void ScreensaverClips::fetchCatalogue(int index)
             Aerial a{m.value("id").toString(), m.value("name").toString(), m.value("group").toString(),
                      m.value("time").toString(), m.value("url").toString(), {}, sizes.value(m.value("url").toString(), -1)};
             a.file = fileForId(a.id);
+            a.places = m.value("places").toList();
             m_aerials.append(a);
         }
         m_catalogueAt = QDateTime::currentDateTimeUtc();
         m_catalogueLoading = false;
+        m_oldList = false;
         qInfo("reely: screensaver: Apple's catalogue has %lld aerials in 1080p H.264", qlonglong(m_aerials.size()));
         saveCache();
         // Their sizes, for the page's "about … GB" (a quick HEAD each).
@@ -425,6 +499,10 @@ QVariantList ScreensaverClips::clips() const
         if (!fileNameOk(file) || fi.size() == 0)
             continue;
         QString set;
+        QVariantList places;
+        for (const Aerial &a : m_aerials)
+            if (a.file == file)
+                places = a.places;
         if (nasaName(file))
             set = QStringLiteral("nasa-earth");
         else if (file.startsWith(QLatin1String("apple-")))
@@ -437,6 +515,7 @@ QVariantList ScreensaverClips::clips() const
             {"bytes", fi.size()},
             {"set", set},
             {"onBox", true},
+            {"places", places},
         });
     }
     return out;

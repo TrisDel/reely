@@ -21,6 +21,7 @@
 #include "core/Prefs.h"
 #include "core/AudioLevel.h"
 #include "library/Backend.h"
+#include "library/Episodes.h"
 #include "voice/Voice.h"
 #include "highlights/HighlightsProvider.h"
 #include "music/MusicPlayer.h"
@@ -303,12 +304,15 @@ int main(int argc, char *argv[])
             WebServer::remote()->press(arg);
 #endif
         else if (what == QLatin1String("play") && library->backend()) {
-            const auto play = [library = QPointer<LibraryClient>(library)](const MediaItem &item) {
+            const bool fromStart = number == VoiceWords::Wish::kFromStart;
+            const auto play = [library = QPointer<LibraryClient>(library), fromStart](const MediaItem &item) {
                 if (library && !item.id.isEmpty())
-                    emit library->playRequested(item.toVariantMap(), false);
+                    emit library->playRequested(item.toVariantMap(), fromStart);
+                else if (library)
+                    emit library->errorOccurred(QCoreApplication::translate("Voice", "That episode isn't on your server."));
             };
             if (type == QLatin1String("Series"))
-                library->backend()->nextUp(arg, play);
+                Episodes::pick(library->backend(), arg, number, play);
             else
                 library->backend()->fetchItem(arg, [play](const MediaItem &item, const QList<MediaItem> &) { play(item); });
         }

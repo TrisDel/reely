@@ -608,7 +608,8 @@ private slots:
             asset("BBBB2222-0000", "Palau Jellies", "jellies.mov"),
             asset("CCCC3333-0000", "Korea and Japan Night", "comp_GMT026_night.mov"),
             asset("DDDD4444-0000", "Antarctica", "antarctica.mov", "space"),
-            asset("EEEE5555-0000", "Yosemite", "yosemite.mov"),
+            [&] { QJsonObject y = asset("EEEE5555-0000", "Yosemite", "yosemite.mov");
+                  y.insert("pointsOfInterest", QJsonObject{{"40", "A_40"}, {"0", "A_0"}, {"120", "L"}, {"300", "NOT_THERE"}}); return y; }(),
             asset("FFFF6666-0000", "HEVC only", nullptr),            // no 1080p H.264: left out
             asset("AAAA1111-0000", "Dubai again", "dubai2.mov"),     // the same id twice: once
         }}}).toJson();
@@ -617,7 +618,26 @@ private slots:
         const QByteArray size = QByteArray::number(entries.size(), 8).rightJustified(11, '0');
         memcpy(tar.data() + 124, size.constData(), 11);
         tar[156] = '0';
-        tar += entries + QByteArray((512 - entries.size() % 512) % 512, '\0') + QByteArray(1024, '\0');
+        tar += entries + QByteArray((512 - entries.size() % 512) % 512, '\0');
+        // The texts, as Apple has them: a binary property list per language.
+        const QByteArray texts = QByteArray::fromHex("62706c6973743030d4010203040506070853415f3054415f3430514c514e6f101500480061006c006600a00044006f006d006500200069006e000a0059006f00730065006d0069007400655b4e65766164612046616c6c6f101b004c00610067006f0020004e006f007200640065006e0073006b006a00f6006c0064002020130020201c004300680069006c0065201d5f101478787878787878787878787878787878787878780811151a1c1e4b579000000000000001010000000000000009000000000000000000000000000000a7");
+        for (const char *lang : {"nl", "en"}) {
+            QByteArray head(512, '\0');
+            const QByteArray name = QByteArray("./TVIdleScreenStrings.bundle/") + lang + ".lproj/Localizable.nocache.strings";
+            const QByteArray body = lang[0] == 'e' ? texts : QByteArray("not this one");
+            memcpy(head.data(), name.constData(), size_t(name.size()));
+            memcpy(head.data() + 124, QByteArray::number(body.size(), 8).rightJustified(11, '0').constData(), 11);
+            head[156] = '0';
+            tar += head + body + QByteArray((512 - body.size() % 512) % 512, '\0');
+        }
+        tar += QByteArray(1024, '\0');
+        QCOMPARE(ScreensaverClips::strings(texts).size(), 4);
+        for (qsizetype n = 0; n < texts.size(); ++n) {            // broken in any way: no crash
+            QByteArray broken = texts;
+            broken[n] = char(~broken.at(n));
+            ScreensaverClips::strings(broken);
+            ScreensaverClips::strings(texts.left(n));
+        }
 
         QVERIFY(site.bind(&tcp));
         const QByteArray video(100 * 1024, 'v');
@@ -674,6 +694,24 @@ private slots:
         names.sort();
         QCOMPARE(names, (QStringList{"Dubai", "Palau Jellies", "Yosemite"}));
         QCOMPARE(clips.clips().first().toMap().value("set").toString(), QStringLiteral("apple"));
+        const auto places = [&](ScreensaverClips &c, const char *name) {
+            for (const QVariant &v : c.clips())
+                if (v.toMap().value("name").toString() == QLatin1String(name))
+                    return v.toMap().value("places").toList();
+            return QVariantList{QStringLiteral("no such clip")};
+        };
+        ScreensaverClips later;                               // the next time reely starts
+        later.setFolder(dir.path());
+        for (ScreensaverClips *c : {&clips, &later}) {
+            QCOMPARE(places(*c, "Dubai").size(), 0);
+            const QVariantList y = places(*c, "Yosemite");
+            QCOMPARE(y.size(), 3);
+            QCOMPARE(y.at(0).toList().at(0).toInt(), 0);
+            QCOMPARE(y.at(0).toList().at(1).toString(), QStringLiteral("Half Dome in Yosemite"));
+            QCOMPARE(y.at(1).toList().at(0).toInt(), 40);
+            QCOMPARE(y.at(2).toList().at(1).toString(), QStringLiteral("Lago Nordenskjöld – “Chile”"));
+        }
+        WebServer::setScreensaver(&clips);
         QScopedPointer<QNetworkReply> bad(request("/api/screensaver/get", "POST", R"({"groups":["nope"]})"));
         QCOMPARE(code(bad.data()), 400);
 

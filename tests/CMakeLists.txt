@@ -6,6 +6,7 @@ set(CLIENT_SOURCES
     ../src/library/Backend.cpp       ../src/library/Backend.h
     ../src/library/JellyfinBackend.cpp ../src/library/JellyfinBackend.h
     ../src/library/PlexBackend.cpp   ../src/library/PlexBackend.h
+    ../src/library/Episodes.cpp      ../src/library/Episodes.h
     ../src/library/PlexLink.cpp      ../src/library/PlexLink.h
     ../src/library/MediaItem.cpp      ../src/library/MediaItem.h
     ../src/library/ItemListModel.cpp  ../src/library/ItemListModel.h

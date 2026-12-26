@@ -225,8 +225,10 @@ void MusicPlayer::ensurePlayer()
 void MusicPlayer::applyAudioLevel()
 {
     double volume = AudioLevel::instance()->heard();
-    mpv_set_property(m_mpv, "volume", MPV_FORMAT_DOUBLE, &volume);
-    mpv_set_property_string(m_mpv, "mute", AudioLevel::instance()->muted() ? "yes" : "no");
+    // Without waiting for mpv, which can be busy opening the sound.
+    const char *mute = AudioLevel::instance()->muted() ? "yes" : "no";
+    mpv_set_property_async(m_mpv, 0, "volume", MPV_FORMAT_DOUBLE, &volume);
+    mpv_set_property_async(m_mpv, 0, "mute", MPV_FORMAT_STRING, &mute);
 }
 
 void MusicPlayer::command(std::initializer_list<QByteArray> args)
@@ -523,8 +525,10 @@ void MusicPlayer::togglePause() { setPaused(!m_paused); }
 
 void MusicPlayer::setPaused(bool paused)
 {
-    if (m_active)
-        mpv_set_property_string(m_mpv, "pause", paused ? "yes" : "no");
+    if (!m_active)
+        return;
+    const char *value = paused ? "yes" : "no";
+    mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_STRING, &value);
 }
 
 void MusicPlayer::seek(double relativeSeconds)

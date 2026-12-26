@@ -14,7 +14,8 @@ class TestVoice : public QObject
     const QList<App> apps{{"tv", "TV"}, {"youtube", "YouTube"}, {"nba", "NBA"}, {"music", "Music"}, {"weather", "Weather"}, {"old-films", "Old Films"}};
     const QList<Title> titles{{"1", "Blade Runner", "Movie"}, {"2", "Blade Runner 2049", "Movie"}, {"3", "The Lord of the Rings: The Two Towers", "Movie"},
                               {"4", "The Lord of the Rings: The Fellowship of the Ring", "Movie"}, {"5", "Breaking Bad", "Series"}, {"6", "Amélie", "Movie"},
-                              {"7", "Up", "Movie"}, {"8", "Ocean's Eleven", "Movie"}, {"9", "Rocky II", "Movie"}, {"10", "WALL·E", "Movie"}, {"11", "Se7en", "Movie"}};
+                              {"7", "Up", "Movie"}, {"8", "Ocean's Eleven", "Movie"}, {"9", "Rocky II", "Movie"}, {"10", "WALL·E", "Movie"}, {"11", "Se7en", "Movie"},
+                              {"12", "Star Wars: Episode IV – A New Hope", "Movie"}};
 
 private slots:
     void initTestCase()
@@ -71,6 +72,35 @@ private slots:
         row("watch breaking bad", "", "play|breaking bad||0");
         row("open blade runner", "", "show|blade runner||0");
         row("blade runner", "", "show|blade runner||0");
+        row("play the next episode of breaking bad", "", "play|breaking bad||0|e");
+        row("can you play the next episode of breaking bad please", "", "play|breaking bad||0|e");
+        row("play next episode of breaking bad", "", "play|breaking bad||0|e");
+        row("play the next breaking bad episode", "", "play|breaking bad||0|e");
+        row("watch the latest episode of breaking bad", "", "play|breaking bad||-1|e");
+        row("play the first episode of breaking bad", "", "play|breaking bad||1001|e");
+        row("play breaking bad season two episode five", "", "play|breaking bad||2005|e");
+        row("play breaking bad season to episode for", "", "play|breaking bad||2004|e");
+        row("playing the office", "", "play|the office||0");
+        row("game you play blade runner please", "", "play|blade runner||0");
+        row("breaking bad season two episode twenty one", "", "play|breaking bad||2021|e");
+        row("play season three episode one of breaking bad", "", "play|breaking bad||3001|e");
+        row("play season four of breaking bad", "", "play|breaking bad||4000|e");
+        row("play breaking bad episode six", "", "play|breaking bad||6|e");
+        row("continue watching breaking bad", "", "play|breaking bad||0");
+        row("continue breaking bad", "", "play|breaking bad||0");
+        row("i want to watch blade runner", "", "play|blade runner||0");
+        row("play blade runner from the beginning", "", "play|blade runner||1000001");
+        row("play blade runner please", "", "play|blade runner||0");
+        row("next episode", "", "next|episode||0");
+        row("play the next episode", "", "next|episode||0");
+        row("next song", "", "next|||0");
+        row("start over", "", "restart|||0");
+        row("turn on the subtitles", "", "subtitles|||1");
+        row("subtitles off", "", "subtitles|||0");
+        row("play some music", "", "open|music||0");
+        row("set the volume to twenty", "", "volumeTo|||20");
+        row("play ocean's eleven", "", "play|ocean's eleven||0");
+        row("play twelve angry men", "", "play|twelve angry men||0");
         row("search for [unk] [unk]", "search for cooking pasta with garlic", "search|cooking pasta with garlic||0");
         // As the real model heard it.
         row("search you tube for night thrones", "search you do for night drains", "search|night drains|youtube|0");
@@ -86,7 +116,7 @@ private slots:
         QFETCH(QString, heard);
         QFETCH(QString, free);
         const Wish w = understand(heard, free, apps);
-        QTEST(QStringLiteral("%1|%2|%3|%4").arg(w.what, w.arg, w.app).arg(w.number), "want");
+        QTEST(QStringLiteral("%1|%2|%3|%4%5").arg(w.what, w.arg, w.app).arg(w.number).arg(w.episode ? "|e" : ""), "want");
     }
 
     void findsTitles()
@@ -146,6 +176,18 @@ private slots:
         QCOMPARE(wished.takeFirst(), (QVariantList{"search", "cooking pasta", "", 0}));
         say("search for amelie");
         QCOMPARE(wished.takeFirst().at(1).toString(), QStringLiteral("Amélie"));
+        say("play the next episode of breaking bad");
+        QCOMPARE(a["did"].toString(), "The next episode of Breaking Bad");
+        QCOMPARE(wished.takeFirst(), (QVariantList{"play", "5", "Series", 0}));
+        say("play breaking bad season two episode five");
+        QCOMPARE(a["did"].toString(), "Breaking Bad, season 2, episode 5");
+        QCOMPARE(wished.takeFirst(), (QVariantList{"play", "5", "Series", 2005}));
+        say("play star wars episode four");                  // a film that's called like that
+        QCOMPARE(wished.takeFirst(), (QVariantList{"play", "12", "Movie", 0}));
+        say("play breaking bad from the beginning");
+        QCOMPARE(wished.takeFirst(), (QVariantList{"play", "5", "Series", 1001}));
+        say("play the next episode of blade runner");        // that's no series
+        QVERIFY(!a["ok"].toBool() && wished.isEmpty());
         say("play something odd");
         QVERIFY(!a["ok"].toBool() && wished.isEmpty());
         QCOMPARE(v.phase(), "lost");
