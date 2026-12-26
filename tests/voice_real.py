@@ -13,7 +13,7 @@ COMMANDS = ["pause", "play", "stop", "resume", "home", "go home", "back", "go ba
             "the next episode of", "next episode of", "the latest episode of", "the first episode of", "season", "episode", "of", "from the beginning", "continue", "continue watching",
             "please", "can you", "i want to watch", "next episode", "the next episode", "play the next episode", "start over", "subtitles on", "subtitles off", "turn on the subtitles",
             "what's playing", "what time is it", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "twenty"]
-SAY = [("play the next episode of Breaking Bad", "the next episode of breaking bad"), ("play Breaking Bad season two episode five", "breaking bad season two episode five"),
+SAY = [("play the next episode of Breaking Bad", "the next episode of breaking bad"), ("play Breaking Bad season two episode five", "breaking bad season two episode five|breaking bad season to episode five"),
        ("continue watching the office", "continue watching the office"), ("next episode", "next episode"), ("I want to watch Blade Runner", "want to watch blade runner"),
        ("can you play the matrix please", "play the matrix"), ("turn on the subtitles", "turn on the subtitles"), ("subtitles off", "subtitles off"), ("start over", "start over"),
        ("play the latest episode of the office", "latest episode of the office"), ("what time is it", "what time is it"),

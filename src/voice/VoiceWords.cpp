@@ -128,6 +128,9 @@ QString withoutManners(QString said)
     for (const auto &[start, instead] : {std::pair{"i want to watch ", "watch "}, std::pair{"i want to see ", "watch "}, std::pair{"let's watch ", "watch "}, std::pair{"i want to ", ""}})
         if (said.startsWith(QLatin1String(start)))
             said = QLatin1String(instead) + said.mid(qsizetype(qstrlen(start)));
+    // "Can you" is easily heard as something else ("game you play...").
+    static const QRegularExpression asked(QStringLiteral("^(?:\\S+ ){0,2}(?:you|to) (?=(?:play|watch|open|search|continue|put on|pause|stop|turn on|turn off) )"));
+    said.remove(asked);
     if (said.endsWith(QLatin1String(" please")))
         said.chop(7);
     return said;
@@ -137,6 +140,9 @@ QString withoutManners(QString said)
 // which one, and what's left is the series.
 bool episodeIn(QString &what, int &which)
 {
+    // They sound the same: "season to", "episode for".
+    static const QRegularExpression two(QStringLiteral("\\b(season|episode) (?:to|too)\\b")), four(QStringLiteral("\\b(season|episode) for\\b"));
+    what.replace(two, QStringLiteral("\\1 two")).replace(four, QStringLiteral("\\1 four"));
     static const QRegularExpression named(QStringLiteral("^(?:the )?(next|latest|newest|last|first) (?:episode (?:of |from )(.+)|(.+) episode)$"));
     if (const auto m = named.match(what); m.hasMatch()) {
         const QString w = m.captured(1);

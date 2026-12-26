@@ -50,6 +50,8 @@ TELL = os.environ.get("REEL_VOICE_TELL")          # for the tests: what it hears
 LONGEST = 30                 # seconds of speech at most
 # With one of these, what follows can be anything.
 OPEN = ("search", "find", "look", "[unk]")
+# After one of these comes a title.
+TITLED = ("play", "playing", "watch", "continue", "keep", "resume", "put", "open", "show", "i", "can", "could", "let's", "please")
 
 
 # Hands-free: a small program (Apache 2.0) that only knows a name, and hears it
@@ -158,6 +160,7 @@ class Both:
     command wins: next to thousands of titles, "pause" sounds like "class"."""
     def __init__(self, vosk, rate, commands, phrases):
         self.commands = vosk.listener(rate, commands) if commands else None
+        self.whole = set(commands or [])
         self.all = vosk.listener(rate, phrases)
 
     def hear(self, sound):
@@ -167,7 +170,10 @@ class Both:
 
     def text(self, part=lambda t: t):
         command, everything = part(self.commands.text()) if self.commands else "", part(self.all.text())
-        return command if command and "[unk]" not in command else everything
+        # "Play the off is": what comes after "play" is a title, which only the
+        # other one knows, unless it's all one command ("play the next episode").
+        wins = command and "[unk]" not in command and (command in self.whole or command.split()[0] not in TITLED)
+        return command if wins else everything
 
     def close(self):
         for one in (self.commands, self.all):
