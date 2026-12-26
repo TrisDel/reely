@@ -3,8 +3,8 @@
 name: voice
 on:
   push:
-    branches: [main, voice]
-    paths: ['deploy/reely-voice', 'tests/voice_real.py', '.github/workflows/voice.yml']
+    branches: [main, voice, hands-free]
+    paths: ['deploy/reely-voice', 'tests/voice_real.py', 'tests/voice_room.py', '.github/workflows/voice.yml']
   schedule:
     - cron: '23 6 * * 2'
   workflow_dispatch:
@@ -24,3 +24,5 @@ jobs:
         run: python3 tests/voice_real.py /tmp/voice
       - name: The same with a big library
         run: python3 tests/voice_real.py /tmp/voice --many
+      - name: Hands-free, with a film on
+        run: python3 tests/voice_room.py /tmp/voice

@@ -12,11 +12,16 @@ In:  {"commands": [...],            whole commands: these win
      {"sound": "..."}               a piece: 16 bit, mono, base64
      {"stop": 7}                    that was it
      {"drop": 7}                    never mind
+     {"room": 8, "rate": 16000}     hands-free: sound comes all the time, until
+                                    "drop"; listen for "Hey reely"
 Out: {"ready": true}                the model is loaded
      {"heard": 7, "text": "pause", "free": "", "ms": 120}
         text: with only the phrases in mind; [unk] stands for anything else.
         free: with every word it knows. Asked for only when text isn't a
         command that's complete by itself, since it takes a small box longer.
+     {"woke": 8}                    in a room: somebody said "Hey reely"
+     {"heard": 8, ...}              and then this, or nothing (text and free empty)
+     {"room": 8, "load": 0.2}       now and then: the part of the time it's busy
      {"percent": 40} / {"done": true} / {"error": "..."}    while installing
 
 Nothing of what's said is written anywhere.
@@ -27,6 +32,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -41,6 +47,13 @@ MODEL_SHA = os.environ.get("REEL_VOICE_MODEL_SHA", "30f26242c4eb449f948e42cb302d
 LONGEST = 30                 # seconds of speech at most
 # With one of these, what follows can be anything.
 OPEN = ("search", "find", "look", "[unk]")
+
+
+# Its name isn't in the model's dictionary, "really" sounds the same.
+WAKE = "hey really"
+# What else could be meant when it's checked with every word there is.
+NEARLY = re.compile(r"\b(?:hey|hay|hi|he|a|eh|they|there|okay|and|the)\s+(?:really|reilly|riley|rarely|rally|rely|real|really's|relay|reeling|early|rudely|reality)\b")
+VERBS = re.compile(r"\b(?:search|find|look|play|watch|open|put|show)\b")
 
 
 def say(**what):
@@ -103,7 +116,7 @@ class Vosk:
         p, s, f, i = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_float, ctypes.c_int
         for name, gives, takes in (("vosk_model_new", p, [s]), ("vosk_recognizer_new", p, [p, f]), ("vosk_recognizer_new_grm", p, [p, f, s]),
                                    ("vosk_recognizer_accept_waveform", i, [p, s, i]), ("vosk_recognizer_final_result", s, [p]),
-                                   ("vosk_recognizer_result", s, [p]), ("vosk_recognizer_free", None, [p]), ("vosk_set_log_level", None, [i])):
+                                   ("vosk_recognizer_result", s, [p]), ("vosk_recognizer_partial_result", s, [p]), ("vosk_recognizer_reset", None, [p]), ("vosk_recognizer_free", None, [p]), ("vosk_set_log_level", None, [i])):
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = gives, takes
         lib.vosk_set_log_level(-1)
@@ -129,8 +142,8 @@ class Both:
             if one:
                 one.hear(sound)
 
-    def text(self):
-        command, everything = self.commands.text() if self.commands else "", self.all.text()
+    def text(self, part=lambda t: t):
+        command, everything = part(self.commands.text()) if self.commands else "", part(self.all.text())
         return command if command and "[unk]" not in command else everything
 
     def close(self):
@@ -147,6 +160,14 @@ class Listener:
         if self.lib.vosk_recognizer_accept_waveform(self.r, sound, len(sound)) == 1:      # a pause: a sentence of its own
             self.parts.append(json.loads(self.lib.vosk_recognizer_result(self.r)).get("text", ""))
 
+    def so_far(self):
+        partial = json.loads(self.lib.vosk_recognizer_partial_result(self.r)).get("partial", "")
+        return " ".join(x for x in self.parts + [partial] if x)
+
+    def again(self):
+        self.lib.vosk_recognizer_reset(self.r)
+        self.parts = []
+
     def text(self):
         self.parts.append(json.loads(self.lib.vosk_recognizer_final_result(self.r)).get("text", ""))
         self.close()
@@ -158,10 +179,97 @@ class Listener:
             self.r = None
 
 
+def after_wake(text):
+    return text.rsplit(WAKE, 1)[-1].strip() if WAKE in text else ""
+
+
+class Room:
+    """Hands-free: first only its name, then a command, then its name again."""
+    BEFORE, STILL, OPEN_STILL, NOTHING, LONGEST = 2.2, 0.8, 1.6, 5.0, 10.0          # seconds
+
+    def __init__(self, vosk, id, rate, commands, phrases):
+        self.vosk, self.id, self.rate = vosk, id, rate
+        self.commands, self.phrases = [WAKE] + commands, [WAKE] + phrases
+        self.name = vosk.listener(rate, [WAKE, "hey", "really", "[unk]"])
+        self.kept = bytearray()          # the last moments
+        self.by, self.at, self.since, self.last, self.changed = None, 0.0, 0.0, "", 0.0
+        self.busy, self.told, self.first = time.process_time(), 0.0, 0.0
+
+    def hear(self, sound):
+        self.at += len(sound) / 2 / self.rate
+        if self.by:
+            self.command(sound)
+        else:
+            self.wait(sound)
+        if self.at - self.told >= 5:
+            now = time.process_time()
+            say(room=self.id, load=round((now - self.busy) / (self.at - self.told), 3))
+            self.busy, self.told = now, self.at
+
+    def wait(self, sound):
+        self.kept += sound
+        del self.kept[:max(0, len(self.kept) - 2 * int(self.BEFORE * self.rate))]
+        self.name.hear(sound)
+        heard = self.name.so_far()
+        if WAKE not in heard:
+            # In a film that talks on and on, it'd grow and grow.
+            if self.name.parts or (self.at - self.first > 12 and not heard.endswith("hey")):
+                self.name.again()
+                self.first = self.at
+            return
+        self.name.again()
+        self.first = self.at
+        if not self.sure():
+            return
+        say(woke=self.id)
+        self.by = Both(self.vosk, self.rate, self.commands, self.phrases)
+        self.sound = bytearray(self.kept)
+        self.by.hear(bytes(self.kept))
+        self.since = self.changed = self.at
+        self.last = ""
+
+    def sure(self):
+        """The same moment again, with every word there is."""
+        check = self.vosk.listener(self.rate)
+        check.hear(bytes(self.kept))
+        heard = check.text()
+        if os.environ.get("REEL_VOICE_TELL"):
+            say(tell=heard, at=round(self.at, 1))
+        return bool(NEARLY.search(heard))
+
+    def command(self, sound):
+        self.sound += sound
+        self.by.hear(sound)
+        now = after_wake(self.by.all.so_far())
+        if now != self.last:
+            self.last, self.changed = now, self.at
+        still = self.at - self.changed
+        words = [w for w in now.split() if w != "[unk]"]
+        opened = bool(words) and (words[0] in ("search", "find", "look", "play", "watch") or words[-1] in ("for", "the", "open", "on"))
+        if not (now and still >= (self.OPEN_STILL if opened else self.STILL)) and not (not now and still >= self.NOTHING) and self.at - self.since < self.LONGEST:
+            return
+        began = time.monotonic()
+        text, free = self.by.text(after_wake), ""
+        if text and any(w in OPEN for w in text.split()):
+            again = self.vosk.listener(self.rate)
+            again.hear(bytes(self.sound))
+            free = again.text()
+            near, verb = NEARLY.search(free), VERBS.search(free)
+            free = free[near.end():].strip() if near else free[verb.start():] if verb else free
+        say(heard=self.id, text=text, free=free, ms=int((time.monotonic() - began) * 1000))
+        self.by = None
+        self.kept.clear()
+
+    def close(self):
+        self.name.close()
+        if self.by:
+            self.by.close()
+
+
 def listen(folder, lines):
     vosk = Vosk(folder)
     say(ready=True)
-    commands, phrases, now = [], [], None
+    commands, phrases, now, room = [], [], None, None
     # One that knows the phrases, ready for the next time: with thousands of
     # titles it takes a moment to make.
     spare, usual = None, 16000.0
@@ -182,7 +290,16 @@ def listen(folder, lines):
             commands = [str(x) for x in o.get("commands", [])]
             commands += ["[unk]"] if commands else []
             prepare()
+        elif "room" in o or (room and o.get("drop") == room.id):
+            if room:
+                room.close()
+            room = Room(vosk, o["room"], float(min(48000, max(8000, o.get("rate", 16000)))), commands, phrases) if "room" in o else None
+        elif "sound" in o and room:
+            room.hear(base64.b64decode(o["sound"]))
         elif "start" in o:
+            if room:
+                room.close()
+                room = None
             if now:
                 now["by"].close()
             rate = float(min(48000, max(8000, o.get("rate", 16000))))
