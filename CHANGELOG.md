@@ -5,6 +5,17 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.40.0
+- The MLB app is new as well, and it now comes from the store. During the season
+  every day has its own row with the highlights of each game. You see who
+  played, on which day and how long the video is, but never the score.
+- In the winter, when there is no baseball, the MLB app shows the newest videos
+  and the best plays instead of an empty page.
+- If MLB was on your home screen, reely fetches the new app by itself after the
+  update, and puts it back in the same place. That can take a minute.
+- The old settings for MLB are gone from the web page, because the new app
+  doesn't need them.
+
 ## 0.39.1
 - NBA and NFL open much faster. While you are on the home screen, reely already
   looks for new games, so the page is usually ready when you open it.

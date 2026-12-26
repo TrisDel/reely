@@ -76,7 +76,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':4,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':5,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -323,7 +323,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':4,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':5,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });

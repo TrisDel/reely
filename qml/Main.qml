@@ -256,7 +256,6 @@ ApplicationWindow {
     function openFound(item, row) {
         const d = item.data
         if (item.kind === "item") open(d, false)
-        else if (item.kind === "highlight") player.playHighlight(d)
         else if (item.kind === "game") Games.play(d.system, d.name)
         else if (item.kind === "video") openVideo(d)
         else if (item.kind === "track") {
@@ -650,9 +649,6 @@ ApplicationWindow {
             }
             onOpenMusic: stack.push(musicPage)
             onOpenWeather: stack.push(weatherPage)
-            onOpenHighlights: sport => stack.push(highlightsPage, {
-                title: qsTr("MLB Highlights"), model: Highlights.mlb
-            })
         }
     }
     Component {
@@ -707,12 +703,6 @@ ApplicationWindow {
     Component {
         id: installPage
         InstallView { }
-    }
-    Component {
-        id: highlightsPage
-        HighlightsView {
-            onPlayRequested: entry => player.playHighlight(entry)
-        }
     }
     // The video apps (YouTube, ...): one set of pages for all of them.
     Component {

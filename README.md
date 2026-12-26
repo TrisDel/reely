@@ -56,14 +56,13 @@ more. Keep the apps you like on your home screen and take the others off.
 | **Weather** | Now, the next hours and the coming days |
 | **YouTube** | Search and follow channels, no account needed |
 | **PeerTube** | Videos from independent sites, no ads |
-| **MLB** | Recaps of the last few days' games |
-| **NBA** and **NFL** *(from the store)* | Short recaps of every game, evening by evening or week by week |
+| **NBA**, **NFL** and **MLB** | Highlights of every game, without the score. You can add them from the store |
 | **Old Films** | Films up to 1930 from the Internet Archive, free to watch. You can add it from the store |
 
 You can add, remove and move apps with the **Apps** tile, or by holding **OK**
 on any tile. When you remove an app from the home screen, everything you saved
 in it is kept, so you can add it back later. You can also remove YouTube,
-PeerTube, MLB and the apps from the store **completely**, together with
+PeerTube and the apps from the store **completely**, together with
 everything you saved in them.
 
 ### The store

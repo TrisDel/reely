@@ -265,8 +265,7 @@ private slots:
         QCOMPARE(values.value("audio").toObject().value("maxChannels").toString(),
                  QStringLiteral("6"));
         // Never set: what it really is, not an empty field.
-        QCOMPARE(values.value("highlights").toObject().value("days").toString(), QStringLiteral("3"));
-        QCOMPARE(values.value("highlights").toObject().value("mlbUrl").toString(), QStringLiteral("https://www.youtube.com/@MLB/videos"));
+        QCOMPARE(values.value("highlights").toObject().value("updateMinutes").toString(), QStringLiteral("15"));
         QCOMPARE(values.value("display").toObject().value("matchFrameRate").toString(), QStringLiteral("true"));
         QCOMPARE(values.value("home").toObject().value("recentlyAdded").toString(), QStringLiteral("false"));
         // Set to what it is anyway: no setting is kept for it.
@@ -297,9 +296,6 @@ private slots:
             {R"({"display":{"switchDelayMs":"3000"},"web":{"user":""}})", "web/user"},
             {R"({"display":{"switchDelayMs":"3000"},"web":{"password":"123"}})", "web/password"},
             {R"({"display":{"switchDelayMs":"3000"},"home":{"recentlyAdded":"maybe"}})", "home/recentlyAdded"},
-            // Anything but a web address could become an option for yt-dlp.
-            {R"({"display":{"switchDelayMs":"3000"},"highlights":{"mlbUrl":"--exec=touch /tmp/x"}})", "highlights/mlbUrl"},
-            {R"({"display":{"switchDelayMs":"3000"},"highlights":{"mlbUrl":"file:/etc/passwd"}})", "highlights/mlbUrl"},
         };
         // (and the shapes that aren't values at all)
         for (const char *body : {R"({"display":"3000"})", R"({"display":["switchDelayMs"]})"}) {

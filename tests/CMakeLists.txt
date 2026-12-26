@@ -86,7 +86,6 @@ add_test(NAME refreshrate COMMAND test_refreshrate)
 
 qt_add_executable(test_highlights test_highlights.cpp
     ../src/highlights/HighlightCore.cpp        ../src/highlights/HighlightCore.h
-    ../src/highlights/HighlightListModel.cpp   ../src/highlights/HighlightListModel.h
     ../src/highlights/HighlightsProvider.cpp   ../src/highlights/HighlightsProvider.h)
 target_include_directories(test_highlights PRIVATE ../src ../src/highlights)
 target_link_libraries(test_highlights PRIVATE Qt6::Core Qt6::Qml Qt6::Network Qt6::Test)

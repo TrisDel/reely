@@ -2,7 +2,7 @@
 """Stands in for yt-dlp: three channels, videos with chapters, and (with
 REEL_FAKE_FILM) an address to play. What the titles look like is what the
 channels wrote in December 2026."""
-import json, os, sys
+import json, os, sys, time
 
 args, url = sys.argv[1:], sys.argv[-1]
 if log := os.environ.get("REEL_FAKE_LOG"):
@@ -48,7 +48,26 @@ def channel(name):
         for i, (title, at, seconds) in NFL.items():
             yield entry(i, title, at + 40000, seconds)            # a listing only knows roughly
     else:
-        yield entry("mlbmlbmlb01", "Yankees vs. Red Sox Game Highlights | MLB", D22, 400)
+        # Baseball: in the winter, or with REEL_FAKE_SEASON the day after a full day of games.
+        now = int(time.time())
+        day = lambda back: time.strftime("%-m/%-d/%y", time.gmtime(now - back * 86400))
+        if os.environ.get("REEL_FAKE_SEASON"):
+            yield entry("mlbNews_001", "Ohtani does it again! Dodgers win | MLB Highlights", now, 200)
+            for i, (a, b, back) in enumerate((("Mets", "Marlins", 1), ("Dodgers", "Red Sox", 1), ("Blue Jays", "Orioles", 1), ("Rays", "Braves", 2), ("Rockies", "Yankees", 2))):
+                yield entry(f"mlbGame_{i:03}", f"{a} vs. {b} Game Highlights ({day(back)}) | MLB Highlights", now - back * 86400, 500)
+            yield entry("mlbGame_100", f"World Series Game 5: Dodgers vs. Blue Jays Game 5 Highlights ({day(3)}) | MLB Highlights", now - 3 * 86400, 900)
+            return
+        for i, (title, back, seconds) in enumerate((
+                ("Tarik Skubal's MLB career highlights! (Mets signed 2x Cy Young winner to 9-year deal)", 6, 1240),
+                ("What to know about the new rules in 2027 | MLB Network", 8, 420),
+                ("MLB's Top 100 Plays of 2026! (Ft. historic highlights from PCA, Miz, Shohei Ohtani, Yordan & MORE)", 12, 3878),
+                ("The BIGGEST MOMENT from EVERY 2026 Silver Slugger Award winner! \U0001F4AA | MLB Highlights", 13, 461),
+                ("Postseason hero Jake Bauers signs with Red Sox", 15, 300),
+                ("Brewers win 7-3 in the decider", 40, 300),
+                ("2026 Freddie Freeman Highlights (49 extra-base hits for the Dodgers star!)", 20, 700),
+                ("2026 Seiya Suzuki Highlights (FOUR STRAIGHT seasons with 20+ home runs for the Cubs slugger!) \U0001F929", 21, 650))):
+            yield entry(f"mlbWinter{i:02}", title, now - back * 86400, seconds)
+        yield entry("W1H41OAo37w", "Mets vs. Marlins Game Highlights (9/7/26) | MLB Highlights", 1788900000, 500)
 
 if "--flat-playlist" in args:
     for v in channel(url.split("youtube.com/")[-1].split("/")[0]):

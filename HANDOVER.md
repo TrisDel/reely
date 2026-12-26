@@ -1,6 +1,6 @@
 # reely — Project Handover
 
-A kiosk-style TV appliance: a Jellyfin client with NBA/MLB highlights apps and
+A kiosk-style TV appliance: a Jellyfin and Plex client with apps and
 retro gaming (RetroArch), managed entirely from a phone browser. Qt 6 / QML /
 libmpv, Debian 13, fanless-mini-PC class hardware (J4125+ and friends).
 
@@ -15,18 +15,8 @@ long-press handling.
 **Added in this development phase:**
 - **App launcher** (`qml/AppsHome.qml`): tvOS-style shelf, four tiles (TV,
   NBA, MLB, Games; a fifth, Install, when running from the live stick), focus lift + shadow, app-icon artwork in `icons/`.
-- **NBA/MLB highlights** (`src/highlights/`): last-3-days game recaps from
-  configured YouTube channels via yt-dlp. Scores, OT and extra innings
-  stripped from titles; both feeds filtered to matchup-shaped titles
-  (`<key>RequireMatchup`); the NBA feed's team names match whole words on
-  both sides of "vs" (or a league tag like "NBA"); Shorts and clips under
-  `minDurationSec` excluded; grouped by US game day. Playback: yt-dlp
-  resolves stream URLs (H.264 first), mpv plays (separate audio via the
-  `audio-add` command); a newer choice cancels the lookup in flight.
-  yt-dlp is a reely-managed copy at `~/.local/share/reely/reely/yt-dlp`,
-  auto-updated every `updateMinutes` (default 15), bootstrapped on demand
-  with retry. **It needs Deno** (YouTube, since yt-dlp 2025.11): the
-  installer puts the official build in /usr/local/bin.
+- **yt-dlp** (`src/highlights/`): fetches it, keeps it up to date and finds a
+  video's streams. The NBA, NFL and MLB apps are in the store (reely-apps).
 - **Web management UI** (`src/web/`, `web/index.html`): http://box:8080,
   user reely with a random password the installer writes to reely.conf
   (page-side form; credentials in sessionStorage — Qt 6.8's
@@ -98,15 +88,14 @@ src/core        HardwareCaps (VA-API probe), DisplayMode/RefreshRate, disk cache
 src/jellyfin    JellyfinClient singleton, models, DeviceProfile
 src/input       RemoteInput (long-press -> Menu/Home/Stop)
 src/player      MpvItem (libmpv in the scene graph), Tracks, TrackMemory
-src/highlights  HighlightCore (title/filter logic), HighlightListModel,
-                HighlightsProvider singleton (yt-dlp, resolve, auto-update)
+src/highlights  HighlightsProvider singleton (yt-dlp: resolve, auto-update)
 src/games       GameLibrary singleton (scan/import/delete/launch, registers
                 itself with WebServer when REEL_WEB is defined)
 src/web         WebServer (QHttpServer): config API, actions, games API, page
 qml/            Main, AppsHome, HomeView, DetailView, GridPage, PlayerView,
-                HighlightsView, GamesView, TrackPanel, Screensaver, AppIcon...
+                GamesView, TrackPanel, Screensaver, AppIcon...
 web/index.html  the management page (single file, no build step)
-icons/          bundled app-icon artwork (reely/nba/mlb/games .png)
+icons/          bundled app-icon artwork (tv, games, music ... .png)
 deploy/         install.sh (Debian 13 -> appliance), update.sh,
                 reely.service, reely-firstboot.service, usb/ (USB installer)
 tests/          per-module suites; fake_jellyfin.py; deploy/ test scripts
@@ -345,8 +334,8 @@ MultiEffect on QML_IMPORT_PATH.
   beyond; 64 MB upload cap per ROM (raise for disc systems).
 - Login is page-side basic-auth over HTTP on the LAN; the upgrade path is a
   PIN shown on the TV. Don't expose port 8080 beyond the LAN.
-- Highlights depend on YouTube page structure and channel title formats; the
-  self-updating yt-dlp is the fix, the [highlights] keys are the knobs.
+- The sports apps depend on YouTube and on how the channels write their
+  titles. yt-dlp updates itself; other titles need a new version of the app.
 - The rename reel -> reely (0.7.0): fresh installs only; a box running
   `reel` keeps that user/config/service until reimaged (two services would
   fight over tty1 - disable `reel.service` first).
@@ -530,7 +519,7 @@ suite is the safety net — run it before every image build.
 
 ## Removing an app completely (0.37.0)
 - AppShelf::setErasable (main.cpp): which apps, what they keep (counted) and
-  how to let go of it: VideoHub::forget, HighlightsProvider::forget and, for an
+  how to let go of it: VideoHub::forget and, for an
   app from outside, its folder in the cache. A new app that keeps something
   has to delete it there.
 - Agreed with the owner: TV, Games, Music and Weather stay part of reely. The
@@ -545,10 +534,11 @@ suite is the safety net — run it before every image build.
   new reely release first.
 - Trying it out without GitHub: REEL_STORE (an address that ends in /) and
   REEL_STORE_KEY (a public key). tests/test_store.cpp does the same.
-- NBA left the program in 0.39.0 and is in the store, together with NFL. A box
-  that used it gets it back by itself (AppStore::moveOut, called in main.cpp).
-  Its feed in HighlightsProvider is still there but switched off; remove it
-  together with MLB.
+- NBA (0.39.0) and MLB (0.40.0) left the program and are in the store,
+  together with NFL. A box that used them gets them back by itself
+  (AppStore::moveOut, called in main.cpp).
+- "reely": 4 (0.40.0) adds nothing; it keeps the MLB app away from older
+  boxes, which still have their own MLB. Do the same (5) for the next move.
 - "reely": 3 (0.39.1): home may be a generator, each yield is the page so far
   (AppRunner "part", VideoHub::Home::partly). VideoHub::lookAhead asks the
   added apps while the home screen shows.
@@ -558,7 +548,7 @@ suite is the safety net — run it before every image build.
   yt-dlp, here and in reely-apps.
 - The NBA app cuts the "Nightly Recap" of the NBA's channel into its chapters.
   Without chapters it shows the longer video of each game.
-- Next: MLB, YouTube and PeerTube move to the store. YouTube and PeerTube still
+- Next: YouTube and PeerTube move to the store. YouTube and PeerTube still
   need channels that the owner picks and follows himself.
 - Texts: write whole, natural sentences, the way you would say them. The owner
   asked for that explicitly.

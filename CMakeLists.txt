@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.39.1 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.40.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -54,7 +54,6 @@ set(REEL_SOURCES
     src/player/Tracks.h             src/player/Tracks.cpp
     src/player/TrackMemory.h        src/player/TrackMemory.cpp
     src/highlights/HighlightCore.h        src/highlights/HighlightCore.cpp
-    src/highlights/HighlightListModel.h   src/highlights/HighlightListModel.cpp
     src/highlights/HighlightsProvider.h   src/highlights/HighlightsProvider.cpp
     src/videos/VideoSource.h        src/videos/YouTubeSource.h
     src/videos/YouTubeSource.cpp    src/videos/VideoHub.h
@@ -115,7 +114,6 @@ qt_add_qml_module(reely
         qml/PosterCard.qml
         qml/Backdrop.qml
         qml/GridPage.qml
-        qml/HighlightsView.qml
         qml/GamesView.qml
         qml/SearchView.qml
         qml/FindView.qml
@@ -159,8 +157,6 @@ qt_add_qml_module(reely
     RESOURCES
         data/controllers.txt
         icons/wide/tv.png
-        icons/wide/nba.png
-        icons/wide/mlb.png
         icons/wide/games.png
         icons/wide/youtube.png
         icons/wide/peertube.png

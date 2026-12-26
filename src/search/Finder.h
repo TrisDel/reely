@@ -40,7 +40,7 @@ signals:
 // looks by itself, without anything moving on the TV.
 //
 // Each app is a Source (FinderSources.cpp). What it finds are maps:
-//   kind   "item" (film, show, episode), "highlight", "game", "video",
+//   kind   "item" (film, show, episode), "game", "video",
 //          "artist", "album" or "track"
 //   title, sub, art (a picture's address, or empty)
 //   shape  "poster", "wide" or "square"

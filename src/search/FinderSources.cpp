@@ -2,7 +2,6 @@
 
 #include "Finder.h"
 #include "games/GameLibrary.h"
-#include "highlights/HighlightsProvider.h"
 #include "library/Backend.h"
 #include "library/LibraryClient.h"
 #include "music/MusicPlayer.h"
@@ -60,19 +59,6 @@ Finder::Cancel findInLibrary(LibraryClient *library, const QString &text, const 
                            count(state->episodes.size(), QObject::tr("episode"), QObject::tr("episodes"))}), {}});
         });
     }
-    return {};
-}
-
-Finder::Cancel findHighlights(const HighlightListModel *model, const QString &text, const Finder::Reply &reply)
-{
-    QVariantList items;
-    for (int i = 0; i < model->rowCount(); ++i) {
-        const QVariantMap e = model->get(i);
-        if (Finder::matches(str(e, "title"), text))
-            items << found("highlight", str(e, "title"), str(e, "dateStr"), str(e, "thumbUrl"), "wide", e);
-    }
-    const auto n = items.size();
-    reply({items, count(n, QObject::tr("game"), QObject::tr("games")), {}});
     return {};
 }
 
@@ -141,16 +127,13 @@ void addVideoApp(Finder *finder, VideoHub *videos, const QString &id, const QStr
                        [videos, id](const QString &text, const Finder::Reply &reply) { return findVideos(videos, id, text, reply); }});
 }
 
-void addFinderSources(Finder *finder, LibraryClient *library, HighlightsProvider *highlights, GameLibrary *games,
+void addFinderSources(Finder *finder, LibraryClient *library, GameLibrary *games,
                       VideoHub *videos, MusicPlayer *music, std::function<bool(const QString &)> isOn)
 {
     using Reply = Finder::Reply;
     finder->addSource({QStringLiteral("tv"), QObject::tr("TV"), false, true,
                        [library, isOn] { return isOn(QStringLiteral("tv")) && library->backend() != nullptr; },
                        [library](const QString &text, const Reply &reply) { return findInLibrary(library, text, reply); }});
-    finder->addSource({QStringLiteral("mlb"), QStringLiteral("MLB"), false, false,
-                       [highlights, isOn] { return isOn(QStringLiteral("mlb")) && highlights->mlbEnabled(); },
-                       [highlights](const QString &text, const Reply &reply) { return findHighlights(highlights->mlb(), text, reply); }});
     finder->addSource({QStringLiteral("games"), QObject::tr("Games"), false, true,
                        [games, isOn] { return isOn(QStringLiteral("games")) && games->available(); },
                        [games](const QString &text, const Reply &reply) { return findGames(games, text, reply); }});

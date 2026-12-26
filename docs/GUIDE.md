@@ -6,8 +6,8 @@ see the [README](../README.md).
 
 A Jellyfin (and Plex) client for the TV, built to feel like an Apple TV: boots into an
 app launcher, works with a 7-button remote, and stays out of the way while
-you watch. The Jellyfin library is the main app; MLB highlights and the
-other apps share the shelf.
+you watch. The Jellyfin library is the main app; the other apps share
+the shelf.
 
 ## What works
 
@@ -62,7 +62,7 @@ other apps share the shelf.
   `--screensaver=SECONDS` changes the delay, `--screensaver=0` turns it off.
 - **App launcher**: reely starts on an Apple-TV-style shelf of app icons:
   TV (your Jellyfin library, or sign-in when there's no session yet) and one
-  tile per highlights app. Focus enlarges the icon with a soft shadow; the
+  tile for each other app. Focus enlarges the icon with a soft shadow; the
   app's name and status sit underneath.
 - **Music**: reely's own player for the music on the Plex or Jellyfin server
   in use. A second libmpv without a picture, gapless, with a queue; songs
@@ -73,19 +73,13 @@ other apps share the shelf.
 - **Weather**: Open-Meteo's forecast for the places picked on the TV, asked
   again after ten minutes while it's on screen. Places are kept in reely.conf
   (`[weather]`).
-- **MLB highlights**: the last days' games from configured YouTube
-  channels, listed per day as landscape shelves. Scores are never shown —
-  every entry is "Team A vs Team B" (no final score, overtime or extra
-  innings either). Only matchup-titled recaps make the list, not interviews,
-  top plays or headlines; Shorts and clips under three minutes never do.
-  Games are grouped by the US day they were played. Select plays the recap:
-  yt-dlp resolves the stream (H.264 first, which every box decodes in
-  hardware), mpv plays it like anything else.
-- **NBA and NFL**: apps from the store. The NBA's channel posts one video with
-  every game of the evening, and each game is a chapter in it; the app shows
-  every chapter as a short recap. The NFL app shows one video per game, in
-  rows by week. The score is never shown.
-- **Self-updating yt-dlp**: the highlights apps run on a reely-owned copy of
+- **NBA, NFL and MLB**: apps from the store. The NBA's channel posts one video
+  with every game of the evening, and each game is a chapter in it; the app
+  shows every chapter as a short recap. The NFL app shows one video per game,
+  in rows by week, and the MLB app does the same day by day. In the winter,
+  when there is no baseball, the MLB app shows the channel's newest videos.
+  The apps never show the score themselves.
+- **Self-updating yt-dlp**: everything from YouTube runs on a reely-owned copy of
   yt-dlp, downloaded on first use (or during installation) and checked for
   updates every 15 minutes. YouTube also needs a JavaScript runtime: the
   installer puts Deno in `/usr/local/bin`.
@@ -215,10 +209,9 @@ src/
   web/
     WebServer               phone remote + settings page, JSON API (port 8080)
   highlights/
-    HighlightCore           game titles without scores; what counts as a game
-    HighlightListModel      one app's entries for the list
-    HighlightsProvider      channel listings via yt-dlp, stream resolving,
-                            yt-dlp auto-update (QML singleton `Highlights`)
+    HighlightCore           the streams in yt-dlp's answer
+    HighlightsProvider      yt-dlp: fetching it, keeping it up to date, finding
+                            a video's streams (QML singleton `Highlights`)
   input/
     RemoteInput             long presses -> Menu / Home / Stop keys
   player/
@@ -229,7 +222,6 @@ qml/
   Main.qml                  window, navigation stack, player overlay, toasts
   Theme.qml                 colours, sizes (1080p canvas, scales to 4K), key helpers
   LoginView / AppsHome / HomeView / DetailView / GridPage / PlayerView
-  HighlightsView            the MLB shelves
   MediaRow / PosterCard / Backdrop / DetailButton / ActionMenu
   ServerPicker              the Jellyfin servers list (switch, add, remove)
   TrackPanel / Screensaver / AppIcon
@@ -244,8 +236,7 @@ tests/
   test_profile              what the DeviceProfile asks the server for
   test_segments             screensaver segment planning
   test_refreshrate          mode choice, wlr-randr parsing, switch + restore
-  test_highlights           game-title cleaning, game/Shorts filters, the
-                            provider against a stand-in yt-dlp, stream URLs
+  test_highlights           fetching and updating yt-dlp, stream URLs
   test_games                systems, ROM import/delete, the emulator process
   test_web                  the web API: login, phone tokens, remote, settings, ROM upload
   deploy/test_install.sh    install.sh and update.sh on a fake system
@@ -364,18 +355,8 @@ switchDelayMs=2000
 mode=auto
 
 [highlights]
-# Where the apps' games come from (defaults shown).
-mlbUrl=https://www.youtube.com/@MLB/videos
-# How many days back the listings go (default 3).
-days=3
 # yt-dlp update check interval in minutes (default 15; 0 = off).
 updateMinutes=15
-# Shortest listing in seconds: Shorts and short clips never reach the list
-# (default 180; 0 = keep everything).
-minDurationSec=180
-# The channels post interviews, top-play shows and headlines next to their
-# recaps; only matchup-titled videos ("A vs B") make the list (default true).
-mlbRequireMatchup=true
 
 [music]
 findCovers=true          # look up covers the server doesn't have
@@ -556,7 +537,7 @@ development packages. Then the package's setup (`reely-setup`):
 - creates the user `reely` (no login) and the service that starts reely
   full-screen on the first screen at boot (`cage`, no desktop);
 - gives the web page a random password and shows it;
-- fetches yt-dlp and Deno for the highlights apps (YouTube needs both);
+- fetches yt-dlp and Deno for everything from YouTube (it needs both);
 - checks hardware video decoding; older Intel graphics get `i965`;
 - checks there's a sound card (on the GK41, HDMI sound needs
   `firmware-sof-signed` from Debian's `non-free-firmware`, then a reboot),
@@ -672,6 +653,6 @@ reboot to retry.
 3. CEC/TV power integration; subtitle styling (size, background).
 4. The USB installer is tested on a stand-in for Debian's ISO in a virtual
    machine; the first real install is the real test.
-5. The highlights apps lean on YouTube's pages and the channels' title
-   formats; when YouTube changes something, updating yt-dlp is usually the
-   whole fix (it updates itself). The `[highlights]` keys are the knobs.
+5. The sports apps lean on YouTube's pages and the channels' titles; when YouTube changes something, updating yt-dlp is usually the
+   whole fix (it updates itself). If a channel writes its titles differently,
+   the app in the store needs a new version.

@@ -65,11 +65,14 @@ int main(int argc, char *argv[])
         QGuiApplication::setOverrideCursor(Qt::BlankCursor);
 
     DiskCacheNamFactory namFactory; // must outlive the engine
-    // The NBA app moved to the store in 0.39. It listed its games on every
-    // start, so a box that had it on the home screen has that list.
-    const QString nbaList = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/reely/highlights-nba.json");
-    AppStore::moveOut(QStringLiteral("nba"), {QStringLiteral("youtube.com")}, QFile::exists(nbaList));
-    QFile::remove(nbaList);
+    // NBA (0.39) and MLB (0.40) moved to the store. They listed their games on
+    // every start, so a box that had one on the home screen has its list.
+    for (const char *sport : {"mlb", "nba"}) {
+        const QString list = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+            + QStringLiteral("/reely/highlights-%1.json").arg(QLatin1String(sport));
+        AppStore::moveOut(QString::fromLatin1(sport), {QStringLiteral("youtube.com")}, QFile::exists(list));
+        QFile::remove(list);
+    }
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
 
@@ -138,7 +141,6 @@ int main(int argc, char *argv[])
     auto *youtube = new YouTubeSource([highlights] { return highlights->program(); });
     videos->addSource(youtube);
     OutsideApp::setYouTube(youtube);         // for the apps from the store that show channels
-    highlights->setFeedOn(QStringLiteral("nba"), false);      // that one is in the store now
     videos->addSource(new PeerTubeSource);
     // Apps from outside reely's own code: what's here already, and the store.
     auto *store = engine.singletonInstance<AppStore *>("Reely", "Store");
@@ -147,7 +149,6 @@ int main(int argc, char *argv[])
     auto *shelf = engine.singletonInstance<AppShelf *>("Reely", "Shelf");
     const auto tr = [](const char *text) { return QCoreApplication::translate("Apps", text); };
     shelf->addApp(QStringLiteral("tv"), QStringLiteral("TV"), tr("Movies and shows"));
-    shelf->addApp(QStringLiteral("mlb"), QStringLiteral("MLB"), tr("Game recaps"));
     shelf->addApp(QStringLiteral("games"), tr("Games"), tr("Retro consoles"));
     // A video app can be switched on the web page too: the two keep in step.
     const auto followVideos = [shelf, videos] {
@@ -170,22 +171,18 @@ int main(int argc, char *argv[])
     shelf->addApp(QStringLiteral("weather"), tr("Weather"), tr("Today and this week"));
     followVideos();
     QObject::connect(videos, &VideoHub::appsChanged, shelf, followVideos);
-    QObject::connect(shelf, &AppShelf::switched, videos, [videos, music, highlights](const QString &key, bool on) {
+    QObject::connect(shelf, &AppShelf::switched, videos, [videos, music](const QString &key, bool on) {
         videos->setAppOn(key, on);              // nothing for the others
-        highlights->setFeedOn(key, on);
         if (key == QLatin1String("music") && !on)
             music->stop();
     });
-    for (const QString &key : shelf->removed())
-        highlights->setFeedOn(key, false);
     // TV, Games, Music and Weather belong to reely; the others can go for good.
-    QStringList erasable{QStringLiteral("mlb")};
+    QStringList erasable;
     for (const QVariant &v : videos->allApps())
         erasable << v.toMap().value(QStringLiteral("id")).toString();
     shelf->setErasable(erasable, [videos](const QString &key) { return videos->kept(key); },
-                       [videos, highlights, store](const QString &key) {
+                       [videos, store](const QString &key) {
                            videos->forget(key);
-                           highlights->forget(key);
                            store->forget(key);
                        });
     shelf->setStore([store] { return store->offers(); }, [store](const QString &key) { return store->note(key); },
@@ -195,7 +192,7 @@ int main(int argc, char *argv[])
     // Searching all of it at once, from the home screen or the phone.
     auto *finder = engine.singletonInstance<Finder *>("Reely", "Finder");
     const auto searchable = [shelf, store](const QString &key) { return shelf->isOn(key) && !store->note(key).contains(QStringLiteral("pulled")); };
-    addFinderSources(finder, engine.singletonInstance<LibraryClient *>("Reely", "Library"), highlights,
+    addFinderSources(finder, engine.singletonInstance<LibraryClient *>("Reely", "Library"),
                      engine.singletonInstance<GameLibrary *>("Reely", "Games"), videos, music, searchable);
     // An app that comes in while reely runs, or a new version of one.
     auto *arrivals = new QSet<QString>;

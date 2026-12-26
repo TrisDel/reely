@@ -56,7 +56,7 @@ namespace {
 // a value must look like. Values are stored as strings; the app converts
 // when it reads them. Everything is read at startup, so any change needs a
 // restart (the PUT response says so).
-enum class Kind { Bool, Int, Url, Codecs, User, Password, AudioDevice };
+enum class Kind { Bool, Int, Codecs, User, Password, AudioDevice };
 struct ConfigKey {
     const char *section;
     const char *key;
@@ -74,11 +74,7 @@ constexpr ConfigKey kConfigKeys[] = {
     {"display", "matchFrameRate", Kind::Bool, "true"},
     {"display", "switchDelayMs", Kind::Int, "2000", 0, 10000},
     {"display", "intro", Kind::Bool, "true"},
-    {"highlights", "mlbUrl", Kind::Url, "https://www.youtube.com/@MLB/videos"},
-    {"highlights", "days", Kind::Int, "3", 1, 14},
     {"highlights", "updateMinutes", Kind::Int, "15", 0, 1440},
-    {"highlights", "minDurationSec", Kind::Int, "180", 0, 3600},
-    {"highlights", "mlbRequireMatchup", Kind::Bool, "true"},
     {"web", "enabled", Kind::Bool, "true"},
     {"web", "port", Kind::Int, "8080", 1024, 65535},   // reely isn't root: no ports below 1024
     {"web", "user", Kind::User, "reely"},
@@ -107,12 +103,6 @@ QString normalized(const ConfigKey &k, const QJsonValue &v)
         const int n = text.toInt(&ok);
         return ok && n >= k.min && n <= k.max ? QString::number(n) : QString();
     }
-    case Kind::Url: {
-        const QUrl url(text, QUrl::StrictMode);
-        return url.isValid() && (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http"))
-                && !url.host().isEmpty() && !text.contains(QLatin1Char(' '))
-            ? text : QString();
-    }
     case Kind::Codecs: {
         static const QRegularExpression list(QStringLiteral("^[a-z0-9-]+(\\s*,\\s*[a-z0-9-]+)*$"));
         text = text.toLower();
@@ -137,7 +127,6 @@ QString kindName(Kind kind)
     switch (kind) {
     case Kind::Bool: return QStringLiteral("bool");
     case Kind::Int: return QStringLiteral("int");
-    case Kind::Url: return QStringLiteral("url");
     case Kind::Codecs: return QStringLiteral("codecs");
     case Kind::User: return QStringLiteral("user");
     case Kind::Password: return QStringLiteral("password");

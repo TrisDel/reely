@@ -12,7 +12,6 @@ FocusScope {
     id: root
 
     signal openTv()
-    signal openHighlights(string sport)
     signal openGames()
     signal openGamesSetup()
     signal openApps()
@@ -24,7 +23,6 @@ FocusScope {
     signal searchRequested(string text)   // everything at once
     signal menuRequested(string key, string name)   // hold OK on a tile
 
-    readonly property string mlbStatus: sportStatus()
     readonly property bool gamesWorking: Games.setupState === "working"
     readonly property bool gamesNotSetUp: !Games.available && Games.canSetUp && !gamesWorking
     readonly property string gamesStatus: {
@@ -57,11 +55,11 @@ FocusScope {
 
     // The tiles themselves never change: a model rebuilt whenever a status
     // line changes would put the focus back on the first tile (it did, each
-    // time the highlights refreshed on returning here).
+    // time something refreshed on returning here).
     function subFor(key) {
         return key === "tv" ? (Updater.supported && !Installer.live ? qsTr("Movies & Shows · hold OK for more")
                                                                      : qsTr("Movies & Shows · hold OK to connect a phone"))
-             : key === "mlb" ? mlbStatus : key === "install" ? installStatus
+             : key === "install" ? installStatus
              : key === "music" ? (Music.active ? Music.title : qsTr("Your albums and playlists"))
              : key === "apps" ? (Shelf.all.some(a => a.on && (a.update || a.pulled)) ? qsTr("One of your apps needs your attention") : qsTr("Add, remove or move apps"))
              : key === "weather" ? (Weather.forecast.temp !== undefined
@@ -75,17 +73,7 @@ FocusScope {
     }
     function enabledFor(key) {
         return key === "tv" || key === "apps" || key === "music" || key === "weather" || key === "install" || key === "update" ? true
-             : key === "mlb" ? Highlights.mlbEnabled
              : key !== "games" || Games.available || Games.canSetUp || gamesWorking
-    }
-
-    function sportStatus() {
-        if (!Highlights.mlbEnabled) return ""
-        if (!Highlights.available) return qsTr("yt-dlp not installed")
-        const m = Highlights.mlb
-        if (m.loading) return qsTr("Loading\u2026")
-        return m.count > 0 ? qsTr("%1 games in the last days").arg(m.count)
-                           : qsTr("No games in the last days")
     }
 
     // Animations only once the page has settled: everything pops in static
@@ -122,8 +110,6 @@ FocusScope {
         moving = false
         settle.restart()
         if (!searchButton.activeFocus) tiles.forceActiveFocus()
-        if (Highlights.available)
-            Highlights.refresh()
         ahead.restart()
         Games.refresh()
         Weather.refresh()
@@ -189,7 +175,7 @@ FocusScope {
         else if (app.key === "games") {
             if (Games.available && !gamesWorking && Games.setupState !== "failed") openGames()
             else openGamesSetup()
-        } else openHighlights(app.key)
+        }
     }
 
     // Typing on the phone here searches everything, from the first letter.
