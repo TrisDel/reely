@@ -5,6 +5,18 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.44.0
+- Voice control. Hold the microphone button in the reely app, speak, and the TV
+  does it: "Play Blade Runner", "Pause", "Back ten seconds", "Open YouTube",
+  "Search for dinosaurs", "Go to standby". In English for now.
+- The box understands you by itself. What you say isn't kept, and it doesn't go
+  to the internet.
+- It's off until you switch it on, in Settings under Voice or with the
+  microphone button on the phone. The box then downloads about 50 MB once.
+- The TV shows what it heard, and turns the sound down while you speak.
+- This needs the new phone app, 1.12. The phone asks for its microphone the
+  first time.
+
 ## 0.43.0
 - YouTube and PeerTube are apps from the store now. If you had them on the home
   screen, they stay in the same place, with the channels you follow, Watch later

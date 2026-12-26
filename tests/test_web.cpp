@@ -29,6 +29,7 @@
 #include <QHttpServerRequest>
 #include <QHttpServerResponse>
 
+#include "voice/Voice.h"
 #include "core/AudioLevel.h"
 #include "core/Installer.h"
 #include "core/Updater.h"
@@ -1901,6 +1902,43 @@ private slots:
         NowPlaying::player() = nullptr;
     }
 
+    // The phone's microphone: signed in only, and from the button to the answer.
+    void voice()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        for (const char *path : {"/api/voice/start", "/api/voice/sound", "/api/voice/stop", "/api/voice/switch"}) {
+            QScopedPointer<QNetworkReply> anon(request(path, "POST", "{}", false));
+            QCOMPARE(code(anon.data()), 401);
+        }
+        QScopedPointer<QNetworkReply> none(request("/api/voice"));
+        QCOMPARE(code(none.data()), 503);
+        QTemporaryDir dir;
+        const QByteArray before = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", dir.path().toUtf8());
+        qputenv("REEL_VOICE_HELPER", REEL_TEST_DIR "/fake_voice.py");
+        {
+            Voice v;
+            QScopedPointer<QNetworkReply> off(request("/api/voice/start", "POST", R"({"rate":16000})"));
+            QCOMPARE(code(off.data()), 409);
+            QScopedPointer<QNetworkReply> on(request("/api/voice/switch", "POST", R"({"on":true})"));
+            QCOMPARE(json(on.data()).value("state").toString(), "installing");
+            QTRY_COMPARE(v.state(), "on");
+            QScopedPointer<QNetworkReply> start(request("/api/voice/start", "POST", R"({"rate":16000})"));
+            const int id = json(start.data()).value("id").toInt();
+            QVERIFY(id > 0);
+            const QByteArray said = QJsonDocument(QJsonObject{{"id", id}, {"sound", QString::fromLatin1(QByteArray("volume up").toBase64())}}).toJson();
+            QScopedPointer<QNetworkReply> sound(request("/api/voice/sound", "POST", said));
+            QCOMPARE(code(sound.data()), 200);
+            QScopedPointer<QNetworkReply> stop(request("/api/voice/stop", "POST", QJsonDocument(QJsonObject{{"id", id}}).toJson()));
+            const QJsonObject o = json(stop.data());
+            QVERIFY(o.value("ok").toBool());
+            QCOMPARE(o.value("did").toString(), "Louder");
+            v.setOn(false);
+        }
+        qunsetenv("REEL_VOICE_HELPER");
+        if (before.isNull()) qunsetenv("XDG_DATA_HOME"); else qputenv("XDG_DATA_HOME", before);
+    }
     void keysAndText()
     {
         // No window here: the presses are accepted and go nowhere.

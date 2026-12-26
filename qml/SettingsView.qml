@@ -190,13 +190,13 @@ FocusScope {
     function voiceRows() {
         const state = Voice.state, out = []
         out.push({ label: qsTr("Voice control"), on: state === "on" || state === "installing",
-                   detail: state === "installing" ? qsTr("Getting the speech software · %1%").arg(Voice.percent)
+                   detail: state === "installing" ? qsTr("Downloading the speech software · %1%").arg(Voice.percent)
                          : state === "failed" ? Voice.error
                          : state === "on" ? qsTr("Hold the microphone button in the reely app, speak, and let go")
-                         : qsTr("Speak to your phone, and the TV does it. The box fetches about 50 MB once."),
+                         : qsTr("Speak to your phone, and the TV does it. The box downloads about 50 MB once."),
                    run: () => Voice.setOn(state === "off" || state === "failed") })
         if (state === "on") {
-            out.push({ label: qsTr("The last time, it took"), value: Voice.took < 0 ? qsTr("Not used yet") : qsTr("%1 seconds").arg((Voice.took / 1000).toFixed(1)) })
+            out.push({ label: qsTr("The last answer took"), value: Voice.took < 0 ? qsTr("Not used yet") : qsTr("%1 seconds").arg((Voice.took / 1000).toFixed(1)) })
             out.push({ head: qsTr("What you can say, in English") })
             out.push({ label: qsTr("\"Pause\", \"Play\", \"Stop\", \"Back ten seconds\", \"Volume up\""), wrap: true })
             out.push({ label: qsTr("\"Open YouTube\", \"Home\", \"Back\", \"Settings\", \"What's the weather?\""), wrap: true })

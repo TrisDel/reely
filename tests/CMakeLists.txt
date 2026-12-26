@@ -185,7 +185,7 @@ if(REEL_HAVE_WEB)
         ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp
         ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp ../src/search/Finder.h ../src/search/Finder.cpp)
     target_include_directories(test_web PRIVATE ../src ../src/web ../src/games)
-    target_compile_definitions(test_web PRIVATE REEL_VERSION="${PROJECT_VERSION}" REEL_WEB
+    target_compile_definitions(test_web PRIVATE REEL_VERSION="${PROJECT_VERSION}" REEL_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}" REEL_WEB
         REEL_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_link_libraries(test_web PRIVATE Qt6::Core Qt6::Network Qt6::Quick Qt6::HttpServer Qt6::WebSockets Qt6::Test)
     # The page is a resource of the reely target; the test binary needs its own copy.

@@ -3,7 +3,7 @@
 name: voice
 on:
   push:
-    branches: [voice]
+    branches: [main, voice]
     paths: ['deploy/reely-voice', 'tests/voice_real.py', '.github/workflows/voice.yml']
   schedule:
     - cron: '23 6 * * 2'

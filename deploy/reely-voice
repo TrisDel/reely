@@ -6,7 +6,8 @@ when somebody holds the microphone button, and stops it after a while.
     reely-voice --install FOLDER    fetch the program and the English model
     reely-voice FOLDER              listen; lines of JSON in and out
 
-In:  {"phrases": [...]}             what may be said (commands, titles)
+In:  {"commands": [...],            whole commands: these win
+      "phrases": [...]}             everything that may be said (titles too)
      {"start": 7, "rate": 16000}    somebody speaks
      {"sound": "..."}               a piece: 16 bit, mono, base64
      {"stop": 7}                    that was it
