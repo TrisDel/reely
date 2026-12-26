@@ -4,7 +4,6 @@
 import { ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 
 import { Box, LibItem, pictureSource } from '@/lib/api.ts';
@@ -76,30 +75,30 @@ export function PageHeader({ title, right, onBack }: { title?: string; right?: R
 }
 
 /** Remote | Library, at the bottom of both (switches without stacking up). */
-export function BoxTabs({ boxId, current, style }: { boxId: string; current: 'remote' | 'library'; style?: object }) {
-  const { bottom } = useSafeAreaInsets();
-  const tab = (key: 'remote' | 'library', label: string, icon: keyof typeof MaterialIcons.glyphMap) => {
+/** Remote or Library: a small switch at the top of both. */
+export function ScreenSwitch({ boxId, current }: { boxId: string; current: 'remote' | 'library' }) {
+  const part = (key: 'remote' | 'library', label: string) => {
     const on = current === key;
     return (
       <Pressable
-        style={styles.tab}
+        style={[styles.switchPart, on && styles.switchOn]}
         accessibilityRole="tab"
         accessibilityState={{ selected: on }}
+        hitSlop={6}
         onPress={() => {
           if (on) return;
           tick();
           router.replace(key === 'remote' ? `/remote/${boxId}` : `/library/${boxId}`);
         }}
       >
-        <MaterialIcons name={icon} size={24} color={on ? C.accent : C.dim} />
-        <Text style={[styles.tabText, on && { color: C.accent }]}>{label}</Text>
+        <Text style={[styles.switchText, on && { color: C.onAccent }]}>{label}</Text>
       </Pressable>
     );
   };
   return (
-    <View style={[styles.tabs, { paddingBottom: Math.max(bottom, 8) }, style]} accessibilityRole="tablist">
-      {tab('remote', 'Remote', 'gamepad')}
-      {tab('library', 'Library', 'video-library')}
+    <View style={styles.switch} accessibilityRole="tablist">
+      {part('remote', 'Remote')}
+      {part('library', 'Library')}
     </View>
   );
 }
@@ -113,7 +112,8 @@ const styles = StyleSheet.create({
   cardSub: { color: C.dim, fontSize: 12, marginTop: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10 },
   headerTitle: { flex: 1, color: C.text, fontSize: 18, fontWeight: '600' },
-  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line, backgroundColor: C.bg, paddingTop: 8 },
-  tab: { flex: 1, alignItems: 'center', gap: 2 },
-  tabText: { color: C.dim, fontSize: 12, fontWeight: '500' },
+  switch: { flexDirection: 'row', backgroundColor: C.surface, borderRadius: 18, padding: 3 },
+  switchPart: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 15 },
+  switchOn: { backgroundColor: C.accent },
+  switchText: { color: C.dim, fontSize: 13, fontWeight: '600' },
 });

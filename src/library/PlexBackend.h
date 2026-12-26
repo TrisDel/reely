@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QJsonArray>
+
 #include <QJsonObject>
 #include <QUrlQuery>
 
@@ -42,6 +44,10 @@ public:
     Source seasonsSource(const QString &seriesId) const override;
     Source episodesSource(const QString &seriesId, const QString &seasonId) const override;
     void nextUp(const QString &seriesId, std::function<void(MediaItem)> done) override;
+    // Which of a series' episodes (Plex's allLeaves, in order) to go on with:
+    // the one you were in the middle of, or the one after the last you saw;
+    // the first when you've seen none, or all. -1: there are none.
+    static int whereYouWere(const QJsonArray &episodes);
 
     bool canFavorite() const override { return false; }
     void setPlayed(const QString &id, bool played, std::function<void()> done) override;

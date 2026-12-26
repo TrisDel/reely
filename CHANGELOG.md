@@ -5,6 +5,12 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.46.1
+- "Play the next episode of …" goes on where you were on Plex, also when Plex
+  has the series off its "On Deck" list. Plex does that when it's been a while
+  since you watched, and reely then started at the very first episode. The same
+  goes for Play on a series in the phone app and on the TV.
+
 ## 0.46.0
 - The screensaver shows where Apple's videos were filmed: a moment after the
   video starts, and again when the camera gets somewhere else. Videos of your own

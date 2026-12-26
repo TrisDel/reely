@@ -222,6 +222,9 @@ export const api = {
   volume: (box: Box, delta: number) =>
     call<RemoteState>(box.host, '/api/remote/volume', { method: 'POST', token: box.token, body: { delta } }),
 
+  mute: (box: Box, muted: boolean) =>
+    call<RemoteState>(box.host, '/api/remote/volume', { method: 'POST', token: box.token, body: { muted } }),
+
   player: (box: Box, action: PlayerAction) =>
     call(box.host, '/api/remote/player', { method: 'POST', token: box.token, body: action }),
 

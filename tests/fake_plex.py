@@ -77,6 +77,7 @@ ITEMS = {}
 for m in (movie("101", "Heat", 1995, "h264", 8, offset=600_000),
           movie("102", "Arrival", 2016, "hevc", 10)):
     ITEMS[m["ratingKey"]] = m
+OFF_DECK = False      # --off-deck: as Plex does after a while, nothing on deck
 ITEMS["201"] = {"ratingKey": "201", "type": "show", "title": "Severance", "year": 2022, "summary": "Work.",
                 "leafCount": 3, "viewedLeafCount": 1, "librarySectionID": "2",
                 "thumb": "/library/metadata/201/thumb/1", "art": "/library/metadata/201/art/1"}
@@ -282,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404)
             if len(parts) == 4:
                 out = dict(item)
-                if q.get("includeOnDeck") == "1" and item["type"] == "show":
+                if q.get("includeOnDeck") == "1" and item["type"] == "show" and not OFF_DECK:
                     out["OnDeck"] = {"Metadata": [brief(ITEMS["2112"])]}
                 return self.mc(Metadata=[out])
             if parts[4] == "children":
@@ -342,7 +343,10 @@ def main():
     ap.add_argument("--home", action="store_true")
     ap.add_argument("--media")
     ap.add_argument("--hls", help="a folder with index.m3u8 and its pieces, for watching in a browser")
+    ap.add_argument("--off-deck", action="store_true")
     args = ap.parse_args()
+    global OFF_DECK
+    OFF_DECK = args.off_deck
     global MEDIA, HLS
     MEDIA = args.media
     HLS = args.hls

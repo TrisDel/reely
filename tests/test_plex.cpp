@@ -10,6 +10,7 @@
 
 #include "library/Episodes.h"
 #include "library/LibraryClient.h"
+#include "library/PlexBackend.h"
 
 class TestPlex : public QObject
 {
@@ -155,6 +156,27 @@ private slots:
         QCOMPARE(after(1, 1), "2112");
         QCOMPARE(after(1, 2), "2121");                       // over the end of the season
         QCOMPARE(after(2, 1), "");
+    }
+
+    // Where you were, when Plex has the series off its deck.
+    void whereYouWere()
+    {
+        const auto at = [](std::initializer_list<QJsonObject> eps) { QJsonArray a; for (const QJsonObject &o : eps) a.append(o); return PlexBackend::whereYouWere(a); };
+        const auto e = [](int season, int views, double offset = 0, qint64 when = 0) {
+            QJsonObject o{{"parentIndex", season}, {"viewCount", views}, {"viewOffset", offset}};
+            if (when) o.insert("lastViewedAt", double(when));
+            return o;
+        };
+        QCOMPARE(at({}), -1);
+        QCOMPARE(at({e(1, 0), e(1, 0)}), 0);                                       // not started
+        QCOMPARE(at({e(0, 0), e(1, 0), e(1, 0)}), 1);                              // not with the specials
+        QCOMPARE(at({e(1, 1, 0, 100), e(1, 1, 0, 200), e(1, 0), e(2, 0)}), 2);     // after the last seen
+        QCOMPARE(at({e(1, 1, 0, 100), e(1, 1, 0, 200), e(2, 0)}), 2);              // over the end of a season
+        QCOMPARE(at({e(1, 1, 0, 100), e(1, 0, 900, 300), e(1, 0)}), 1);            // in the middle of one
+        // Watched out of order: the one seen last counts, not the furthest.
+        QCOMPARE(at({e(1, 1, 0, 100), e(1, 0), e(1, 1, 0, 500), e(1, 1, 0, 50), e(1, 0)}), 3);
+        QCOMPARE(at({e(1, 1, 0, 100), e(1, 1, 0, 200)}), 0);                       // all seen: from the start
+        QCOMPARE(at({e(1, 1), e(1, 1), e(1, 0), e(1, 0)}), 2);                     // no dates: the furthest
     }
 
     void keptAfterARestart()

@@ -10,7 +10,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 
-import { BoxTabs, openItem, PosterCard, WideCard } from '@/components/library.tsx';
+import { ScreenSwitch, openItem, PosterCard, WideCard } from '@/components/library.tsx';
 import { Banner } from '@/components/ui.tsx';
 import { api, Box, LibItem, LibRow, LibSearch, ReelyError } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
@@ -70,13 +70,13 @@ export default function Library() {
   ].filter((s) => s.items.length > 0) : [];
 
   return (
-    <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.page} edges={['top', 'left', 'right', 'bottom']}>
       <View style={styles.head}>
-        <Text style={styles.title}>Library</Text>
         <Pressable onPress={() => router.navigate('/')} hitSlop={10} style={styles.boxName} accessibilityLabel="Switch box">
           <Text style={styles.boxText} numberOfLines={1}>{box.name}</Text>
           <MaterialIcons name="expand-more" size={20} color={C.dim} />
         </Pressable>
+        <ScreenSwitch boxId={box.id} current="library" />
       </View>
       <View style={styles.search}>
         <MaterialIcons name="search" size={20} color={C.dim} />
@@ -139,7 +139,6 @@ export default function Library() {
           </View>
         ))}
       </ScrollView>
-      <BoxTabs boxId={box.id} current="library" style={{ marginLeft: -16 }} />
     </SafeAreaView>
   );
 }
@@ -162,7 +161,6 @@ function Shelf({ box, items, wide }: { box: Box; items: LibItem[]; wide?: boolea
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg, paddingLeft: 16 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16, paddingTop: 10 },
-  title: { color: C.text, fontSize: 28, fontWeight: '700' },
   boxName: { flexDirection: 'row', alignItems: 'center', gap: 2, maxWidth: '50%' },
   boxText: { color: C.dim, fontSize: 15 },
   search: {

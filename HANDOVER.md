@@ -597,6 +597,12 @@ suite is the safety net — run it before every image build.
   commands only win when it's one whole command: with "is" among the words, "the
   office" was heard as "the off is". Every loose word that's added can do that, so
   run `voice.yml` after changing the lists.
+- Plex's OnDeck is often empty (not watched for 16 weeks, or a season just
+  finished): `PlexBackend::whereYouWere` works it out from allLeaves. The stand-in
+  shows that with `fake_plex.py --off-deck`.
+- The phone remote (app 1.14): a swipe area (`lib/glide.ts`, tested) instead of
+  the round pad, six buttons with a job each (`lib/buttons.ts`), the volume at the
+  side, and Remote | Library as a switch at the top. Saved on the phone.
 - While something plays, the screens never wait for mpv (`set()` in MpvItem): a
   blocked `mpv_set_property` once stopped the whole TV.
 - Hands-free (0.45.0, a test): `POST /api/voice/room`, and then sound without

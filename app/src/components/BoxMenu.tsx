@@ -22,9 +22,9 @@ export function sleepText(p: PowerStatus | null): string {
   return 'Sleep timer';
 }
 
-export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShutDown, onStandby, onHandsFree, onNote }: {
+export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShutDown, onStandby, onHandsFree, onChangeRemote, onNote }: {
   box: Box; version?: string; open: boolean; onClose: () => void; onCheck?: () => void; checking?: boolean;
-  onShutDown?: () => void; onStandby?: () => void; onHandsFree?: () => void; onNote?: (text: string) => void;
+  onShutDown?: () => void; onStandby?: () => void; onHandsFree?: () => void; onChangeRemote?: () => void; onNote?: (text: string) => void;
 }) {
   const { top } = useSafeAreaInsets();
   const [page, setPage] = useState<'main' | 'sleep'>('main');
@@ -81,6 +81,7 @@ export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShut
                   <Text style={styles.rowText}>{sleepText(power)}</Text>
                 </Pressable>
               )}
+              {onChangeRemote && row('Change the remote', 'tune', onChangeRemote)}
               {onHandsFree && row('Try hands-free', 'mic', onHandsFree)}
               {onStandby && power?.standby?.works && row('Standby', 'nightlight-round', onStandby)}
               {onShutDown && row('Shut down', 'power-settings-new', onShutDown, false, true)}
