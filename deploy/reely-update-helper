@@ -20,8 +20,9 @@ Requests, written by reely (anything else is refused):
     {"id": "...", "action": "sleep", "wake": 20, "bluetooth": true}
                 (the clock wakes it; 0: it doesn't. bluetooth: its adapter may, too)
     {"id": "...", "action": "bluetooth"}           (lift a software block on it)
+    {"id": "...", "action": "bluetooth-report"}    (what the kernel says about it)
     {"id": "...", "action": "admin", "name": "...", "password": "...", "key": "ssh-ed25519 ..."}
-The last four answer in answer.json: {"id", "action", "ok", "message"},
+The last five answer in answer.json: {"id", "action", "ok", "message"},
 after a sleep also "slept" (seconds) and "by" (clock, usb, bluetooth, network or "")
 (never the password), not in status.json.
 
@@ -66,6 +67,7 @@ GETENT = os.environ.get("REEL_GETENT", "getent")
 HOMES = os.environ.get("REEL_HOMES", "/home")
 SYS = os.environ.get("REEL_SYS", "/sys")
 ETHTOOL = os.environ.get("REEL_ETHTOOL", "ethtool")
+JOURNALCTL = os.environ.get("REEL_JOURNALCTL", "journalctl")
 CLOCK = os.environ.get("REEL_CLOCK", "")          # tests: a file with the seconds slept
 SLEEP_WAIT = float(os.environ.get("REEL_SLEEP_WAIT", "30"))
 
@@ -167,7 +169,7 @@ def take_request():
         if not isinstance(bluetooth, bool):
             return None
         return {"id": rid, "action": action, "wake": wake, "bluetooth": bluetooth}
-    if action == "bluetooth":
+    if action in ("bluetooth", "bluetooth-report"):
         return {"id": rid, "action": action}
     if action == "admin":
         name, password, key = req.get("name"), req.get("password") or "", req.get("key") or ""
@@ -251,6 +253,22 @@ def unblock_bluetooth():
         if peek(os.path.join(d, "type")) == "bluetooth":
             found = poke(os.path.join(d, "soft"), "0") or found
     return (True, "") if found else (False, "Nothing blocks Bluetooth here.")
+
+
+def report_bluetooth():
+    """For the TV: which dongle it is, and the kernel's last words about it.
+    Addresses are left out."""
+    out = []
+    for device, kind in usb_devices().items():
+        if kind == "bluetooth":
+            out.append("Dongle: %s:%s %s" % (peek(os.path.join(device, "idVendor")), peek(os.path.join(device, "idProduct")),
+                                             " ".join((peek(os.path.join(device, "manufacturer")) + " " + peek(os.path.join(device, "product"))).split())))
+    r = subprocess.run([JOURNALCTL, "-k", "-b", "-o", "cat", "--no-pager", "-n", "5000"], env=ENV, capture_output=True, text=True, errors="replace", check=False)
+    said = [line for line in r.stdout.splitlines() if re.search(r"bluetooth|btusb|rtl_bt|rtl87|hci\d", line, re.I)
+            and not re.search(r"(layer|driver|protocol|module|sockets?) (initialized|registered|ver)|Core ver|^NET:", line)]
+    for line in said[-9:]:
+        out.append(re.sub(r"(?i)\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b", "…", line)[:150])
+    return "\n".join(out)
 
 
 def allow_wakers(bluetooth):
@@ -633,6 +651,9 @@ def main():
         if req["action"] == "bluetooth":
             ok, message = unblock_bluetooth()
             answer(req["id"], "bluetooth", ok, message)
+            return 0
+        if req["action"] == "bluetooth-report":
+            answer(req["id"], "bluetooth-report", True, report_bluetooth())
             return 0
         if req["action"] in ("sound", "admin"):
             # Answered on their own: the update status stays as it was.

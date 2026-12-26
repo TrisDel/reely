@@ -68,7 +68,7 @@ FocusScope {
                 width: parent.width
                 text: Bluetooth.code ? qsTr("Type this code on the device, and then press Enter:")
                     : root.message ? root.message
-                    : qsTr("On a PS5 controller, hold the PS button and the Create button together until the light flashes quickly. On another device, switch on its pairing mode.")
+                    : qsTr("PS5 controller: take it off the cable, and hold the PS button until all its lights are off. Then hold the Create button, press the PS button as well, and hold both until the light flashes quickly. reely pairs it by itself.\n\nOn another device, switch on its pairing mode.")
                 color: root.message && !Bluetooth.code ? "#f0b27a" : "#c3c6cd"
                 font.pixelSize: 31 * Theme.s
                 lineHeight: 1.25
@@ -108,8 +108,12 @@ FocusScope {
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                     Text {
                         anchors { left: parent.left; leftMargin: 32 * Theme.s; right: state.left; rightMargin: 20 * Theme.s; verticalCenter: parent.verticalCenter }
+                        // How many others there are says whether the dongle hears anything.
                         text: row.info ? row.info.name
-                            : Bluetooth.found.length > 0 ? qsTr("Looking for more devices…") : qsTr("Looking for devices…")
+                            : Bluetooth.found.length > 0 ? qsTr("Looking for more devices…")
+                            : Bluetooth.nearby === 0 ? qsTr("Looking for devices…")
+                            : Bluetooth.nearby === 1 ? qsTr("Looking… One other device is nearby, but it can't control reely.")
+                            : qsTr("Looking… %1 other devices are nearby, but they can't control reely.").arg(Bluetooth.nearby)
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: row.focused && row.info ? Theme.background : row.info ? Theme.text : Theme.textDim

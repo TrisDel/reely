@@ -65,6 +65,8 @@ Bluetooth::Bluetooth(QObject *parent)
     m_againTimer.setSingleShot(true);
     m_againTimer.setInterval(25000);
     connect(&m_againTimer, &QTimer::timeout, this, [this] { giveUp({}); });
+    m_phase.setSingleShot(true);
+    connect(&m_phase, &QTimer::timeout, this, &Bluetooth::nextPhase);
     if (!m_bus.isConnected())
         return;
 
@@ -104,11 +106,13 @@ void Bluetooth::call(const QString &path, const QString &interface, const QStrin
     QDBusMessage m = QDBusMessage::createMethodCall(kBluez, path, interface, method);
     m.setArguments(args);
     auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(m, timeout), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [w, reply = std::move(reply), method] {
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, reply = std::move(reply), method] {
         w->deleteLater();
         const QDBusError e = w->error();
-        if (e.isValid())
+        if (e.isValid()) {
             qInfo("reely: bluetooth: %s: %s (%s)", qPrintable(method), qPrintable(e.message()), qPrintable(e.name()));
+            m_lastError = method + QStringLiteral(": ") + e.message();
+        }
         if (reply)
             reply(e.isValid() ? (e.name().isEmpty() ? QStringLiteral("error") : e.name()) : QString(), e.message());
     });
@@ -186,6 +190,7 @@ void Bluetooth::added(const QDBusMessage &message)
         m_pairing.clear();
         pair(path.path());
     }
+    hear(path.path());
     emit changed();
 }
 
@@ -219,8 +224,10 @@ void Bluetooth::altered(const QDBusMessage &message)
         have.remove(name);
     if (now.value(QStringLiteral("Powered")).toBool())
         m_stuck = false;
+    const int before = nearby();
+    hear(message.path());
     // Only how strong the signal is: nothing on the screen changes.
-    if (now.size() == 1 && now.contains(QStringLiteral("RSSI")) && !isPaired(message.path()))
+    if (nearby() == before && now.size() == 1 && now.contains(QStringLiteral("RSSI")) && !isPaired(message.path()))
         return;
     emit changed();
 }
@@ -258,8 +265,15 @@ QString Bluetooth::state() const
 QVariantMap Bluetooth::row(const QString &path) const
 {
     const QVariantMap d = device(path);
-    QVariantMap out{{"path", path}, {"kind", kindOf(d)}, {"connected", d.value(QStringLiteral("Connected")).toBool()},
-                    {"name", d.value(QStringLiteral("Alias"), d.value(QStringLiteral("Name"))).toString().simplified().left(60)}};
+    const QString kind = kindOf(d);
+    // The name comes seconds after the device. Until then BlueZ gives the
+    // address, which says nothing.
+    QString name = d.value(QStringLiteral("Name")).toString().isEmpty() ? QString()
+        : d.value(QStringLiteral("Alias"), d.value(QStringLiteral("Name"))).toString().simplified().left(60);
+    if (name.isEmpty())
+        name = kind == QLatin1String("controller") ? tr("Game controller") : kind == QLatin1String("keyboard") ? tr("Keyboard")
+             : kind == QLatin1String("mouse") ? tr("Mouse") : tr("Remote");
+    QVariantMap out{{"path", path}, {"kind", kind}, {"connected", d.value(QStringLiteral("Connected")).toBool()}, {"name", name}};
     out.insert(QStringLiteral("battery"),
                m_objects.value(QDBusObjectPath(path)).value(kBattery).value(QStringLiteral("Percentage"), -1).toInt());
     return out;
@@ -281,8 +295,7 @@ QVariantList Bluetooth::found() const
         return out;
     for (auto it = m_objects.cbegin(); it != m_objects.cend(); ++it) {
         const QVariantMap d = it->value(kDevice);
-        // Without a name it can't be told apart (BlueZ then gives the address).
-        if (kindOf(d).isEmpty() || d.value(QStringLiteral("Name")).toString().isEmpty())
+        if (kindOf(d).isEmpty())
             continue;
         const QString path = it.key().path();
         // One that's paired is only found when it's in pairing mode: it has
@@ -355,11 +368,45 @@ void Bluetooth::discover(bool on)
          });
 }
 
+// Looking for both kinds at once takes turns by the second, with pauses, and
+// then easily misses a controller. So: mostly classic (controllers, most
+// keyboards), and in between low energy (most remotes).
+void Bluetooth::nextPhase()
+{
+    const QString a = adapter();
+    if (!m_looking || a.isEmpty())
+        return;
+    m_classic = !m_classic;
+    const QVariantMap filter{{"Transport", m_classic ? QStringLiteral("bredr") : QStringLiteral("le")}};
+    call(a, kAdapter, QStringLiteral("SetDiscoveryFilter"), {filter});
+    m_phase.start(m_classic ? m_classicMs : m_lowMs);
+}
+
+// Something answered while looking. A controller in pairing mode is there for
+// one reason, and not for long: it's paired right away.
+void Bluetooth::hear(const QString &path)
+{
+    const QVariantMap d = device(path);
+    if (!m_looking || !d.contains(QStringLiteral("RSSI")))
+        return;
+    if (const QString address = d.value(QStringLiteral("Address")).toString(); !m_heard.contains(address)) {
+        m_heard.insert(address);
+        qInfo("reely: bluetooth: heard \"%s\" (%s, class %06x)", qPrintable(d.value(QStringLiteral("Name")).toString()),
+              qPrintable(d.value(QStringLiteral("Icon"), QStringLiteral("unknown")).toString()), d.value(QStringLiteral("Class")).toUInt());
+    }
+    if (kindOf(d) != QLatin1String("controller") || !m_pairing.isEmpty() || d.value(QStringLiteral("Connected")).toBool() || m_tried.value(path) >= 2)
+        return;
+    ++m_tried[path];
+    QTimer::singleShot(0, this, [this, path] { pair(path); });
+}
+
 void Bluetooth::look()
 {
     if (m_looking || state() != QLatin1String("on"))
         return;
     m_looking = true;
+    m_classic = false;
+    nextPhase();                                 // the filter first, and then the looking
     discover(true);
     emit changed();
 }
@@ -372,6 +419,8 @@ void Bluetooth::stopLooking()
     m_againTimer.stop();
     m_pairing.clear();
     m_code.clear();
+    m_heard.clear();
+    m_tried.clear();
     if (m_looking) {
         m_looking = false;
         discover(false);
@@ -397,11 +446,22 @@ void Bluetooth::pair(const QString &path)
         emit changed();
         return;
     }
-    // Looking and connecting at the same time gets in each other's way.
-    if (m_looking) {
-        m_looking = false;
-        discover(false);
+    emit changed();
+    // Looking and connecting at the same time gets in each other's way: it has
+    // to have stopped first.
+    if (!m_looking) {
+        startPairing(path);
+        return;
     }
+    m_looking = false;
+    call(adapter(), kAdapter, QStringLiteral("StopDiscovery"), {}, [this, path](const QString &, const QString &) {
+        if (m_pairing == path)
+            startPairing(path);
+    });
+}
+
+void Bluetooth::startPairing(const QString &path)
+{
     qInfo("reely: bluetooth: pairing with %s", qPrintable(row(path).value(QStringLiteral("name")).toString()));
     call(path, kDevice, QStringLiteral("Pair"), {}, [this, path](const QString &error, const QString &) {
         if (m_pairing != path)
@@ -414,7 +474,6 @@ void Bluetooth::pair(const QString &path)
         trust(path);
         finish(path, 2);
     }, kPairMs);
-    emit changed();
 }
 
 // It may connect by itself from now on, and wake the box (a mouse may not).
@@ -463,6 +522,28 @@ void Bluetooth::connectTo(const QString &path)
         if (!error.isEmpty() && !error.endsWith(QLatin1String("AlreadyConnected")))
             emit failed(tr("It doesn't answer. Switch it on, and it connects by itself."));
     });
+}
+
+// ---------------------------------------------------------------- what's going on
+void Bluetooth::report()
+{
+    const QVariantMap a = m_objects.value(QDBusObjectPath(adapter())).value(kAdapter);
+    const auto yes = [](const QVariant &v) { return v.toBool() ? QStringLiteral("yes") : QStringLiteral("no"); };
+    QStringList out{QStringLiteral("BlueZ: %1 · adapter: %2 · on: %3 · looking: %4").arg(m_here ? QStringLiteral("runs") : QStringLiteral("doesn't run"),
+        a.isEmpty() ? QStringLiteral("none") : adapter().section(QLatin1Char('/'), -1), yes(a.value(QStringLiteral("Powered"))), yes(a.value(QStringLiteral("Discovering"))))};
+    QStringList heard;
+    for (auto it = m_objects.cbegin(); it != m_objects.cend(); ++it)
+        if (const QVariantMap d = it->value(kDevice); !d.isEmpty())
+            heard << d.value(QStringLiteral("Icon"), QStringLiteral("unknown kind")).toString()
+                       + (d.value(QStringLiteral("Paired")).toBool() ? QStringLiteral(" (paired)") : QString());
+    out << QStringLiteral("Devices: %1%2").arg(heard.size()).arg(heard.isEmpty() ? QString() : QStringLiteral(": ") + heard.mid(0, 12).join(QStringLiteral(", ")));
+    if (!m_lastError.isEmpty())
+        out << QStringLiteral("Last refusal: ") + m_lastError.left(160);
+    if (!m_kernel) {
+        emit reported(out.join(QLatin1Char('\n')));
+        return;
+    }
+    m_kernel([this, out](const QString &kernel) { emit reported((out + QStringList{kernel}).join(QLatin1Char('\n')).trimmed()); });
 }
 
 void Bluetooth::disconnectFrom(const QString &path) { call(path, kDevice, QStringLiteral("Disconnect"), {}); }

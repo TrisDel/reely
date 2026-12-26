@@ -5,6 +5,17 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.42.1
+- Pairing a controller works better. reely now searches mostly for the kind of
+  Bluetooth that controllers use, shows a controller before its name is known,
+  and pairs it by itself as soon as it's found. Some controllers can only be
+  found for a few seconds, and the search was often too late for them.
+- The page explains the buttons on a PS5 controller step by step.
+- While it searches, reely says how many other devices it hears. When that stays
+  at none, the dongle is probably the problem.
+- Settings, Controllers and Bluetooth, It doesn't work: shows what the dongle
+  does, so that you can take a photo of it.
+
 ## 0.42.0
 - There is a Settings tile on the home screen. Everything about the box is now in
   one place on the TV: controllers and Bluetooth, standby and switching off,

@@ -270,6 +270,18 @@ echo wlan > "$S/class/rfkill/rfkill0/type"; echo bluetooth > "$S/class/rfkill/rf
 nap '{"id":"r2","action":"bluetooth"}'
 [ "$(said ok)$(cat "$S/class/rfkill/rfkill0/soft")$(cat "$S/class/rfkill/rfkill1/soft")" = True10 ] && pass "bluetooth: unblocked, Wi-Fi left alone" || failt "bluetooth: $(cat "$T/state/answer.json")"
 
+cat > "$T/bin/journalctl" <<'X'
+#!/bin/sh
+echo "usb 1-4: new full-speed USB device"
+echo "Bluetooth: Core ver 2.22"
+echo "Bluetooth: hci0: RTL: firmware file rtl_bt/rtl8761bu_fw.bin not found"
+echo "Bluetooth: hci0: hardware error from 00:1A:7D:DA:71:13"
+X
+chmod +x "$T/bin/journalctl"; echo 0bda > "$U/1-4/idVendor"; echo 8771 > "$U/1-4/idProduct"; echo "Bluetooth Radio" > "$U/1-4/product"
+nap '{"id":"r3","action":"bluetooth-report"}'
+said message > "$T/said"
+grep -q "Dongle: 0bda:8771 Bluetooth Radio" "$T/said" && grep -q "not found" "$T/said" && ! grep -qE "Core ver|full-speed|71:13" "$T/said" && pass "bluetooth: a report, without addresses" || failt "bluetooth report: $(cat "$T/said")"
+
 # ---- Requests it refuses
 cp "$T/state/status.json" "$T/before.json"
 for bad in '{"id":"../x","action":"check"}' '{"id":"b","action":"install-everything"}' 'nope' \

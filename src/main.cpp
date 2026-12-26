@@ -159,6 +159,20 @@ int main(int argc, char *argv[])
                 bluetooth->unblocked();
         });
     });
+    bluetooth->setKernelReport([updater, bluetooth](const std::function<void(const QString &)> &reply) {
+        const QString id = updater->ask(QStringLiteral("bluetooth-report"), {});
+        if (id.isEmpty()) {
+            reply({});
+            return;
+        }
+        auto *once = new QObject(bluetooth);
+        QObject::connect(updater, &Updater::answered, once, [once, id, reply](const QString &answered, bool, const QString &message) {
+            if (answered != id)
+                return;
+            once->deleteLater();
+            reply(message);
+        });
+    });
     // The video apps: each is a source; the rest is shared (VideoHub).
     auto *highlights = engine.singletonInstance<HighlightsProvider *>("Reely", "Highlights");
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");

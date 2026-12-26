@@ -40,7 +40,10 @@ private slots:
         QVERIFY(!b.canWake());                                    // nothing to wake it with yet
         QSignalSpy done(&b, &Bluetooth::done), failed(&b, &Bluetooth::failed);
         b.look();
-        QTRY_COMPARE(names(b.found()), (QStringList{"DualSense Wireless Controller", "Living room keyboard"}));   // no headphones
+        bluez.m_visible = {bluez.keys, bluez.ears};
+        QTRY_COMPARE(names(b.found()), QStringList{"Living room keyboard"});   // no headphones
+        QCOMPARE(b.nearby(), 2);                                  // but they were heard
+        QCOMPARE(bluez.transports.value(0), QStringLiteral("bredr"));
         // Somebody else's device that asks for a yes doesn't get one.
         bluez.calls.clear();
         QDBusMessage ask = QDBusMessage::createMethodCall(bluez.m_agent, bluez.m_agentPath, "org.bluez.Agent1", "RequestAuthorization");
@@ -50,9 +53,11 @@ private slots:
         QTRY_VERIFY(w.isFinished());
         QVERIFY(w.isError());
 
-        b.pair(bluez.pad);
-        QCOMPARE(b.pairing(), bluez.pad);
+        // A controller in pairing mode is paired without a press, after the looking stopped.
+        bluez.calls.clear();
+        bluez.show(bluez.pad);
         QTRY_COMPARE(done.count(), 1);
+        QVERIFY(bluez.calls.indexOf("StopDiscovery") >= 0 && bluez.calls.indexOf("StopDiscovery") < bluez.calls.indexOf("Pair"));
         QCOMPARE(done.at(0), (QVariantList{"DualSense Wireless Controller", true}));
         QVERIFY(bluez.value(bluez.pad, "Trusted").toBool() && bluez.value(bluez.pad, "WakeAllowed").toBool());
         QTRY_COMPARE(b.paired().size(), 1);
@@ -88,8 +93,6 @@ private slots:
         QCOMPARE(b.paired().size(), 1);
         QSignalSpy done(&b, &Bluetooth::done);
         b.look();
-        QTRY_VERIFY(names(b.found()).contains("DualSense Wireless Controller"));
-        b.pair(bluez.pad);
         QTRY_COMPARE(done.count(), 1);
         QVERIFY(bluez.calls.indexOf("RemoveDevice") < bluez.calls.indexOf("Pair"));
         QCOMPARE(b.paired().size(), 1);
@@ -104,10 +107,35 @@ private slots:
         QTRY_COMPARE(b.state(), QStringLiteral("on"));
         QSignalSpy failed(&b, &Bluetooth::failed);
         b.look();
-        QTRY_VERIFY(!b.found().isEmpty());
-        b.pair(bluez.pad);
         QTRY_COMPARE(failed.count(), 1);
-        QVERIFY(b.pairing().isEmpty() && b.looking());            // on to the next try
+        QTRY_VERIFY(b.pairing().isEmpty() && b.looking());        // on to the next try
+        QTest::qWait(400);
+        QVERIFY(bluez.calls.count("Pair") <= 2);                  // but not forever
+        QSignalSpy told(&b, &Bluetooth::reported);
+        b.report();
+        QCOMPARE(told.count(), 1);
+        QVERIFY(told.at(0).at(0).toString().contains("Last refusal: Pair") && !told.at(0).at(0).toString().contains("AA:"));
+    }
+
+    // The name comes later than the controller: it's there without one, and
+    // both kinds of Bluetooth get their turn.
+    void nameless()
+    {
+        FakeBluez bluez;
+        bluez.nameless = true;
+        bluez.m_visible = {bluez.keys};
+        QDir().mkpath(m_sys.path() + "/class/bluetooth/hci0");
+        Bluetooth b;
+        b.setPhases(60, 40);
+        QTRY_COMPARE(b.state(), QStringLiteral("on"));
+        b.look();
+        QTRY_COMPARE(names(b.found()), QStringList{"Keyboard"});
+        QTRY_VERIFY(bluez.transports.size() >= 3);
+        QCOMPARE(bluez.transports.mid(0, 3), (QStringList{"bredr", "le", "bredr"}));
+        QSignalSpy done(&b, &Bluetooth::done);
+        bluez.show(bluez.pad);
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.at(0).at(0).toString(), QStringLiteral("Game controller"));
     }
 
     void dongle()

@@ -94,6 +94,7 @@ FocusScope {
         if (Gamepads.cabled.length > 0) out.push({ head: qsTr("On a cable") })
         for (const name of Gamepads.cabled) out.push({ label: name, value: qsTr("Connected") })
         out.push({ head: qsTr("Help") })
+        if (state !== "none") out.push({ label: qsTr("It doesn't work"), detail: qsTr("Shows what the dongle does, so that you can take a photo of it"), run: () => Bluetooth.report() })
         out.push({ label: qsTr("How a controller works in reely"), run: () => root.requested("controllers") })
         return out
     }
@@ -373,5 +374,6 @@ FocusScope {
         target: Bluetooth
         enabled: !sheet.isOpen
         function onFailed(message) { root.said(message) }
+        function onReported(text) { root.menuRequested(qsTr("What Bluetooth does"), [{ label: qsTr("Close"), run: () => {} }], text) }
     }
 }

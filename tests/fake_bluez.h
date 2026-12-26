@@ -24,7 +24,8 @@ public:
                   keys = adapter + "/dev_AA_00_00_00_00_02", ears = adapter + "/dev_AA_00_00_00_00_03";
     FakeObjects objects;
     QStringList calls;
-    bool blocked = false, refuse = false;
+    bool blocked = false, refuse = false, nameless = false;
+    QStringList transports;
     int delay = 50;
 
     explicit FakeBluez(bool dongle = true) : m_bus(QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("fakebluez")))
@@ -66,8 +67,8 @@ public:
         QVariantMap d{{"Address", path.right(17).replace('_', ':')}, {"Adapter", QVariant::fromValue(QDBusObjectPath(adapter))},
                       {"Paired", false}, {"Connected", false}, {"Trusted", false}, {"WakeAllowed", false}, {"RSSI", QVariant::fromValue(short(-50))}};
         const QString name = path == pad ? QStringLiteral("DualSense Wireless Controller") : path == keys ? QStringLiteral("Living room keyboard") : QStringLiteral("Some headphones");
-        d.insert(QStringLiteral("Name"), name);
-        d.insert(QStringLiteral("Alias"), name);
+        if (!nameless) d.insert(QStringLiteral("Name"), name);
+        d.insert(QStringLiteral("Alias"), nameless ? path.right(17).replace('_', '-') : name);
         d.insert(QStringLiteral("Icon"), path == pad ? QStringLiteral("input-gaming") : path == keys ? QStringLiteral("input-keyboard") : QStringLiteral("audio-headset"));
         d.insert(QStringLiteral("UUIDs"), QStringList{path == ears ? QStringLiteral("0000110b-0000-1000-8000-00805f9b34fb") : QStringLiteral("00001124-0000-1000-8000-00805f9b34fb")});
         add(path, {{dev, d}});
@@ -91,6 +92,7 @@ public:
             change(path, interface, {{name, v}});
             return true;
         }
+        if (what == QLatin1String("SetDiscoveryFilter")) { transports << qdbus_cast<QVariantMap>(m.arguments().at(0)).value(QStringLiteral("Transport")).toString(); return ok(); }
         if (what == QLatin1String("StartDiscovery")) {
             for (const QString &p : {ears, pad, keys})
                 QTimer::singleShot(delay * (p == ears ? 1 : p == pad ? 2 : 3), this, [this, p] { if (m_visible.contains(p)) show(p); });
