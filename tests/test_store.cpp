@@ -250,6 +250,20 @@ private slots:
                     on << v.toMap()["key"].toString();
             QCOMPARE(on.mid(0, 2), (QStringList{"tv", "harbour"}));
         }
+        // With the others it had around it: right where it was.
+        const QStringList builtIn{"tv", "games", "harbour", "music"};
+        for (const auto &[order, removed, want] : {std::tuple{QStringList{}, QStringList{}, QStringList{"tv", "games", "harbour", "music"}},
+                                                   std::tuple{QStringList{"tv", "nba"}, QStringList{"games"}, QStringList{"tv", "nba", "harbour", "music"}},
+                                                   std::tuple{QStringList{"harbour", "tv"}, QStringList{}, QStringList{"harbour", "tv"}}}) {
+            init();
+            QSettings s;
+            if (!order.isEmpty())
+                s.setValue("home/order", order);
+            s.setValue("home/removed", removed);
+            AppStore::moveOut("harbour", {"archive.org"}, true, builtIn);
+            QCOMPARE(s.value("home/order").toStringList(), want);
+            QVERIFY(s.value("videos/added").toStringList().contains("harbour"));
+        }
         for (const bool used : {true, false}) {         // taken off, or never there: only in the store
             start({"tv"}, used ? QStringList{"harbour"} : QStringList{}, used);
             QVERIFY(publish({{"harbour", "1.0.0", {"archive.org"}}}));

@@ -126,7 +126,7 @@ QVariantList VideoHub::allApps() const
 {
     QVariantList out;
     for (const VideoSource *s : m_sources)
-        out.append(QVariantMap{{"id", s->id()}, {"name", s->name()}, 
+        out.append(QVariantMap{{"id", s->id()}, {"name", s->name()}, {"follow", s->follows()},
                                {"on", s->outside() ? m_added.contains(s->id()) : !m_off.contains(s->id())}});
     return out;
 }
@@ -369,6 +369,8 @@ QVariantList VideoHub::homeRows(const QString &app) const
     add("new", tr("New from your channels"), fresh.mid(0, kNewVideos));
     add("continue", tr("Continue watching"), going);
     if (const VideoSource *s = source(app); s && s->outside()) {      // the rest is the app's
+        if (s->follows())
+            rows += laterRows(app);
         for (const QVariant &r : m_homes.value(app).rows) {
             QVariantMap row = r.toMap();
             row[QStringLiteral("videos")] = withProgress(row.value(QStringLiteral("videos")).toList());
@@ -414,6 +416,8 @@ void VideoHub::refresh(const QString &app, bool force)
 {
     const QDateTime now = QDateTime::currentDateTime();
     if (VideoSource *s = source(app); s && s->outside()) {
+        if (s->follows())
+            refreshChannels(app, force);
         Home &h = m_homes[app];
         if (h.loading || (!force && h.at.isValid() && h.at <= now && h.at.secsTo(now) < kFeedMinutes * 60))
             return;
@@ -443,6 +447,12 @@ void VideoHub::refresh(const QString &app, bool force)
         });
         return;
     }
+    refreshChannels(app, force);
+}
+
+void VideoHub::refreshChannels(const QString &app, bool force)
+{
+    const QDateTime now = QDateTime::currentDateTime();
     if (!source(app) || refreshing())
         return;
     QVariantList ask = channels(app);
@@ -465,7 +475,7 @@ void VideoHub::refresh(const QString &app, bool force)
 void VideoHub::lookAhead()
 {
     for (const QString &app : std::as_const(m_added))
-        if (source(app) && !m_ahead.contains(app))
+        if (const VideoSource *s = source(app); s && !s->follows() && !m_ahead.contains(app))      // asking all those channels every hour is too much
             m_ahead << app;
     nextAhead();
 }
@@ -504,7 +514,7 @@ void VideoHub::nextFeed()
         m_feedJobs.removeAll(ticket);
         ticket->deleteLater();
         const VideoSource *asked = source(app);
-        if (error.isEmpty() && !isFollowed(app, id) && !(asked && asked->featured().id == id && !m_off.contains(app))) {
+        if (error.isEmpty() && !isFollowed(app, id) && !(asked && !asked->featured().id.isEmpty() && asked->featured().id == id && !m_off.contains(app))) {
             // Not followed any more, or its app was removed meanwhile.
         } else if (error.isEmpty()) {
             m_feeds.insert(feedKey(app, id), {QDateTime::currentDateTime(), videos});

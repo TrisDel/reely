@@ -130,7 +130,7 @@ add_test(NAME shelf COMMAND test_shelf)
 
 qt_add_executable(test_outside test_outside.cpp
     ../src/apps/AppRunner.h ../src/apps/AppRunner.cpp ../src/apps/OutsideApp.h ../src/apps/OutsideApp.cpp
-    ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp
+    ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp ../src/videos/PeerTubeSource.h ../src/videos/PeerTubeSource.cpp
     ../src/ui/AppShelf.h ../src/ui/AppShelf.cpp
     ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp)
 qt_add_resources(test_outside "apps" PREFIX "/" BASE .. FILES ../apps/reely.ts)
@@ -142,7 +142,7 @@ add_test(NAME outside COMMAND test_outside)
 qt_add_executable(test_store test_store.cpp
     ../src/apps/AppStore.h ../src/apps/AppStore.cpp
     ../src/apps/AppRunner.h ../src/apps/AppRunner.cpp ../src/apps/OutsideApp.h ../src/apps/OutsideApp.cpp
-    ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp
+    ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp ../src/videos/PeerTubeSource.h ../src/videos/PeerTubeSource.cpp
     ../src/ui/AppShelf.h ../src/ui/AppShelf.cpp
     ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp)
 target_include_directories(test_store PRIVATE ../src)

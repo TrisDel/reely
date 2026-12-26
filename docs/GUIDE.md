@@ -287,6 +287,15 @@ and navigation. Nothing in QML builds URLs or parses JSON.
 
 ## Apps from outside reely
 
+YouTube and PeerTube are such apps since 0.43.0. What people save in an app
+(channels, Watch later, how far they watched) is kept by reely, in
+`~/.local/share/reely/videos.json`, under the app's id. An app with `"follow": true`
+gets the same pages that YouTube always had (`VideosView.qml`). What an app
+remembers by itself is in `~/.local/share/reely/app-memory/ID.json`. The searching
+of YouTube and PeerTube is still done by reely (`YouTubeSource`,
+`PeerTubeSource`), because an app may not start programs or reach hundreds of
+sites; it asks through `OutsideApp::help`.
+
 An app can be a folder of three files, without any of reely's own code:
 `app.json` (its id, name and the websites it reaches), `main.ts` (what it
 does) and `icon.png` (its tile, 1040 × 640). `apps/old-films` is one, and

@@ -3,8 +3,10 @@
 #include "videos/VideoSource.h"
 
 #include <QJsonObject>
+#include <QPointer>
 
 class AppRunner;
+class PeerTubeSource;
 class YouTubeSource;
 
 // An app that doesn't come from reely's own code: a folder with app.json
@@ -36,16 +38,20 @@ public:
     void cancel(QObject *job) override;
     bool resolve(const QVariantMap &video, bool simple, StreamReply reply) override;
 
-    // No channels to follow.
-    QObject *channel(const QString &, int, Reply reply) override { reply({}, {}); return nullptr; }
-    QString channelFromText(const QString &) const override { return {}; }
-    bool channelIdOk(const QString &) const override { return false; }
+    // "follow": true in app.json: it has channels, and the app knows what
+    // somebody typed to follow one.
+    bool follows() const override { return m_follow; }
+    QObject *channel(const QString &channelId, int count, Reply reply) override;
+    QString channelFromText(const QString &text) const override { return channelIdOk(text.simplified()) ? text.simplified() : QString(); }
+    bool channelIdOk(const QString &channelId) const override;
+    static QString memoryPath(const QString &id);        // what it remembers (memory in apps/reely.ts)
 
     AppRunner *runner() const { return m_runner; }
 
     // What apps ask of YouTube goes through this one (main.cpp).
     static void setYouTube(YouTubeSource *youtube);
-    static constexpr int kKit = 4;            // what this reely offers apps: "reely" in app.json, 1 up to this
+    static void setPeerTube(PeerTubeSource *peertube);
+    static constexpr int kKit = 5;            // what this reely offers apps: "reely" in app.json, 1 up to this
 
     static bool siteOk(const QString &site);  // a real domain, nothing at home
     QString address(const QJsonValue &url) const;     // of one of its sites, or ""
@@ -55,10 +61,19 @@ public:
 private:
     OutsideApp() = default;
     void help(const QJsonObject &wish, std::function<void(const QJsonValue &, const QString &)> reply);
+    void helpYouTube(const QString &what, const QString &of, int count, std::function<void(const QJsonValue &, const QString &)> reply);
+    void helpPeerTube(const QString &what, const QString &of, int count, std::function<void(const QJsonValue &, const QString &)> reply);
+    void remember(const QString &key, const QJsonValue &value, std::function<void(const QJsonValue &, const QString &)> reply);
+    void endSearch();
     QString silent(const QString &error) const;
 
     QString m_id, m_name, m_about, m_more, m_by, m_version, m_folder;
-    bool m_pulled = false;
+    bool m_pulled = false, m_follow = false;
+    // The search it asked YouTube for: one at a time, since each is a program
+    // that keeps a small box busy.
+    QPointer<QObject> m_search;
+    std::function<void(const QJsonValue &, const QString &)> m_searchReply;
+    int m_searchGen = 0;
     QStringList m_sites;
     AppRunner *m_runner = nullptr;
 };

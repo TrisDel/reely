@@ -788,7 +788,7 @@ ApplicationWindow {
             onOpenUpdate: stack.push(updatePage)
             onOpenVideos: app => {
                 if (win.appInfo(app).pulled) addSheet.open(win.appInfo(app), "pulled")
-                else stack.push(Videos.about(app).key ? outsidePage : videosPage, { app: app })
+                else stack.push(Videos.about(app).key && !Videos.about(app).follow ? outsidePage : videosPage, { app: app })
             }
             onOpenMusic: stack.push(musicPage)
             onOpenWeather: stack.push(weatherPage)

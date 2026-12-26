@@ -119,6 +119,7 @@ FocusScope {
                         textFormat: Text.PlainText
                         text: root.kind === "update" ? qsTr("It also wants to connect to %1.").arg(root.listed(root.app.update ? root.app.update.sites : []))
                             : root.kind === "pulled" ? root.app.pulled || qsTr("No reason was given.")
+                            : (root.app.sites || []).includes("sepiasearch.org") ? qsTr("This app can only connect to %1, and to the PeerTube sites that the videos are on.").arg(root.listed(root.app.sites))
                             : qsTr("This app can only connect to %1.").arg(root.listed(root.app.sites || []))
                         color: Theme.text
                         font.pixelSize: 25 * Theme.s

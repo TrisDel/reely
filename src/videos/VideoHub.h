@@ -47,7 +47,7 @@ public:
     static QString homesPath();
 
     QVariantList apps() const;
-    QVariantList allApps() const;            // [{id, name, on}]
+    QVariantList allApps() const;            // [{id, name, follow, on}]
     bool setAppOn(const QString &app, bool on);
     Q_INVOKABLE QString appName(const QString &app) const;
     // An app from outside reely: {key, name, about, more, version, sites,
@@ -138,6 +138,7 @@ private:
     void loadFeeds();
     void saveFeeds() const;
     void saveHomes() const;                  // the first pages of the apps from outside
+    void refreshChannels(const QString &app, bool force);
     void nextFeed();
     void nextAhead();
     void remember(const QVariantList &videos);

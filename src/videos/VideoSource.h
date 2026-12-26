@@ -49,6 +49,7 @@ public:
     //   page: {title, facts, text, art, from, rows}
     using PageReply = std::function<void(const QVariantMap &page, const QString &error)>;
     virtual bool outside() const { return false; }
+    virtual bool follows() const { return true; }        // it has channels to follow
     virtual QVariantMap about() const { return {}; }
     virtual void home(PageReply reply) { reply({}, {}); }
     virtual void page(const QString &videoId, PageReply reply) { Q_UNUSED(videoId) reply({}, {}); }

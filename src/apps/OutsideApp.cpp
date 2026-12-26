@@ -1,8 +1,15 @@
 #include "OutsideApp.h"
 
 #include "AppRunner.h"
+#include "videos/PeerTubeSource.h"
 #include "videos/YouTubeSource.h"
 
+#include <algorithm>
+#include <utility>
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QSaveFile>
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -15,7 +22,10 @@ namespace {
 
 constexpr int kRows = 20, kCards = 60, kChannel = 300;
 const QString kYouTube = QStringLiteral("youtube.com");
+const QString kPeerTube = QStringLiteral("sepiasearch.org");
+constexpr qsizetype kMemory = 64 * 1024;
 QPointer<YouTubeSource> theYouTube;
+QPointer<PeerTubeSource> thePeerTube;
 
 bool matches(const char *pattern, const QString &text)
 {
@@ -87,34 +97,92 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
     if (a->m_sites.isEmpty() || a->m_sites.size() > 10)
         return no(QStringLiteral("app.json: sites has to name one to ten websites"));
     a->m_runner = new AppRunner(a->m_id, code, a->m_sites, a.get());
-    if (a->m_sites.contains(kYouTube))
-        a->m_runner->setHelper([app = a.get()](const QJsonObject &wish, AppRunner::Reply reply) { app->help(wish, std::move(reply)); });
+    a->m_follow = o.value(QStringLiteral("follow")).toBool();
+    a->m_runner->setHelper([app = a.get()](const QJsonObject &wish, AppRunner::Reply reply) { app->help(wish, std::move(reply)); });
     return a.release();
 }
 
 void OutsideApp::setYouTube(YouTubeSource *youtube) { theYouTube = youtube; }
 
-// Only these two, and only for what is a channel's or a video's name.
+void OutsideApp::setPeerTube(PeerTubeSource *peertube) { thePeerTube = peertube; }
+
+namespace {
+// A video as an app gets it (Tube and Card in apps/reely.ts).
+QJsonObject forApp(const QVariantMap &m, bool card)
+{
+    QJsonObject o{{"id", m.value(QStringLiteral("id")).toString()}, {"title", m.value(QStringLiteral("title")).toString()},
+                  {"art", m.value(QStringLiteral("thumbUrl")).toString()}};
+    if (const int seconds = m.value(QStringLiteral("durationSec")).toInt(); seconds > 0)
+        o.insert(QStringLiteral("seconds"), seconds);
+    if (const qint64 at = m.value(QStringLiteral("timestamp")).toLongLong(); at > 0)
+        o.insert(card ? QStringLiteral("at") : QStringLiteral("about"), at);
+    if (m.value(QStringLiteral("live")).toBool())
+        o.insert(QStringLiteral("live"), true);
+    const QString id = m.value(QStringLiteral("channelId")).toString(), name = m.value(QStringLiteral("channel")).toString();
+    if (!id.isEmpty() && !name.isEmpty())
+        o.insert(QStringLiteral("by"), QJsonObject{{"id", id}, {"name", name}});
+    if (card) {
+        o.insert(QStringLiteral("kind"), QStringLiteral("video"));
+        o.insert(QStringLiteral("sub"), name);
+        o.insert(QStringLiteral("web"), m.value(QStringLiteral("watchUrl")).toString());
+    }
+    return o;
+}
+QJsonArray forApp(const QVariantList &videos, bool cards)
+{
+    QJsonArray out;
+    for (const QVariant &v : videos)
+        out.append(forApp(v.toMap(), cards));
+    return out;
+}
+} // namespace
+
+// What an app may ask of reely: nothing but these, and only of the sites it
+// named (the person who added it saw them).
 void OutsideApp::help(const QJsonObject &wish, std::function<void(const QJsonValue &, const QString &)> reply)
 {
     const QString what = wish.value(QStringLiteral("what")).toString(), of = wish.value(QStringLiteral("of")).toString();
+    const int count = qBound(1, wish.value(QStringLiteral("count")).toInt(30), kChannel);
+    if (what == QLatin1String("recall") || what == QLatin1String("remember"))
+        return remember(of, what == QLatin1String("recall") ? QJsonValue(QJsonValue::Undefined) : wish.value(QStringLiteral("value")), std::move(reply));
+    if (what.startsWith(QLatin1String("peertube-"))) {
+        if (!m_sites.contains(kPeerTube))
+            return reply({}, QStringLiteral("this app can't use PeerTube: \"%1\" isn't in its sites").arg(kPeerTube));
+        return helpPeerTube(what, of, count, std::move(reply));
+    }
+    if (!m_sites.contains(kYouTube))
+        return reply({}, QStringLiteral("this app can't use YouTube: \"%1\" isn't in its sites").arg(kYouTube));
+    helpYouTube(what, of, count, std::move(reply));
+}
+
+void OutsideApp::endSearch()
+{
+    if (m_search && theYouTube)
+        theYouTube->cancel(m_search);
+    m_search = nullptr;
+    ++m_searchGen;
+    if (const auto reply = std::exchange(m_searchReply, nullptr))
+        reply({}, QStringLiteral("another search came after it"));
+}
+
+void OutsideApp::helpYouTube(const QString &what, const QString &of, int count, std::function<void(const QJsonValue &, const QString &)> reply)
+{
     if (!theYouTube)
         return reply({}, QStringLiteral("there's no YouTube on this box"));
-    if (what == QLatin1String("channel") && theYouTube->channelIdOk(of)) {
-        theYouTube->channel(of, qBound(1, wish.value(QStringLiteral("count")).toInt(30), kChannel), [reply](const QVariantList &videos, const QString &error) {
-            QJsonArray out;
-            for (const QVariant &v : videos) {
-                const QVariantMap m = v.toMap();
-                QJsonObject o{{"id", m.value(QStringLiteral("id")).toString()}, {"title", m.value(QStringLiteral("title")).toString()},
-                              {"art", m.value(QStringLiteral("thumbUrl")).toString()}};
-                if (const int seconds = m.value(QStringLiteral("durationSec")).toInt(); seconds > 0)
-                    o.insert(QStringLiteral("seconds"), seconds);
-                if (const qint64 at = m.value(QStringLiteral("timestamp")).toLongLong(); at > 0)
-                    o.insert(QStringLiteral("about"), at);
-                out.append(o);
-            }
-            reply(out, error);
+    if (what == QLatin1String("search") && !of.trimmed().isEmpty()) {
+        endSearch();
+        m_searchReply = std::move(reply);
+        m_search = theYouTube->search(of.left(200), [app = QPointer<OutsideApp>(this), gen = m_searchGen](const QVariantList &videos, const QString &error) {
+            if (!app || app->m_searchGen != gen)
+                return;
+            app->m_search = nullptr;
+            if (const auto answer = std::exchange(app->m_searchReply, nullptr))
+                answer(forApp(videos, false), error);
         });
+        return;
+    }
+    if (what == QLatin1String("channel") && theYouTube->channelIdOk(of)) {
+        theYouTube->channel(of, count, [reply](const QVariantList &videos, const QString &error) { reply(forApp(videos, false), error); });
         return;
     }
     if (what == QLatin1String("video") && YouTubeSource::videoIdOk(of))
@@ -122,15 +190,69 @@ void OutsideApp::help(const QJsonObject &wish, std::function<void(const QJsonVal
     reply({}, QStringLiteral("\"%1\" is no channel (\"@name\") or video").arg(of.left(80)));
 }
 
+void OutsideApp::helpPeerTube(const QString &what, const QString &of, int count, std::function<void(const QJsonValue &, const QString &)> reply)
+{
+    if (!thePeerTube)
+        return reply({}, QStringLiteral("there's no PeerTube on this box"));
+    const VideoSource::Reply cards = [reply](const QVariantList &videos, const QString &error) { reply(forApp(videos, true), error); };
+    if (what == QLatin1String("peertube-search") && !of.trimmed().isEmpty())
+        thePeerTube->search(of.left(200), cards);
+    else if (what == QLatin1String("peertube-channel") && thePeerTube->channelIdOk(of))
+        thePeerTube->channel(of, qMin(count, 100), cards);
+    else if (what == QLatin1String("peertube-newest") && PeerTubeSource::siteOk(of))
+        thePeerTube->newest(of, qMin(count, 100), cards);
+    else
+        reply({}, QStringLiteral("\"%1\" is no channel (\"name@site\") or site").arg(of.left(80)));
+}
+
+// ---------------------------------------------------------------------------
+// What it remembers: one small file per app, which only reely touches.
+
+QString OutsideApp::memoryPath(const QString &id)
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/app-memory/%1.json").arg(id);
+}
+
+// value undefined: only look. null: forget it.
+void OutsideApp::remember(const QString &key, const QJsonValue &value, std::function<void(const QJsonValue &, const QString &)> reply)
+{
+    if (key.isEmpty() || key.size() > 100)
+        return reply({}, QStringLiteral("a name of 1 to 100 characters is needed to remember something"));
+    const QString path = memoryPath(m_id);
+    QJsonObject all = QJsonDocument::fromJson(contents(path)).object();
+    if (value.isUndefined())
+        return reply(all.contains(key) ? all.value(key) : QJsonValue(), {});
+    if (value.isNull())
+        all.remove(key);
+    else
+        all.insert(key, value);
+    const QByteArray text = QJsonDocument(all).toJson(QJsonDocument::Compact);
+    if (text.size() > kMemory)
+        return reply({}, QStringLiteral("An app can remember 64 kB, and this is more."));
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size() || !f.commit())
+        return reply({}, QStringLiteral("it couldn't be written"));
+    reply({}, {});
+}
+
 QVariantMap OutsideApp::about() const
 {
-    return {{"key", m_id}, {"name", m_name}, {"about", m_about}, {"more", m_more}, {"by", m_by}, {"version", m_version}, {"sites", m_sites},
+    return {{"key", m_id}, {"name", m_name}, {"about", m_about}, {"more", m_more}, {"by", m_by}, {"version", m_version}, {"sites", m_sites}, {"follow", m_follow},
             {"icon", m_folder.startsWith(QLatin1Char(':')) ? QStringLiteral("qrc") + m_folder + QStringLiteral("/icon.png")
                                                           : QUrl::fromLocalFile(m_folder + QStringLiteral("/icon.png")).toString()}};
 }
 
-void OutsideApp::rest() { m_runner->stop(); }
-void OutsideApp::forget() { m_runner->forget(); }
+void OutsideApp::rest()
+{
+    m_runner->stop();
+    endSearch();
+}
+void OutsideApp::forget()
+{
+    m_runner->forget();
+    QFile::remove(memoryPath(m_id));
+}
 void OutsideApp::setPulled(bool pulled)
 {
     m_pulled = pulled;
@@ -163,6 +285,11 @@ QString OutsideApp::address(const QJsonValue &v) const
     // YouTube keeps its pictures somewhere else.
     if (m_sites.contains(kYouTube) && url.host() == QLatin1String("i.ytimg.com"))
         return url.toString(QUrl::FullyEncoded);
+    // PeerTube is many sites: only their pictures, and a video's page.
+    if (m_sites.contains(kPeerTube) && PeerTubeSource::siteOk(url.host())
+        && (url.path().startsWith(QLatin1String("/lazy-static/")) || url.path().startsWith(QLatin1String("/static/"))
+            || url.path().startsWith(QLatin1String("/videos/watch/"))))
+        return url.toString(QUrl::FullyEncoded);
     return {};
 }
 
@@ -175,10 +302,14 @@ QVariantMap OutsideApp::card(const QJsonValue &v) const
     QString web = address(v[QStringLiteral("web")]);
     if (web.isEmpty())
         web = QStringLiteral("https://%1/#%2").arg(m_sites.constFirst(), QString::fromLatin1(QUrl::toPercentEncoding(id)));
+    // The channel, when people can follow it here.
+    const QJsonValue by = v[QStringLiteral("by")];
+    const QString channelId = channelIdOk(by[QStringLiteral("id")].toString()) ? by[QStringLiteral("id")].toString() : QString();
+    const QString sub = text(channelId.isEmpty() ? v[QStringLiteral("sub")] : by[QStringLiteral("name")], 100);
     return {{"key", m_id + QLatin1Char(':') + id}, {"app", m_id}, {"id", id}, {"title", title},
-            {"channel", text(v[QStringLiteral("sub")], 100)}, {"channelId", QString()},
+            {"channel", sub}, {"channelId", sub.isEmpty() ? QString() : channelId},
             {"thumbUrl", standIn(address(v[QStringLiteral("art")]))}, {"watchUrl", web},
-            {"durationSec", int(qBound(0.0, v[QStringLiteral("seconds")].toDouble(), 1e6))}, {"timestamp", 0}, {"live", false},
+            {"durationSec", int(qBound(0.0, v[QStringLiteral("seconds")].toDouble(), 1e6))}, {"timestamp", qint64(qBound(0.0, v[QStringLiteral("at")].toDouble(), 1e11))}, {"live", v[QStringLiteral("live")].toBool()},
             {"shape", v[QStringLiteral("kind")].toString() == QLatin1String("poster") ? QStringLiteral("poster") : QString()},
             {"page", m_runner->can().contains(QStringLiteral("open"))}};
 }
@@ -229,6 +360,28 @@ void OutsideApp::page(const QString &id, PageReply reply)
     });
 }
 
+bool OutsideApp::channelIdOk(const QString &channelId) const
+{
+    return m_follow && !channelId.isEmpty() && channelId.size() <= 200
+        && std::none_of(channelId.cbegin(), channelId.cend(), [](QChar c) { return c.unicode() < 32; });
+}
+
+QObject *OutsideApp::channel(const QString &channelId, int count, Reply reply)
+{
+    if (!m_follow) {
+        reply({}, {});
+        return nullptr;
+    }
+    m_runner->ask(QStringLiteral("channel"), channelId, [this, reply, count](const QJsonValue &a, const QString &error) {
+        QVariantList videos;
+        for (const QJsonValue &c : a.toArray())
+            if (const QVariantMap m = card(c); !m.isEmpty() && videos.size() < count)
+                videos << m;
+        reply(videos, a.isArray() ? QString() : silent(error));
+    }, {}, count);
+    return nullptr;
+}
+
 QObject *OutsideApp::search(const QString &words, Reply reply)
 {
     auto *job = new QObject(this);
@@ -250,13 +403,13 @@ void OutsideApp::cancel(QObject *job)
     if (!job || job->parent() != this)
         return;
     m_runner->cancel(job->property("asked").toInt());
+    endSearch();
     job->deleteLater();
 }
 
 bool OutsideApp::resolve(const QVariantMap &video, bool simple, StreamReply reply)
 {
-    Q_UNUSED(simple)
-    m_runner->ask(QStringLiteral("play"), video.value(QStringLiteral("id")).toString(), [this, reply](const QJsonValue &a, const QString &error) {
+    m_runner->ask(QStringLiteral("play"), video.value(QStringLiteral("id")).toString(), [this, reply, simple](const QJsonValue &a, const QString &error) {
         // A part of it: from here to there, in seconds.
         const double from = qBound(0.0, a[QStringLiteral("from")].toDouble(), 1e6), to = qBound(0.0, a[QStringLiteral("to")].toDouble(), 1e6);
         QVariantMap streams{{"from", from}, {"to", to > from ? to : 0.0}};
@@ -264,6 +417,15 @@ bool OutsideApp::resolve(const QVariantMap &video, bool simple, StreamReply repl
         if (const QString id = a[QStringLiteral("youtube")].toString(); m_sites.contains(kYouTube) && YouTubeSource::videoIdOk(id)) {
             streams.insert(QStringLiteral("page"), QStringLiteral("https://www.youtube.com/watch?v=") + id);
             reply(streams, {});
+            return;
+        }
+        // On PeerTube: its site says where the film is.
+        if (const QString id = a[QStringLiteral("peertube")].toString(); !id.isEmpty() && m_sites.contains(kPeerTube) && thePeerTube) {
+            thePeerTube->resolve({{"id", id}}, simple, [reply, streams](const QVariantMap &found, const QString &problem) {
+                QVariantMap all = streams;
+                all.insert(found);
+                reply(all, problem);
+            });
             return;
         }
         const QString url = address(a[QStringLiteral("url")]);

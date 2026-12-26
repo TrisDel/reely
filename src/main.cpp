@@ -1,4 +1,5 @@
 #include <QSet>
+#include <QSettings>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QStandardPaths>
@@ -68,6 +69,7 @@ int main(int argc, char *argv[])
         QGuiApplication::setOverrideCursor(Qt::BlankCursor);
 
     DiskCacheNamFactory namFactory; // must outlive the engine
+    const bool newBox = !QSettings().contains(QStringLiteral("device/id"));
     // NBA (0.39) and MLB (0.40) moved to the store. They listed their games on
     // every start, so a box that had one on the home screen has its list.
     for (const char *sport : {"mlb", "nba"}) {
@@ -76,6 +78,12 @@ int main(int argc, char *argv[])
         AppStore::moveOut(QString::fromLatin1(sport), {QStringLiteral("youtube.com")}, QFile::exists(list));
         QFile::remove(list);
     }
+    // YouTube and PeerTube (0.43): a box that had them on the home screen keeps
+    // them there. What was saved in them stays where it is (VideoHub).
+    const QStringList off = QSettings().value(QStringLiteral("videos/off")).toStringList();
+    for (const auto &[moved, site] : {std::pair{"youtube", "youtube.com"}, std::pair{"peertube", "sepiasearch.org"}})
+        AppStore::moveOut(QString::fromLatin1(moved), {QString::fromLatin1(site)}, !newBox && !off.contains(QLatin1String(moved)),
+                          {QStringLiteral("tv"), QStringLiteral("games"), QStringLiteral("youtube"), QStringLiteral("peertube"), QStringLiteral("music"), QStringLiteral("weather")});
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
 
@@ -176,10 +184,9 @@ int main(int argc, char *argv[])
     // The video apps: each is a source; the rest is shared (VideoHub).
     auto *highlights = engine.singletonInstance<HighlightsProvider *>("Reely", "Highlights");
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");
-    auto *youtube = new YouTubeSource([highlights] { return highlights->program(); });
-    videos->addSource(youtube);
-    OutsideApp::setYouTube(youtube);         // for the apps from the store that show channels
-    videos->addSource(new PeerTubeSource);
+    // What the apps can ask of reely.
+    OutsideApp::setYouTube(new YouTubeSource([highlights] { return highlights->program(); }, videos));
+    OutsideApp::setPeerTube(new PeerTubeSource(videos));
     // Apps from outside reely's own code: what's here already, and the store.
     auto *store = engine.singletonInstance<AppStore *>("Reely", "Store");
     store->setHub(videos);
@@ -202,8 +209,7 @@ int main(int argc, char *argv[])
             shelf->addApp(id, about.value(QStringLiteral("name")).toString(), about.value(QStringLiteral("about")).toString(), about);
             continue;
         }
-        shelf->addApp(id, v.toMap().value(QStringLiteral("name")).toString(),
-                      id == QLatin1String("peertube") ? tr("Free videos, no ads") : tr("Videos and channels"));
+        shelf->addApp(id, v.toMap().value(QStringLiteral("name")).toString(), {});
     }
     shelf->addApp(QStringLiteral("music"), tr("Music"), tr("Albums and playlists"));
     shelf->addApp(QStringLiteral("weather"), tr("Weather"), tr("Today and this week"));

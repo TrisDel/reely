@@ -19,6 +19,7 @@
 #include "apps/AppRunner.h"
 #include "apps/OutsideApp.h"
 #include "ui/AppShelf.h"
+#include "videos/PeerTubeSource.h"
 #include "videos/VideoHub.h"
 #include "videos/YouTubeSource.h"
 
@@ -76,7 +77,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':5,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':6,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -323,7 +324,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':5,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':6,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -453,6 +454,144 @@ private slots:
             QCOMPARE(first(hub.homeRows("harbour"))[k], first(was)[k]);
         hub.forget("harbour");
         QCOMPARE(VideoHub().homeRows("harbour").size(), 0);
+    }
+
+    // YouTube was part of reely until 0.43. What somebody had saved is there
+    // when the app comes from the store, and it works as it did.
+    void youTubeFromTheStore()
+    {
+        if (AppRunner::deno().isEmpty() || QStandardPaths::findExecutable("python3").isEmpty())
+            QSKIP("no Deno or Python here");
+        QDir().mkpath(QFileInfo(VideoHub::storePath()).path());
+        put(VideoHub::storePath(), q("{'channels':[{'app':'youtube','id':'UCslowrail00000000000000','name':'Slow Rail'}],"
+            "'later':[{'key':'youtube:oldsaved_01','app':'youtube','id':'oldsaved_01','title':'Saved long ago','channel':'Slow Rail','channelId':'UCslowrail00000000000000',"
+            "'watchUrl':'https://www.youtube.com/watch?v=oldsaved_01','durationSec':900}],"
+            "'watched':[{'position':300,'duration':900,'at':5,'video':{'key':'youtube:halfway_001','app':'youtube','id':'halfway_001','title':'Half way','watchUrl':'https://www.youtube.com/watch?v=halfway_001'}}]}"));
+        YouTubeSource youtube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
+        OutsideApp::setYouTube(&youtube);
+        VideoHub hub;
+        QString why;
+        OutsideApp *a = OutsideApp::load(QStringLiteral(REEL_TEST_DIR "/store-apps/youtube"), &why);
+        QVERIFY2(a, qPrintable(why));
+        hub.addSource(a);
+        hub.setAppOn("youtube", true);
+        QVERIFY(hub.about("youtube")["follow"].toBool());
+        const auto titles = [&] { QStringList t; for (const QVariant &r : hub.homeRows("youtube")) t << r.toMap()["id"].toString(); return t; };
+        QCOMPARE(titles(), (QStringList{"continue", "later"}));
+        QCOMPARE(hub.position("youtube:halfway_001"), 300);
+        hub.lookAhead();
+        QVERIFY(!hub.refreshing());                      // not every hour in the background
+        hub.refresh("youtube");
+        QTRY_COMPARE_WITH_TIMEOUT(titles(), (QStringList{"new", "continue", "later"}), 30000);
+        QTRY_VERIFY(!hub.homeLoading("youtube") && !hub.refreshing());
+        QCOMPARE(hub.homeError("youtube"), QString());
+        const QVariantMap v = hub.homeRows("youtube")[0].toMap()["videos"].toList()[0].toMap();
+        QCOMPARE(v["key"].toString(), QStringLiteral("youtube:railfilm_00"));
+        QCOMPARE(v["channelId"].toString(), QStringLiteral("UCslowrail00000000000000"));
+        QCOMPARE(v["channel"].toString(), QStringLiteral("Slow Rail"));
+        QCOMPARE(v["watchUrl"].toString(), QStringLiteral("https://www.youtube.com/watch?v=railfilm_00"));
+        QCOMPARE(v["thumbUrl"].toString(), QStringLiteral("https://i.ytimg.com/vi/railfilm_00/hqdefault.jpg"));
+        QVERIFY(v["timestamp"].toLongLong() > 1700000000);
+
+        QSignalSpy played(&hub, &VideoHub::streamResolved);
+        QVERIFY(hub.resolve(v));
+        QTRY_COMPARE_WITH_TIMEOUT(played.size(), 1, 30000);
+        QCOMPARE(played[0][1].toMap()["page"].toString(), v["watchUrl"].toString());
+
+        // Following by what somebody types, and a channel's own page.
+        QString name, error;
+        bool done = false;
+        const auto follow = [&](const QString &text) { done = false; hub.followText("youtube", text, [&](const QString &n, const QString &e) { name = n; error = e; done = true; }); };
+        follow("not a channel!");
+        QTRY_VERIFY_WITH_TIMEOUT(done, 30000);
+        QVERIFY(error.startsWith("That isn't a channel"));
+        hub.setFollowed("youtube", "UCslowrail00000000000000", {}, false);
+        follow("https://www.youtube.com/@slowrail");
+        QTRY_VERIFY_WITH_TIMEOUT(done, 30000);
+        QCOMPARE(name, QStringLiteral("Slow Rail"));
+        QVERIFY(hub.isFollowed("youtube", "UCslowrail00000000000000"));
+        QSignalSpy page(&hub, &VideoHub::channelLoaded);
+        hub.openChannel("youtube", "UCslowrail00000000000000");
+        QTRY_COMPARE_WITH_TIMEOUT(page.size(), 1, 30000);
+        QCOMPARE(page[0][2].toList().size(), 5);
+
+        // Typing on: only the last search counts, and the ones before it stop.
+        for (const char *text : {"t", "tr", "train"})
+            hub.search("youtube", text);
+        QTRY_VERIFY_WITH_TIMEOUT(!hub.searching(), 30000);
+        QCOMPARE(hub.searchError(), QString());
+        QCOMPARE(hub.results().size(), 4);
+        QVERIFY(hub.results()[3].toMap()["live"].toBool());
+        hub.forget("youtube");
+        QVERIFY(hub.channels().isEmpty());
+        OutsideApp::setYouTube(nullptr);
+    }
+
+    void peerTubeFromTheStore()
+    {
+        const QString python = QStandardPaths::findExecutable("python3");
+        if (AppRunner::deno().isEmpty() || python.isEmpty())
+            QSKIP("no Deno or Python here");
+        QProcess site;
+        site.start(python, {QStringLiteral(REEL_TEST_DIR "/fake_peertube.py")});
+        QVERIFY(site.waitForReadyRead(10000));
+        qputenv("REEL_PEERTUBE", "http://127.0.0.1:" + site.readLine().trimmed().split(' ').last());
+        PeerTubeSource peertube;
+        OutsideApp::setPeerTube(&peertube);
+        QString why;
+        OutsideApp *a = OutsideApp::load(QStringLiteral(REEL_TEST_DIR "/store-apps/peertube"), &why);
+        QVERIFY2(a, qPrintable(why));
+        QVERIFY(!a->address(QStringLiteral("https://video.other.net/lazy-static/1.jpg")).isEmpty());
+        for (const char *no : {"https://video.other.net/api/v1/users", "https://nas.local/static/1.jpg", "https://10.0.0.7/static/1.jpg", "http://video.other.net/static/1.jpg"})
+            QVERIFY2(a->address(QString(no)).isEmpty(), no);
+        VideoHub hub;
+        hub.addSource(a);
+        hub.setAppOn("peertube", true);
+        hub.setFollowed("peertube", "slow_rails@tube.example.org", "Slow Rails", true);      // asks right away
+        QTRY_COMPARE_WITH_TIMEOUT(hub.homeRows("peertube").size(), 2, 30000);
+        QCOMPARE(hub.homeRows("peertube")[1].toMap()["title"].toString(), QStringLiteral("New on Framatube"));
+        const QVariantMap v = hub.homeRows("peertube")[0].toMap()["videos"].toList()[1].toMap();
+        QVERIFY(v["key"].toString().startsWith("peertube:00000001-") && v["key"].toString().endsWith("@tube.example.org"));
+        QVERIFY(v["thumbUrl"].toString().startsWith("https://tube.example.org/lazy-static/"));
+        QSignalSpy played(&hub, &VideoHub::streamResolved);
+        QVERIFY(hub.resolve(v));
+        QTRY_COMPARE_WITH_TIMEOUT(played.size(), 1, 30000);
+        QVERIFY(played[0][1].toMap()["url"].toString().endsWith("media.mp4?h=1080"));
+        QCOMPARE(played[0][0].toString(), v["watchUrl"].toString());
+        hub.forget("peertube");
+        qunsetenv("REEL_PEERTUBE");
+        OutsideApp::setPeerTube(nullptr);
+        site.kill();
+        site.waitForFinished();
+    }
+
+    // memory in apps/reely.ts: kept over a restart, only its own, gone with the app.
+    void remembers()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        const QByteArray code = "import { app, memory, video, youtube } from \"reely\"; app({ home: async () => { const n = (await memory.get<number>(\"n\") ?? 0) + 1;"
+            " await memory.set(\"n\", n); return [{ title: \"Time \" + n, items: [video({ id: \"1\", title: \"One\" })] }]; },"
+            " open: async (id) => { if (id === \"big\") await memory.set(\"big\", \"x\".repeat(70000)); if (id === \"tube\") await youtube.search(\"x\"); return { title: id }; } });";
+        QByteArray five = kGood;
+        five.replace("\"reely\":1", "\"reely\":5");
+        const QString file = OutsideApp::memoryPath("harbour");
+        QFile::remove(file);
+        for (int run = 1; run <= 2; ++run) {
+            const auto a = made(five, code);
+            Answer x;
+            wait(*a->runner(), "home", {}, &x);
+            QCOMPARE(x.value[0]["title"].toString(), QStringLiteral("Time %1").arg(run));
+        }
+        const auto a = made(five, code);
+        Answer big, tube;
+        wait(*a->runner(), "open", "big", &big);
+        QVERIFY(big.error.contains("64 kB"));
+        wait(*a->runner(), "open", "tube", &tube);
+        QVERIFY2(tube.error.contains("youtube.com"), qPrintable(tube.error));
+        QVERIFY(QFile::exists(file) && !contents(file).contains("xxx"));
+        a->forget();
+        QVERIFY(!QFile::exists(file));
     }
 
     // The app that comes along, with a stand-in for its website.

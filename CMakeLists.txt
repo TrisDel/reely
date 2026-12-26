@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.42.1 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.43.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -163,8 +163,6 @@ qt_add_qml_module(reely
         data/controllers.txt
         icons/wide/tv.png
         icons/wide/games.png
-        icons/wide/youtube.png
-        icons/wide/peertube.png
         icons/wide/music.png
         icons/wide/weather.png
         icons/wide/apps.png

@@ -928,6 +928,7 @@ QList<BackupPlace> backupPlaces()
         {"states", retro + QStringLiteral("/states"), true},
         {"boxart", QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/boxart"), true},
         {"videos", VideoHub::storePath(), false},
+        {"app-memory", QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/app-memory"), true},
     };
 }
 

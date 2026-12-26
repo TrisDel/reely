@@ -348,7 +348,7 @@ private slots:
         QVERIFY2(log.contains("träin & co") && log.contains("\"nsfw\": \"false\""), qPrintable(log));
         const QVariantMap first = h.results().first().toMap();
         QCOMPARE(first.value("channelId").toString(), QStringLiteral("slow_rails@tube.example.org"));
-        QCOMPARE(first.value("thumbUrl").toString(), QStringLiteral("https://tube.example.org/lazy/1.jpg"));
+        QCOMPARE(first.value("thumbUrl").toString(), QStringLiteral("https://tube.example.org/lazy-static/1.jpg"));
         QCOMPARE(first.value("durationSec").toInt(), 601);
         QVERIFY(first.value("timestamp").toLongLong() > 1700000000);
         QVERIFY(h.results().at(2).toMap().value("live").toBool());

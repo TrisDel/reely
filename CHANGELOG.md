@@ -5,6 +5,16 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.43.0
+- YouTube and PeerTube are apps from the store now. If you had them on the home
+  screen, they stay in the same place, with the channels you follow, Watch later
+  and the videos you were in the middle of. On a new box you add them on the
+  Apps page.
+- They can be updated on their own from now on, without a new reely.
+- Apps from the store can do more: let you follow channels, and remember things
+  on the box. A backup keeps what they remember.
+- The page for pairing says where the Create button is on a PS5 controller.
+
 ## 0.42.1
 - Pairing a controller works better. reely now searches mostly for the kind of
   Bluetooth that controllers use, shows a controller before its name is known,

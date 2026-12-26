@@ -28,6 +28,8 @@ FocusScope {
     property var channelVideos: []
 
     property bool followed: false
+    readonly property bool busy: Videos.refreshing || (page === "home" && loadingHome)
+    property bool loadingHome: false
 
     readonly property var buttons: page === "home"
         ? [{ key: "search", label: qsTr("Search") }, { key: "channels", label: qsTr("Channels you follow") },
@@ -38,6 +40,8 @@ FocusScope {
     // focus kept on the same video: a refresh never moves what you're on.
     function reload() {
         followed = Videos.isFollowed(app, channelId)
+        loadingHome = page === "home" && Videos.homeLoading(app)
+        if (page === "home") problem = Videos.homeError(app)
         let now
         if (page === "channels") now = Videos.channelRows(app)
         else if (page === "later") now = Videos.laterRows(app)
@@ -236,7 +240,7 @@ FocusScope {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: root.waiting || (Videos.refreshing && root.page !== "later") ? qsTr("Loading…")
+            text: root.waiting || (root.busy && root.page !== "later") ? qsTr("Loading…")
                 : root.problem || (root.page !== "later" && Videos.error) ? (root.problem || Videos.error)
                 : root.page === "later" ? qsTr("Nothing here yet")
                 : root.page === "channel" ? qsTr("This channel has no videos")
@@ -249,7 +253,7 @@ FocusScope {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            visible: !root.waiting && !Videos.refreshing && !root.problem && root.page !== "channel"
+            visible: !root.waiting && !root.busy && !root.problem && root.page !== "channel"
             text: root.page === "later" ? qsTr("Hold OK on a video to save it for later.")
                 : qsTr("Search for something, then hold OK on a video to follow its channel. New videos from the channels you follow show up here.")
             color: Theme.textDim

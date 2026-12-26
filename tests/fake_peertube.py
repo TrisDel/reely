@@ -20,7 +20,7 @@ def uuid(n):
 
 def video(n, name, site="tube.example.org", channel="slow_rails", shown="Slow Rails", where="", **more):
     """where: the site that lists it ('' = the search, with whole addresses)."""
-    pictures = {"previewPath": f"/lazy/{n}.jpg"} if where else {"previewUrl": f"https://{site}/lazy/{n}.jpg"}
+    pictures = {"previewPath": f"/lazy-static/{n}.jpg"} if where else {"previewUrl": f"https://{site}/lazy-static/{n}.jpg"}
     return {"uuid": uuid(n), "name": name, "url": f"https://{site}/videos/watch/{uuid(n)}", "duration": 600 + n, "isLive": False,
             "nsfw": False, "publishedAt": f"2026-12-{10 + n}T10:00:00.000Z", "state": {"id": 1, "label": "Published"},
             "channel": {"name": channel, "host": site, "displayName": shown}, **pictures, **more}

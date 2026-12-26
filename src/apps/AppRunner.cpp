@@ -183,7 +183,7 @@ bool AppRunner::start()
     return true;
 }
 
-int AppRunner::ask(const QString &what, const QString &of, Reply reply, Part part)
+int AppRunner::ask(const QString &what, const QString &of, Reply reply, Part part, int count)
 {
     const int id = ++m_last;
     m_asked.insert(id, {std::move(reply), std::move(part), m_clock.elapsed()});
@@ -198,6 +198,8 @@ int AppRunner::ask(const QString &what, const QString &of, Reply reply, Part par
     QJsonObject q{{"id", id}, {"ask", what}};
     if (!of.isNull())
         q.insert(QStringLiteral("of"), of);
+    if (count > 0)
+        q.insert(QStringLiteral("count"), count);
     m_process->write(QJsonDocument(q).toJson(QJsonDocument::Compact) + '\n');
     return id;
 }

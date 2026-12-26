@@ -31,7 +31,7 @@ public:
     // answer"). The number is for cancel(): then nothing comes.
     // part: what it has so far, before the answer (never after it).
     using Part = std::function<void(const QJsonValue &soFar)>;
-    int ask(const QString &what, const QString &of, Reply reply, Part part = {});
+    int ask(const QString &what, const QString &of, Reply reply, Part part = {}, int count = 0);      // count: how many it should give
     void cancel(int id);
     void stop();                              // whatever was asked fails
     void forget();                            // and its folder goes

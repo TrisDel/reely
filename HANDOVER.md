@@ -555,13 +555,18 @@ suite is the safety net — run it before every image build.
   (tests/fake_bluez.h), not against a real dongle or controller. If pairing
   goes wrong on a box: `journalctl -u reely -u bluetooth`, reely logs every
   refused request with BlueZ's own words.
-- 0.42.1: on the owner's box the PS5 controller wasn't found with 0.42.0. The
-  search now takes turns (classic, low energy) and pairs a controller by itself.
-  Not confirmed yet that this was the cause: the dongle may be it. Settings >
-  Controllers and Bluetooth > It doesn't work shows a report to photograph.
+- 0.42.1: the PS5 controller pairs on the owner's box (the first tries failed on
+  the wrong button).
 - Asked for: another start-up animation. The owner has a prompt for ChatGPT and
   sends the pictures.
-- Next: YouTube and PeerTube move to the store. YouTube and PeerTube still
-  need channels that the owner picks and follows himself.
+- "reely": 5 (0.43.0): YouTube and PeerTube are in the store. "follow": true,
+  channel(), by/at/live on a card, youtube.search, peertube.*, and memory.
+  AppStore::moveOut puts them back on boxes that had them, in the same place.
+  tests/store-apps holds copies of both for test_outside: copy them again from
+  reely-apps when they change.
+- Agreed order for what apps learn next: pages to read (6), then apps that draw
+  their own screen, for simple games and tools (7). Drawings first.
+- Bluetooth and standby work on the owner's box, and the PS5 controller wakes it.
+- Asked about: searching and commands by voice, kept local.
 - Texts: write whole, natural sentences, the way you would say them. The owner
   asked for that explicitly.

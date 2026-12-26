@@ -17,7 +17,15 @@ export type Card = {
   seconds?: number;
   /** Its page on the web, from one of your sites. */
   web?: string;
+  /** When it was put there, in seconds since 1970, and whether it's going on
+   * right now ("reely": 5). */
+  at?: number;
+  live?: boolean;
+  /** The channel it's from. With "follow": true in app.json, people can follow
+   * it from the menu of the card ("reely": 5). */
+  by?: Channel;
 };
+export type Channel = { id: string; name: string };
 export type Row = { title: string; items: Card[] };
 /** A page about one thing. */
 export type Page = {
@@ -38,10 +46,14 @@ export type App = {
   search?: (text: string) => Card[] | Promise<Card[]>;
   open?: (id: string) => Page | Promise<Page>;
   play?: (id: string) => Film | Promise<Film>;
+  /** For an app with "follow": true: a channel's newest videos, about count of
+   * them. id is the id in by, or what somebody typed to follow a channel: its
+   * name or its address on the web ("reely": 5). */
+  channel?: (id: string, count: number) => Card[] | Promise<Card[]>;
 };
-/** What to play: the film itself (https, from one of your sites) or a
- * YouTube video by its id. With from and to (seconds) only that part. */
-export type Film = ({ url: string } | { youtube: string }) & { from?: number; to?: number };
+/** What to play: the film itself (https, from one of your sites), or a video on
+ * YouTube or PeerTube by its id. With from and to (seconds) only that part. */
+export type Film = ({ url: string } | { youtube: string } | { peertube: string }) & { from?: number; to?: number };
 
 type WithoutKind = Omit<Card, "kind">;
 /** A wide picture, 16:9. */
@@ -53,7 +65,7 @@ export const poster = (card: WithoutKind): Card => ({ kind: "poster", ...card })
 export class Say extends Error {}
 
 /** A video on YouTube. about: roughly when it was put there (seconds since 1970). */
-export type Tube = { id: string; title: string; art: string; seconds?: number; about?: number };
+export type Tube = { id: string; title: string; art: string; seconds?: number; about?: number; live?: boolean; by?: Channel };
 export type Chapter = { title: string; from: number; to: number };
 /** YouTube, asked by reely itself: no key, no account. For apps with
  * "youtube.com" in sites, and "reely": 2. */
@@ -63,6 +75,29 @@ export const youtube = {
   /** One video: its chapters, and exactly when it was put there (at, seconds
    * since 1970). A few seconds each, two at once; reely remembers them. */
   video: (id: string) => ask("video", id) as Promise<{ title: string; seconds?: number; at?: number; chapters: Chapter[] }>,
+  /** What YouTube finds, up to 24 videos ("reely": 5). A new search ends the one before. */
+  search: (text: string) => ask("search", text) as Promise<Tube[]>,
+};
+
+/** PeerTube: hundreds of video sites that belong together. reely asks them, because
+ * an app can't name them all. For apps with "sepiasearch.org" in sites, and
+ * "reely": 5. The answers are cards. */
+export const peertube = {
+  search: (text: string) => ask("peertube-search", text) as Promise<Card[]>,
+  /** "name@site". */
+  channel: (id: string, count = 30) => ask("peertube-channel", id, { count }) as Promise<Card[]>,
+  /** The newest of one site: "framatube.org". */
+  newest: (site: string, count = 30) => ask("peertube-newest", site, { count }) as Promise<Card[]>,
+};
+
+/** What your app remembers on this box: a text, a number, a list, anything that
+ * JSON can hold, up to 64 kB for all of it ("reely": 5). It's gone when somebody
+ * removes the app completely. Which channels people follow, Watch later and
+ * how far they watched is reely's work already. */
+export const memory = {
+  get: <T>(key: string) => ask("recall", key) as Promise<T | null>,
+  /** null forgets it. */
+  set: (key: string, value: unknown) => ask("remember", key, { value: value ?? null }) as Promise<void>,
 };
 
 let answers: App | undefined;
@@ -88,12 +123,12 @@ addEventListener("unhandledrejection", (e) => { console.error(e.reason); e.preve
 
 export async function serve() {
   if (!answers || typeof answers.home !== "function") throw new Error("main.ts has to call app({ home: ... })");
-  line({ can: ["home", "search", "open", "play"].filter((k) => typeof (answers as Record<string, unknown>)[k] === "function") });
-  const answer = async (q: { id: number; ask: string; of?: string }) => {
+  line({ can: ["home", "search", "open", "play", "channel"].filter((k) => typeof (answers as Record<string, unknown>)[k] === "function") });
+  const answer = async (q: { id: number; ask: string; of?: string; count?: number }) => {
     try {
-      const f = (answers as Record<string, ((of?: string) => unknown) | undefined>)[q.ask];
+      const f = (answers as Record<string, ((of?: string, count?: number) => unknown) | undefined>)[q.ask];
       if (!f) throw new Error("this app has no " + q.ask);
-      let got = await f.call(answers, q.of) as unknown;
+      let got = await f.call(answers, q.of, q.count) as unknown;
       if (q.ask === "home" && got && typeof got === "object" && Symbol.asyncIterator in got) {
         let last: unknown = null;
         for await (const rows of got as AsyncIterable<unknown>) {

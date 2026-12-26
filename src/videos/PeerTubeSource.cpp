@@ -117,10 +117,14 @@ QObject *PeerTubeSource::channel(const QString &channelId, int count, Reply repl
 {
     const QString name = channelId.section(QLatin1Char('@'), 0, 0), site = channelId.section(QLatin1Char('@'), 1);
     if (channelId == featured().id)
-        return list(kFeaturedSite, QStringLiteral("/api/v1/videos?isLocal=true&start=0&count=%1&sort=-publishedAt&nsfw=false").arg(count),
-                    kFeaturedSite, std::move(reply));
+        return newest(kFeaturedSite, count, std::move(reply));
     return list(site, QStringLiteral("/api/v1/video-channels/%1/videos?start=0&count=%2&sort=-publishedAt&nsfw=false").arg(encoded(name)).arg(count),
                 site, std::move(reply));
+}
+
+QObject *PeerTubeSource::newest(const QString &site, int count, Reply reply)
+{
+    return list(site, QStringLiteral("/api/v1/videos?isLocal=true&start=0&count=%1&sort=-publishedAt&nsfw=false").arg(count), site, std::move(reply));
 }
 
 void PeerTubeSource::cancel(QObject *job)

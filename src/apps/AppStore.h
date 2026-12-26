@@ -43,7 +43,8 @@ public:
     // An app that was part of reely and now lives in the store: a box that
     // used it gets it from there by itself, in the same place on the home
     // screen. Before anything reads the settings (main.cpp), once per app.
-    static void moveOut(const QString &key, const QStringList &sites, bool used);
+    // among: the order that reely's own apps had when nobody moved them.
+    static void moveOut(const QString &key, const QStringList &sites, bool used, const QStringList &among = {});
 
     bool checking() const { return m_checking; }
     QString problem() const { return m_problem; }

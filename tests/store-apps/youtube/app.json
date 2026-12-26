@@ -1,0 +1,12 @@
+{
+  "id": "youtube",
+  "name": "YouTube",
+  "version": "1.0.0",
+  "reely": 5,
+  "about": "Videos and channels",
+  "more": "Search YouTube and follow channels without an account. New videos from the channels you follow are on the first page.",
+  "by": "reely",
+  "licence": "MIT",
+  "sites": ["youtube.com"],
+  "follow": true
+}

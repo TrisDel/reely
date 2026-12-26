@@ -22,6 +22,7 @@ public:
     QString name() const override { return QStringLiteral("PeerTube"); }
     QObject *search(const QString &text, Reply reply) override;
     QObject *channel(const QString &channelId, int count, Reply reply) override;
+    QObject *newest(const QString &site, int count, Reply reply);
     void cancel(QObject *job) override;
     QString channelFromText(const QString &text) const override;
     bool channelIdOk(const QString &channelId) const override;

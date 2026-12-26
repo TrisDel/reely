@@ -68,7 +68,7 @@ QString AppStore::folder()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/apps");
 }
-void AppStore::moveOut(const QString &key, const QStringList &sites, bool used)
+void AppStore::moveOut(const QString &key, const QStringList &sites, bool used, const QStringList &among)
 {
     QSettings s;
     QStringList moved = s.value(QStringLiteral("store/movedOut")).toStringList();
@@ -80,6 +80,14 @@ void AppStore::moveOut(const QString &key, const QStringList &sites, bool used)
     QStringList added = s.value(QStringLiteral("videos/added")).toStringList(), order = s.value(QStringLiteral("home/order")).toStringList();
     if (!added.contains(key))
         s.setValue(QStringLiteral("videos/added"), added << key);
+    // Those nobody ever moved came after the others, in this order.
+    const QStringList removed = s.value(QStringLiteral("home/removed")).toStringList();
+    if (among.contains(key) && !order.contains(key)) {
+        for (const QString &k : among)
+            if (!order.contains(k) && !removed.contains(k))
+                order << k;
+        s.setValue(QStringLiteral("home/order"), order);
+    }
     if (!order.contains(key)) {              // nobody moved anything: it was right after TV
         if (order.isEmpty())
             order << QStringLiteral("tv");

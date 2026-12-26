@@ -69,6 +69,19 @@ def channel(name):
             yield entry(f"mlbWinter{i:02}", title, now - back * 86400, seconds)
         yield entry("W1H41OAo37w", "Mets vs. Marlins Game Highlights (9/7/26) | MLB Highlights", 1788900000, 500)
 
+# YouTube itself (the app): what a search finds, and a channel's own list.
+RAIL = {"channel": "Slow Rail", "channel_id": "UCslowrail00000000000000"}
+if url.startswith("ytsearch"):
+    if "qzxv" not in url:
+        for i in range(3):
+            print(json.dumps(entry(f"railfilm_{i:02}", f"A train through the snow, part {i + 1}", D22 - i * 86400, 1800, **RAIL)))
+        print(json.dumps(entry("raillive_01", "The night train, live", None, None, live_status="is_live", **RAIL)))
+    sys.exit()
+if "UCslowrail" in url or "@slowrail" in url:
+    for i in range(5):
+        print(json.dumps(entry(f"railfilm_{i:02}", f"A train through the snow, part {i + 1}", D22 - i * 86400, 1800,
+                               playlist_channel=RAIL["channel"], playlist_channel_id=RAIL["channel_id"])))
+    sys.exit()
 if "--flat-playlist" in args:
     for v in channel(url.split("youtube.com/")[-1].split("/")[0]):
         print(json.dumps(v))
