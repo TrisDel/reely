@@ -1,23 +1,23 @@
 Architectures: amd64
 Codename: stable
-Date: Sat, 26 Dec 2026 12:59:00 +0000
+Date: Sat, 26 Dec 2026 16:05:02 +0000
 Description: reely, a TV front end for Jellyfin and Plex
 Label: reely
 Origin: reely
 Suite: stable
 MD5Sum:
- 86be87bbc48903d93dd7155bd6688c29             5364 Packages
- cd1a07ebb7f6d76b13c7b10e04c28e15             1418 Packages.gz
- e6792bf375160438b69a970cfc50a64b              174 Release
+ 0fa1e43fe2b11451064f57b39311def2             5364 Packages
+ 621e5c31e574ce30c9046ad09444cdc6             1416 Packages.gz
+ c76b0999506a9f2eacbaa7b7707ed901              174 Release
 SHA1:
- 7caad7c01189e9ba3fa42f789b46a3024651762a             5364 Packages
- dc26b219ad5744aef4f362d00fc90419c08b91ba             1418 Packages.gz
- 2c65e8c507d03a493d7e80d9bc33775c96634ea5              174 Release
+ 59f067bbe34d1be478329655013030411d8f48b3             5364 Packages
+ 60d4d88b689a769cab4c9cc7cd26be27679a8dcb             1416 Packages.gz
+ f9d76c976fe9e5ad5414944711c8239664f4edf5              174 Release
 SHA256:
- caa33ef8c0b3fc20f8afff686e9a96e09b77ff81b7f159efe4f429608e322772             5364 Packages
- 89d9b696aa78aa98a9ff44a314ff6bd4225cf02162f3aa2168b769bd3f57f91c             1418 Packages.gz
- e19b4ab423a0378767fd68a67b62c112e2b014656c3bec2cbb6e2d2afe03cdcc              174 Release
+ e7619b197aeceedc14b44f7b521226ef868ac39273a211ffb483011f5ba4a1f6             5364 Packages
+ e444cbf1ecce0dd10bd5a5416e646f1056543a947559832b045435749efc7b9b             1416 Packages.gz
+ 5b372f8dca0fc76e2f1022cf0166539a632c28150f54865dd46a165dfffe5fff              174 Release
 SHA512:
- 38b609f36c5ac0bdd49523ba77071ca59a904b526365d2d2ff5e65aab82501a6cffe09ffc163b9f109273a5fecc692b1ae785e45b887a6472e326e960839c96a             5364 Packages
- cc42baf49045712785dcd9daf78ed47d553a39057cfdad9a6f64a244c55980f221338544c64b736302fcad919e0c191d0c1936db7e622712dda515721955f9fa             1418 Packages.gz
- cb0af7b5a4f1bb42b46bb68ef0f03b0cfd365fde4787f282770a8210aacebc38887e15ca63cf7017ce28e271ceebcb3c796a61e0eebd5733a840c52805628b02              174 Release
+ 0d9b606d87bd2a3142de6f6eb945b8b46c6b13252b2d4715923db66fae8fd5254489f2139a41ebefa5d9902ffa571d1fa24aba708b57cc78b48c73f6d4f80eb7             5364 Packages
+ 87ca9d0f836e3e3947eedf7cee73cdf7a34f3a8339be5d49326a84fc8ae0e75fe30d3df8708c97ab64eaf7baf21c3320e6162c783c341f916501ed364081189e             1416 Packages.gz
+ 900b11c3df526eb353c2a2e704574f8b725ed60db4d70dfd6dca24f9d40a60e64c719b8ff21b24663f65999def3f1e33b54d139e9c1a4eb61374d203af33a76a              174 Release
