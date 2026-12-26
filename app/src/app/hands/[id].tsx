@@ -76,7 +76,6 @@ export default function Hands() {
             <Text style={styles.head}>Your phone is the microphone</Text>
             <Text style={styles.text}>Put it on the table, near where you sit. Play a film as loud as you normally do, and talk to it from the couch.</Text>
             <Text style={styles.text}>Start with “{name}”, for example:{'\n'}<Text style={{ fontWeight: '700' }}>“{name}… pause”</Text></Text>
-            <Text style={[styles.text, { color: C.dim }]}>“{name}” is a ready-made name that is only for this test.</Text>
             <Text style={[styles.text, { color: C.dim }]}>The phone uses more battery while it listens. It stops when you leave this page.</Text>
           </>
         ) : result && (
