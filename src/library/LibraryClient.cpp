@@ -1,4 +1,5 @@
 #include "LibraryClient.h"
+#include "Episodes.h"
 #include "JellyfinBackend.h"
 #include "PlexBackend.h"
 #include "PlexLink.h"
@@ -905,4 +906,19 @@ QVariantList LibraryClient::searchSummary() const
         }
     }
     return out;
+}
+
+void LibraryClient::playEpisodeAfter(const QVariantMap &episode)
+{
+    if (!backend())
+        return;
+    Episodes::after(backend(), episode.value(QStringLiteral("seriesId")).toString(), episode.value(QStringLiteral("parentIndexNumber")).toInt(),
+                    episode.value(QStringLiteral("indexNumber")).toInt(), [self = QPointer<LibraryClient>(this)](const MediaItem &next) {
+        if (!self)
+            return;
+        if (next.id.isEmpty())
+            emit self->errorOccurred(tr("This was the last episode on your server."));
+        else
+            emit self->playRequested(next.toVariantMap(), false);
+    });
 }

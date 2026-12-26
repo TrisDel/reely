@@ -8,6 +8,7 @@
 #include <QTest>
 #include <QUdpSocket>
 
+#include "library/Episodes.h"
 #include "library/LibraryClient.h"
 
 class TestPlex : public QObject
@@ -124,6 +125,36 @@ private slots:
         QTRY_COMPARE(m_client->playbackPreferences().value("audioLanguage").toString(), QStringLiteral("nl"));
         QCOMPARE(m_client->playbackPreferences().value("subtitleLanguage").toString(), QStringLiteral("en"));
         QCOMPARE(m_client->playbackPreferences().value("subtitleMode").toString(), QStringLiteral("Always"));
+    }
+
+    // By voice: "the next episode of", "season two episode one", "next episode".
+    void episodesByVoice()
+    {
+        Backend *b = m_client->backend();
+        QVERIFY(b);
+        const auto pick = [b](int which) {
+            QString got = QStringLiteral("nothing yet");
+            Episodes::pick(b, QStringLiteral("201"), which, [&](const MediaItem &e) { got = e.id; });
+            [&] { QTRY_VERIFY(got != QLatin1String("nothing yet")); }();
+            return got;
+        };
+        const auto after = [b](int season, int episode) {
+            QString got = QStringLiteral("nothing yet");
+            Episodes::after(b, QStringLiteral("201"), season, episode, [&](const MediaItem &e) { got = e.id; });
+            [&] { QTRY_VERIFY(got != QLatin1String("nothing yet")); }();
+            return got;
+        };
+        QCOMPARE(pick(0), "2112");                           // on deck
+        QCOMPARE(pick(-1), "2121");
+        QCOMPARE(pick(1001), "2111");
+        QCOMPARE(pick(1000), "2112");                        // season one: the first not seen
+        QCOMPARE(pick(2001), "2121");
+        QCOMPARE(pick(1), "2111");                           // of the season they're in
+        QCOMPARE(pick(2009), "");
+        QCOMPARE(pick(7001), "");
+        QCOMPARE(after(1, 1), "2112");
+        QCOMPARE(after(1, 2), "2121");                       // over the end of the season
+        QCOMPARE(after(2, 1), "");
     }
 
     void keptAfterARestart()

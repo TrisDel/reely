@@ -92,6 +92,8 @@ public:
     // The first results, for the phone: [{id, title, sub, kind}].
     Q_INVOKABLE QVariantList searchSummary() const;
     // Something chosen on the phone: the TV opens it (openRequested).
+    // "Next episode", by voice: the one after this (an item, as in the lists).
+    Q_INVOKABLE void playEpisodeAfter(const QVariantMap &episode);
     Q_INVOKABLE void requestOpen(const QString &itemId) { emit openRequested(itemId); }
     QVariantMap playbackPreferences() const { return m_playbackPrefs; }
     bool canFavorite() const { return m_backend && m_backend->canFavorite(); }

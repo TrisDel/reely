@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.45.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.46.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,6 +35,7 @@ set(REEL_SOURCES
     src/library/Backend.h          src/library/Backend.cpp
     src/library/JellyfinBackend.h  src/library/JellyfinBackend.cpp
     src/library/PlexBackend.h      src/library/PlexBackend.cpp
+    src/library/Episodes.h         src/library/Episodes.cpp
     src/library/PlexLink.h         src/library/PlexLink.cpp
     src/library/MediaItem.h        src/library/MediaItem.cpp
     src/library/ItemListModel.h    src/library/ItemListModel.cpp

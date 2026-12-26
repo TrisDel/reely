@@ -338,6 +338,65 @@ FocusScope {
         }
     }
 
+    // Where this was filmed, when it's known (Apple's videos on the box): at the
+    // start, and again when the camera gets somewhere else. Not all the time.
+    Item {
+        id: place
+        readonly property Item clip: videoLoader.item
+        readonly property var places: clip && clip.entry && clip.entry.places ? clip.entry.places : []
+        readonly property string now: {
+            if (!root.videoMode || !clip || !clip.playing || clip.leaving) return ""
+            let at = ""
+            for (const p of places) if (p[0] <= clip.position + 0.5) at = p[1]
+            return at
+        }
+        property string text: ""
+        onNowChanged: {
+            placeShow.stop()
+            if (now !== "") placeShow.restart()
+            else opacity = 0
+        }
+        Behavior on opacity { enabled: !placeShow.running; NumberAnimation { duration: 1200 } }
+        x: Theme.margin * 0.8
+        anchors { bottom: parent.bottom; bottomMargin: Theme.margin * 0.7 }
+        width: parent.width * 0.7
+        height: placeText.height
+        opacity: 0
+        visible: opacity > 0
+        SequentialAnimation {
+            id: placeShow
+            NumberAnimation { target: place; property: "opacity"; to: 0; duration: 600 }
+            ScriptAction { script: place.text = place.now }
+            PauseAnimation { duration: 1800 }
+            NumberAnimation { target: place; property: "opacity"; to: 0.92; duration: 1500; easing.type: Easing.InOutQuad }
+            PauseAnimation { duration: 12000 }
+            NumberAnimation { target: place; property: "opacity"; to: 0; duration: 2000; easing.type: Easing.InOutQuad }
+        }
+        // A pin on a map: a ring with a point under it.
+        Item {
+            id: pin
+            width: 28 * Theme.s; height: 40 * Theme.s
+            y: 8 * Theme.s
+            Rectangle { x: 6 * Theme.s; y: 12 * Theme.s; width: 16 * Theme.s; height: width; rotation: 45; color: Theme.text }
+            Rectangle { width: 28 * Theme.s; height: width; y: -2 * Theme.s; radius: width / 2; color: Theme.text }
+            Rectangle { x: 9 * Theme.s; y: 7 * Theme.s; width: 10 * Theme.s; height: width; radius: width / 2; color: "#1a1c22" }
+        }
+        Text {
+            id: placeText
+            anchors { left: pin.right; leftMargin: 18 * Theme.s; right: parent.right }
+            text: place.text
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            color: Theme.text
+            style: Text.Outline
+            styleColor: "#40000000"
+            font.pixelSize: 40 * Theme.s
+            font.weight: Font.DemiBold
+        }
+    }
+
     // ---- Music ---------------------------------------------------------------
     Rectangle {
         anchors.fill: parent

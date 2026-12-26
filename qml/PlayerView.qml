@@ -97,6 +97,19 @@ FocusScope {
     // Stop whatever plays (its position is reported as usual); closed() follows.
     function setPaused(on) { mpv.setPaused(on) }
     function seek(seconds) { mpv.seek(seconds) }
+    function showInfo() { osd.flash() }
+    // By voice. On: the ones chosen before, else the first ones that fit your
+    // language, else the first.
+    function setSubtitles(on) {
+        const all = mpv.subtitleTracks
+        if (!on) { mpv.pickSubtitleTrack(0); return }
+        if (all.length === 0) { root.voiceNote(qsTr("There are no subtitles for this.")); return }
+        if (all.some(t => t.selected)) return
+        const mine = (mpv.preferences.subtitleLanguage || mpv.preferences.subLanguage || "").slice(0, 2)
+        const fits = mine ? all.find(t => (t.lang || "").slice(0, 2) === mine) : null
+        mpv.pickSubtitleTrack((fits || all[0]).id)
+    }
+    signal voiceNote(string text)
     function audioOptionsChanged() { mpv.audioOptionsChanged() }
     function stop() {
         if (mpv.active) mpv.stop()
