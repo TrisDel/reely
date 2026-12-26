@@ -10,16 +10,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 
 import { Pad } from '@/components/Pad.tsx';
-import { BoxTabs } from '@/components/library.tsx';
-import { TvApps } from '@/components/TvApps.tsx';
+import { ScreenSwitch } from '@/components/library.tsx';
+import { AppStrip } from '@/components/AppStrip.tsx';
+import { TouchArea } from '@/components/TouchArea.tsx';
+import { EditPanel, RemoteButtons } from '@/components/RemoteButtons.tsx';
+import { appOf } from '@/lib/buttons.ts';
+import { useRemoteSetup } from '@/lib/useRemoteSetup.ts';
 import { BoxMenu } from '@/components/BoxMenu.tsx';
 import { MicButton, useVoice, VoiceCard } from '@/components/Voice.tsx';
 import ReelyWake from '../../../modules/reely-wake';
-import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
+import { Artwork, Banner } from '@/components/ui.tsx';
 import { api, Key, CONSOLE_NAMES, TvApp } from '@/lib/api.ts';
 import { useBoxes } from '@/lib/boxes.tsx';
 import { tick, useCanFind, useRemoteState, useTvApps, useUpdates, useVolumeButtons } from '@/lib/hooks.ts';
-import { clock, homeLayout, textChange, updateLine } from '@/lib/logic.ts';
+import { clock, textChange, updateLine } from '@/lib/logic.ts';
 import { C } from '@/lib/theme.ts';
 
 export default function Remote() {
@@ -35,12 +39,12 @@ export default function Remote() {
   const { spokeJustNow } = voice;
   // Boxes from 0.45 on say which name they listen for.
   const handsFree = voice.status?.state === 'on' && voice.status.name ? () => router.push(`/hands/${box!.id}`) : undefined;
-  const [room, setRoom] = useState(0);   // the height there is for the tiles and the pad
+  const [room, setRoom] = useState(0);   // the height there is for the swipe area or the pad
+  const [setup, changeSetup] = useRemoteSetup();
+  const [editing, setEditing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const { width } = useWindowDimensions();
-  // The phone's own bars at the bottom (Android's buttons, the iPhone's home line).
-  const bottomInset = 0;   // the Remote | Library tabs below take the phone's bottom bar
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
   const sent = useRef('');
@@ -81,13 +85,14 @@ export default function Remote() {
     noteTimer.current = setTimeout(() => setVolumeNote(null), ms);
   };
 
-  useVolumeButtons(focused && !!box && reach === 'ok', (delta) => {
+  const volume = (delta: number) => {
     if (!box) return;
     api.volume(box, delta).then((s) => {
       setState(s);
       showNote(s.muted ? 'Muted' : `Volume ${s.volume}`);
     }).catch(() => {});
-  });
+  };
+  useVolumeButtons(focused && !!box && reach === 'ok', volume);
 
   // What switches the box on again (Wake-on-LAN): kept from when it was seen.
   useEffect(() => {
@@ -176,7 +181,35 @@ export default function Remote() {
     if (change.insert) inLine(() => api.text(box, change.insert));
   };
 
-  const layout = homeLayout(width - 32, room, apps.length);
+  // What a button under the swipe area does (setup.buttons).
+  const doJob = (id: string, held: boolean) => {
+    const app = appOf(id);
+    if (app) {
+      const tv = apps.find((a) => a.key === app);
+      if (tv) openApp(tv); else showNote('That app isn’t on the TV any more. Tap the box’s name and choose “Change the remote” to give the button another job.', 3000);
+      return;
+    }
+    if (id === 'play') press(held ? 'stop' : 'play');
+    else if (id === 'back') press(held ? 'home' : 'back');
+    else if (id === 'home' || id === 'menu') press(id);
+    else if (id === 'back10' || id === 'ahead30') { if (playing) seek(id === 'back10' ? -10 : 30); else showNote('Nothing is playing'); }
+    else if (id === 'subtitles') {
+      if (!playing) { showNote('Nothing is playing'); return; }
+      const subs = playing.subtitles ?? [];
+      if (subs.length === 0) { showNote('There are no subtitles for this', 2000); return; }
+      const on = subs.find((t) => t.selected);
+      tick();
+      api.player(box, { action: 'subtitles', id: on ? 0 : subs[0].id }).then(() => { showNote(on ? 'Subtitles off' : `Subtitles: ${subs[0].label}`, 1800); refresh(); })
+        .catch((e) => showNote(e instanceof Error ? e.message : String(e), 2500));
+    } else if (id === 'mute') {
+      tick();
+      api.mute(box, !state?.muted).then((s) => { setState(s); showNote(s.muted ? 'Muted' : `Volume ${s.volume}`); }).catch(() => {});
+    } else if (id === 'settings') {
+      const tv = apps.find((a) => a.key === 'settings');
+      if (tv) openApp(tv); else showNote('This box has no settings page yet. Update it first.', 3000);
+    }
+  };
+  const padSize = Math.max(170, Math.min(300, width - 60, room - 12));
   const openApp = (app: TvApp) => {
     if (!app.enabled) { showNote(app.sub || `${app.name} isn’t set up yet`, 2500); return; }
     tick(true);
@@ -209,7 +242,7 @@ export default function Remote() {
   };
 
   return (
-    <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.page} edges={['top', 'left', 'right', 'bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.header}>
           <Pressable onPress={() => setMenuOpen(true)} hitSlop={10} style={styles.boxName} accessibilityLabel="The box's menu">
@@ -217,6 +250,7 @@ export default function Remote() {
             <Text style={styles.title} numberOfLines={1}>{box.name}</Text>
             <MaterialIcons name="expand-more" size={22} color={C.dim} />
           </Pressable>
+          {!typing && <ScreenSwitch boxId={box.id} current="remote" />}
           <Pressable
             hitSlop={10}
             accessibilityLabel={typing ? 'Hide the keyboard' : 'Type'}
@@ -296,7 +330,7 @@ export default function Remote() {
         )}
 
         {typing ? (
-          <View style={{ flex: 1, paddingBottom: bottomInset }}>
+          <View style={{ flex: 1 }}>
             <TextInput
               ref={input}
               style={styles.search}
@@ -344,29 +378,19 @@ export default function Remote() {
                 <MicButton voice={voice} />
               </View>
             )}
+            {apps.length > 0 && !editing && <AppStrip box={box} apps={apps} version={updates?.current ?? ''} onOpen={openApp} />}
             <View style={styles.room} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
-              {room > 0 && apps.length > 0 && (
-                <TvApps box={box} apps={apps} version={updates?.current ?? ''} columns={layout.columns}
-                        tileWidth={layout.tileWidth} tileHeight={layout.tileHeight} height={layout.tilesHeight} onOpen={openApp} />
+              {editing ? (
+                <EditPanel setup={setup} onChange={changeSetup} onDone={() => setEditing(false)} />
+              ) : setup.arrows ? (
+                room > 0 && <View style={styles.padPlace}><Pad size={padSize} onKey={(k, n) => press(k, n)} /></View>
+              ) : (
+                <TouchArea speed={setup.speed} send={(k, n) => { if (k === 'ok' || k === 'menu') refresh(); return api.key(box, k, n); }} />
               )}
-              {room > 0 && <View style={styles.padPlace}><Pad size={layout.pad} onKey={(k, n) => press(k, n)} /></View>}
             </View>
             <View style={styles.keys}>
-              <View style={styles.keyRow}>
-                <KeyButton icon="arrow-back" label="Back" onPress={() => press('back')} onLongPress={() => press('home')} />
-                <KeyButton icon="home" label="Home" onPress={() => press('home')} />
-                <KeyButton
-                  icon={playing && !playing.paused ? 'pause' : 'play-arrow'}
-                  label="Play or pause; hold to stop"
-                  onPress={() => press('play')}
-                  onLongPress={() => press('stop')}
-                />
-              </View>
-              <View style={styles.keyRow}>
-                <KeyButton icon="replay-10" label="Back 10 seconds" dim={!playing} onPress={() => seek(-10)} />
-                <KeyButton icon="menu" label="Menu (the long press)" onPress={() => press('menu')} />
-                <KeyButton icon="forward-30" label="Forward 30 seconds" dim={!playing} onPress={() => seek(30)} />
-              </View>
+              <RemoteButtons box={box} setup={setup} apps={apps} version={updates?.current ?? ''} playing={!!playing}
+                             paused={!!playing?.paused} editing={editing} onJob={doJob} onVolume={volume} onChange={changeSetup} />
             </View>
           </View>
         )}
@@ -378,25 +402,23 @@ export default function Remote() {
       <BoxMenu box={box} version={updates?.current} open={menuOpen} onClose={() => setMenuOpen(false)}
                onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking}
                onShutDown={updates?.supported ? askShutDown : undefined} onStandby={goStandby}
-               onHandsFree={handsFree} onNote={(t) => showNote(t, 3000)} />
-      {!typing && <BoxTabs boxId={box.id} current="remote" style={{ marginHorizontal: -16 }} />}
+               onHandsFree={handsFree} onChangeRemote={() => { setTyping(false); setEditing(true); }} onNote={(t) => showNote(t, 3000)} />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingVertical: 8 },
   boxName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   dot: { width: 9, height: 9, borderRadius: 5 },
-  title: { color: C.text, fontSize: 20, fontWeight: '600', flexShrink: 1 },
+  title: { color: C.text, fontSize: 18, fontWeight: '600', flexShrink: 1 },
   findRow: { flexDirection: 'row', gap: 10, marginBottom: 6 },
   find: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, borderRadius: 22, paddingHorizontal: 14, height: 44 },
   findText: { color: C.dim, fontSize: 16 },
-  room: { flex: 1, paddingTop: 6 },
+  room: { flex: 1, marginTop: 12 },
   padPlace: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  keys: { marginTop: 8, marginBottom: 10, gap: 10, paddingHorizontal: 8 },
-  keyRow: { flexDirection: 'row', gap: 12 },
+  keys: { marginTop: 14, marginBottom: 14 },
   search: { backgroundColor: C.surface, color: C.text, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, fontSize: 18, marginTop: 6 },
   searchNote: { color: C.dim, textAlign: 'center', marginTop: 24 },
   result: { paddingVertical: 12, paddingHorizontal: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },

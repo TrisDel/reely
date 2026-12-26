@@ -534,6 +534,46 @@ Backend::Source PlexBackend::episodesSource(const QString &, const QString &seas
     return {QStringLiteral("/library/metadata/%1/children").arg(seasonId), {}, true};
 }
 
+int PlexBackend::whereYouWere(const QJsonArray &episodes)
+{
+    if (episodes.isEmpty())
+        return -1;
+    const auto ep = [&](int i) { return episodes.at(i).toObject(); };
+    const auto special = [&](int i) { return ep(i).value("parentIndex").toInt(1) == 0; };
+    const auto seen = [&](int i) { return ep(i).value("viewCount").toInt() > 0; };
+    const auto started = [&](int i) { return ep(i).value("viewOffset").toDouble() > 0; };
+    int last = -1;
+    qint64 when = -1;
+    for (int i = 0; i < episodes.size(); ++i) {
+        if (!seen(i) && !started(i))
+            continue;
+        // When it was seen, or else its place in the list: the later one wins.
+        const qint64 at = qint64(ep(i).value("lastViewedAt").toDouble(0));
+        if (at > when || (at == when && i > last)) {
+            when = at;
+            last = i;
+        }
+    }
+    const auto firstOf = [&](auto fits) {
+        for (int i = 0; i < episodes.size(); ++i)
+            if (!special(i) && fits(i))
+                return i;
+        return -1;
+    };
+    if (last >= 0 && started(last))
+        return last;                                  // in the middle of it
+    if (last >= 0)
+        for (int i = last + 1; i < episodes.size(); ++i)
+            if (!special(i))
+                return i;                             // the one after it
+    // Never started, or the last one was the last: the first not seen, else the first.
+    const int unseen = firstOf([&](int i) { return !seen(i); });
+    if (unseen >= 0 && last < 0)
+        return unseen;
+    const int first = firstOf([](int) { return true; });
+    return first >= 0 ? first : 0;
+}
+
 void PlexBackend::nextUp(const QString &seriesId, std::function<void(MediaItem)> done)
 {
     QUrlQuery q;
@@ -550,14 +590,17 @@ void PlexBackend::nextUp(const QString &seriesId, std::function<void(MediaItem)>
         }
         if (!self)
             return;
-        // Not started (or all watched): the first episode.
-        QUrlQuery first;
-        first.addQueryItem("X-Plex-Container-Start", "0");
-        first.addQueryItem("X-Plex-Container-Size", "1");
-        self->container(QStringLiteral("/library/metadata/%1/allLeaves").arg(seriesId), first,
+        // Plex leaves a series off its deck when it's been a while (a setting
+        // on the server, 16 weeks at first), and when you saw the last episode
+        // of a season. Then where you were is worked out from all episodes.
+        QUrlQuery all;
+        all.addQueryItem("excludeElements", "Genre,Country,Director,Writer,Role,Guid,Image,UltraBlurColors");
+        all.addQueryItem("excludeFields", "summary");
+        self->container(QStringLiteral("/library/metadata/%1/allLeaves").arg(seriesId), all,
                         [done, server, token](const QJsonObject &leaves) {
             const QJsonArray eps = leaves.value("Metadata").toArray();
-            done(eps.isEmpty() ? MediaItem{} : itemFrom(eps.first().toObject(), server, token));
+            const int at = whereYouWere(eps);
+            done(at < 0 ? MediaItem{} : itemFrom(eps.at(at).toObject(), server, token));
         });
     });
 }
