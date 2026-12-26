@@ -5,7 +5,7 @@
 name: app
 on:
   push:
-    branches: [main, app-test-build]
+    branches: [main]
     paths: ['app/**', '.github/workflows/app.yml']
   workflow_dispatch:
 permissions:
