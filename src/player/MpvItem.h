@@ -101,6 +101,7 @@ public:
     Q_INVOKABLE void seek(double relativeSeconds);
     // To a time (precise; relative steps land on keyframes, like a remote's).
     Q_INVOKABLE void seekTo(double seconds);
+    Q_INVOKABLE void audioOptionsChanged();        // reely.conf's [audio]: use it from now on
     Q_INVOKABLE void stop();
     Q_INVOKABLE void cycleAudio();
     Q_INVOKABLE void cycleSubtitles();

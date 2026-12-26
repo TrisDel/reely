@@ -91,6 +91,16 @@ QStringList Gamepads::names() const
     return out;
 }
 
+QStringList Gamepads::cabled() const
+{
+    QStringList out;
+    for (const Pad *pad : m_pads)
+        if (!pad->info.bluetooth)
+            out << niceName(pad->info);
+    out.sort();
+    return out;
+}
+
 QString Gamepads::niceName(const Info &info)
 {
     const QString &n = info.name;
@@ -145,6 +155,7 @@ void Gamepads::scan()
             continue;
         }
         Info info{QString::fromUtf8(name), id.vendor};
+        info.bluetooth = id.bustype == BUS_BLUETOOTH;
         if (::ioctl(fd, EVIOCGABS(ABS_X), &stick) >= 0 && stick.maximum > stick.minimum) {
             info.min = stick.minimum;
             info.max = stick.maximum;

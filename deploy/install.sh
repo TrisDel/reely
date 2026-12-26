@@ -115,6 +115,8 @@ PKGS=(
     cage qt6-wayland wlr-randr fonts-inter vainfo alsa-utils wget ca-certificates openssl
     # Wake-on-LAN: the phone app switches the box on (reely-wol.service)
     ethtool
+    # Bluetooth controllers, remotes and keyboards
+    bluez
     # reely's picture while the box starts (the setup's "Boot picture"); the
     # label add-on too: without it Plymouth 24's script themes crash
     plymouth plymouth-label

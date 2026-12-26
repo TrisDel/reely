@@ -34,6 +34,7 @@ class Gamepads : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(QStringList names READ names NOTIFY changed)
+    Q_PROPERTY(QStringList cabled READ cabled NOTIFY changed)   // those not over Bluetooth
 
 public:
     explicit Gamepads(QObject *parent = nullptr);
@@ -42,6 +43,7 @@ public:
     void setWindow(QQuickWindow *window);      // where the keys go; starts looking
     void setInGame(bool inGame);
     QStringList names() const;
+    QStringList cabled() const;
 
     // One controller, by an open file (closed when it goes). Public for the
     // tests, which hand in a pipe.
@@ -49,6 +51,7 @@ public:
         QString name;
         int vendor = 0;
         int min = -32768, max = 32767;         // of the left stick
+        bool bluetooth = false;
     };
     void add(const QString &path, int fd, const Info &info);
     static QString niceName(const Info &info);

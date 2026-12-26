@@ -17,6 +17,7 @@
 #include "core/Standby.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
+#include "core/Prefs.h"
 #include "highlights/HighlightsProvider.h"
 #include "music/MusicPlayer.h"
 #include "weather/Weather.h"
@@ -32,6 +33,7 @@
 #include "player/TestTone.h"
 #include "input/RemoteControl.h"
 #include "input/Gamepads.h"
+#include "input/Bluetooth.h"
 #include "library/LibraryClient.h"
 #ifdef REEL_WEB
 #include "library/PhoneLibrary.h"
@@ -143,6 +145,20 @@ int main(int argc, char *argv[])
             updater->shutDownBox();
     });
     QObject::connect(standby, &Standby::woke, power, [power] { power->activity(); power->clearSleep(); });
+    // Bluetooth: what's paired may wake the box, and the helper lifts a block.
+    auto *bluetooth = engine.singletonInstance<Bluetooth *>("Reely", "Bluetooth");
+    standby->setBluetooth([bluetooth] { return bluetooth->canWake(); });
+    bluetooth->setUnblock([updater, bluetooth] {
+        const QString id = updater->ask(QStringLiteral("bluetooth"), {});
+        if (id.isEmpty()) {
+            bluetooth->unblocked();              // no helper here: try once more, then say so
+            return;
+        }
+        QObject::connect(updater, &Updater::answered, bluetooth, [bluetooth, id](const QString &answered) {
+            if (answered == id)
+                bluetooth->unblocked();
+        });
+    });
     // The video apps: each is a source; the rest is shared (VideoHub).
     auto *highlights = engine.singletonInstance<HighlightsProvider *>("Reely", "Highlights");
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");
@@ -228,12 +244,13 @@ int main(int argc, char *argv[])
 #endif
     // Made now, so the web page can manage screensaver videos straight away.
     engine.singletonInstance<ScreensaverClips *>("Reely", "ScreensaverClips");
+    // The Sound check (settings and web page): where the sound goes, test tones.
+    auto *sound = engine.singletonInstance<SoundCheck *>("Reely", "Sound");
+    sound->setUpdater(updater);
+    sound->setTonePlayer(playTestTone);
+    QObject::connect(sound, &SoundCheck::restartRequested, &app, [] { QCoreApplication::exit(0); });
 #ifdef REEL_WEB
-    // The web page's Sound check: where the sound goes, test tones.
-    SoundCheck sound(updater);
-    sound.setTonePlayer(playTestTone);
-    WebServer::setSound(&sound);
-    QObject::connect(&sound, &SoundCheck::restartRequested, &app, [] { QCoreApplication::exit(0); });
+    WebServer::setSound(sound);
 #endif
 
     // For measuring: how long the thread that draws the screens was held up.

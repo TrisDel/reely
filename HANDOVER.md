@@ -551,9 +551,12 @@ suite is the safety net — run it before every image build.
 - Standby (0.41.0): never tried on real hardware by the one who wrote it. The
   test on the TV is the guard: "standby/trying" is written before a try, and if
   it's still there at the next start, standby is off again.
-- Asked for: a Settings tile and screen on the TV, a page to pair Bluetooth
-  devices (a PS5 controller; then let the dongle wake the box, see
-  allow_wakers in reely-update-helper), and another start-up animation.
+- Settings and Bluetooth (0.42.0): built against a stand-in for BlueZ
+  (tests/fake_bluez.h), not against a real dongle or controller. If pairing
+  goes wrong on a box: `journalctl -u reely -u bluetooth`, reely logs every
+  refused request with BlueZ's own words.
+- Asked for: another start-up animation. The owner has a prompt for ChatGPT and
+  sends the pictures.
 - Next: YouTube and PeerTube move to the store. YouTube and PeerTube still
   need channels that the owner picks and follows himself.
 - Texts: write whole, natural sentences, the way you would say them. The owner

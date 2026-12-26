@@ -17,10 +17,12 @@ reely or a system account).
 Requests, written by reely (anything else is refused):
     {"id": "...", "action": "check" | "install" | "reboot" | "poweroff"}
     {"id": "...", "action": "sound", "card": "PCH", "dev": 3}
-    {"id": "...", "action": "sleep", "wake": 20}   (the clock wakes it; 0: it doesn't)
+    {"id": "...", "action": "sleep", "wake": 20, "bluetooth": true}
+                (the clock wakes it; 0: it doesn't. bluetooth: its adapter may, too)
+    {"id": "...", "action": "bluetooth"}           (lift a software block on it)
     {"id": "...", "action": "admin", "name": "...", "password": "...", "key": "ssh-ed25519 ..."}
-The last three answer in answer.json: {"id", "action", "ok", "message"},
-after a sleep also "slept" (seconds) and "by" (clock, usb, network or "")
+The last four answer in answer.json: {"id", "action", "ok", "message"},
+after a sleep also "slept" (seconds) and "by" (clock, usb, bluetooth, network or "")
 (never the password), not in status.json.
 
 Status, /var/lib/reely-update/status.json (readable by reely):
@@ -161,7 +163,12 @@ def take_request():
         wake = req.get("wake")
         if not isinstance(wake, int) or isinstance(wake, bool) or not (wake == 0 or 10 <= wake <= 600):
             return None
-        return {"id": rid, "action": action, "wake": wake}
+        bluetooth = req.get("bluetooth", False)
+        if not isinstance(bluetooth, bool):
+            return None
+        return {"id": rid, "action": action, "wake": wake, "bluetooth": bluetooth}
+    if action == "bluetooth":
+        return {"id": rid, "action": action}
     if action == "admin":
         name, password, key = req.get("name"), req.get("password") or "", req.get("key") or ""
         if not isinstance(name, str) or not isinstance(password, str) or not isinstance(key, str):
@@ -237,13 +244,24 @@ def usb_devices():
     return out
 
 
-def allow_wakers():
-    """Remotes and keyboards may wake the box. A mouse that's bumped, a
-    controller on its cable (it never stops talking) and Bluetooth may not."""
+def unblock_bluetooth():
+    """Switched off in software (rfkill), which only root can undo."""
+    found = False
+    for d in glob.glob(os.path.join(SYS, "class/rfkill/rfkill*")):
+        if peek(os.path.join(d, "type")) == "bluetooth":
+            found = poke(os.path.join(d, "soft"), "0") or found
+    return (True, "") if found else (False, "Nothing blocks Bluetooth here.")
+
+
+def allow_wakers(bluetooth):
+    """Remotes and keyboards may wake the box, and Bluetooth when reely has
+    something paired (the kernel then only listens to what's paired). A mouse
+    that's bumped and a controller on its cable (it never stops talking) may
+    not."""
     for device, kind in usb_devices().items():
-        if kind in ("mouse", "controller", "bluetooth"):
+        if kind in ("mouse", "controller") or (kind == "bluetooth" and not bluetooth):
             poke(os.path.join(device, "power/wakeup"), "disabled")
-        elif kind == "remote":
+        elif kind in ("remote", "bluetooth"):
             # and every hub on the way, up to the USB controller itself
             while device.startswith(os.path.realpath(SYS) + "/"):
                 poke(os.path.join(device, "power/wakeup"), "enabled")
@@ -266,8 +284,8 @@ def wake_counts():
     """How often each of them woke the box so far."""
     out = {}
     for device, kind in usb_devices().items():
-        if kind == "remote":
-            out[device] = ("usb", peek(os.path.join(device, "power/wakeup_count")))
+        if kind in ("remote", "bluetooth"):
+            out[device] = ("usb" if kind == "remote" else kind, peek(os.path.join(device, "power/wakeup_count")))
     for d in network_cards():
         out[d] = ("network", peek(os.path.join(d, "device/power/wakeup_count")))
     return out
@@ -280,7 +298,7 @@ def slept_so_far():
     return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
 
 
-def sleep_box(wake, log):
+def sleep_box(wake, bluetooth, log):
     if "mem" not in peek(os.path.join(SYS, "power/state")).split():
         return False, "This box has no standby.", {}
     # The deep kind where there is one: the other keeps half the box running.
@@ -290,7 +308,7 @@ def sleep_box(wake, log):
     poke(alarm, "0")
     if wake and not (poke(alarm, "+%d" % wake) and peek(alarm)):
         return False, "This box has no clock that can wake it, so it wasn't tried.", {}
-    allow_wakers()
+    allow_wakers(bluetooth)
     before, counts = slept_so_far(), wake_counts()
     # -i: reely asked, so nothing else has a say (its own "stay awake" neither).
     r = subprocess.run([SYSTEMCTL, "suspend", "-i"], env=ENV, stdout=log, stderr=log, check=False)
@@ -609,8 +627,12 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX)
         if req["action"] == "sleep":
             with open(os.path.join(STATE, "last-sleep.log"), "w") as log:
-                ok, message, more = sleep_box(req["wake"], log)
+                ok, message, more = sleep_box(req["wake"], req["bluetooth"], log)
             answer(req["id"], "sleep", ok, message, **more)
+            return 0
+        if req["action"] == "bluetooth":
+            ok, message = unblock_bluetooth()
+            answer(req["id"], "bluetooth", ok, message)
             return 0
         if req["action"] in ("sound", "admin"):
             # Answered on their own: the update status stays as it was.

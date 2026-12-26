@@ -247,6 +247,10 @@ on=; for d in 1-2/1-2.1 1-2 . ../ 1-3 1-4 1-5; do on="$on $(cat "$U/$d/power/wak
 [ "$(grep ethtool "$T/calls")" = "ethtool -s enp1s0 wol g" ] && pass "standby: the wired network may wake it" || failt "standby ethtool: $(cat "$T/calls")"
 FAKE_SLEPT=12 FAKE_WAKER="$U/1-2/1-2.1/power/wakeup_count" nap '{"id":"n2","action":"sleep","wake":60}'
 [ "$(said by)" = usb ] && pass "standby: woken by the remote" || failt "standby by: $(said by)"
+FAKE_SLEPT=14 FAKE_WAKER="$U/1-4/power/wakeup_count" nap '{"id":"n7","action":"sleep","wake":60,"bluetooth":true}'
+[ "$(cat "$U/1-4/power/wakeup")$(cat "$U/1-3/power/wakeup")" = enableddisabled ] && [ "$(said by)" = bluetooth ] && pass "standby: Bluetooth wakes it when reely says it may" || failt "standby bluetooth: $(cat "$T/state/answer.json")"
+nap '{"id":"n8","action":"sleep","wake":20}'
+[ "$(cat "$U/1-4/power/wakeup")" = disabled ] && pass "standby: and else it doesn't" || failt "standby: bluetooth still on"
 FAKE_SLEPT=500 FAKE_WAKER="$S/class/net/enp1s0/device/power/wakeup_count" nap '{"id":"n3","action":"sleep","wake":0}'
 [ "$(said by)" = network ] && [ "$(cat "$T/alarm-was")" = 0 ] && pass "standby: woken over the network, no clock" || failt "standby by: $(said by)"
 FAKE_NO_SLEEP=1 nap '{"id":"n4","action":"sleep","wake":20}'
@@ -258,10 +262,18 @@ echo freeze > "$S/power/state"
 nap '{"id":"n6","action":"sleep","wake":0}'
 [ "$(said ok)" = False ] && ! grep -q suspend "$T/calls" && pass "standby: not on a box without it" || failt "standby: tried anyway"
 
+# ---- Bluetooth that's blocked in software
+nap '{"id":"r1","action":"bluetooth"}'
+[ "$(said ok)" = False ] && pass "bluetooth: nothing to unblock" || failt "bluetooth: $(cat "$T/state/answer.json")"
+for i in 0 1; do mkdir -p "$S/class/rfkill/rfkill$i"; echo 1 > "$S/class/rfkill/rfkill$i/soft"; done
+echo wlan > "$S/class/rfkill/rfkill0/type"; echo bluetooth > "$S/class/rfkill/rfkill1/type"
+nap '{"id":"r2","action":"bluetooth"}'
+[ "$(said ok)$(cat "$S/class/rfkill/rfkill0/soft")$(cat "$S/class/rfkill/rfkill1/soft")" = True10 ] && pass "bluetooth: unblocked, Wi-Fi left alone" || failt "bluetooth: $(cat "$T/state/answer.json")"
+
 # ---- Requests it refuses
 cp "$T/state/status.json" "$T/before.json"
 for bad in '{"id":"../x","action":"check"}' '{"id":"b","action":"install-everything"}' 'nope' \
-           '{"id":"b","action":"sleep","wake":5}' '{"id":"b","action":"sleep"}' '{"id":"b","action":"sleep","wake":true}' \
+           '{"id":"b","action":"sleep","wake":5}' '{"id":"b","action":"sleep"}' '{"id":"b","action":"sleep","wake":true}' '{"id":"b","action":"sleep","wake":20,"bluetooth":1}' \
            '{"id":"b","action":"install","packages":["evil"]}x'; do
     : > "$T/calls"
     run "$bad"

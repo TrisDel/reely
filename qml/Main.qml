@@ -20,10 +20,11 @@ ApplicationWindow {
     readonly property bool debugWindowed: Qt.application.arguments.indexOf("--windowed") >= 0
 
     // Screensaver after this long without input: --screensaver=SECONDS
-    // (default 5 minutes, 0 = never).
+    // (else what the settings say, 0 = never).
     readonly property int screensaverSeconds: {
         const arg = Qt.application.arguments.find(a => a.startsWith("--screensaver="))
-        return arg ? parseInt(arg.split("=")[1]) : 300
+        if (arg) return parseInt(arg.split("=")[1])
+        return Prefs.count >= 0 ? Prefs.value("screensaver/minutes") * 60 : 0
     }
     property double lastActivity: Date.now()
     property var pendingPlay: null      // the phone's Play while something played
@@ -365,26 +366,21 @@ ApplicationWindow {
             : qsTr("In reely a controller works as the remote. In a game, hold its middle button (PS, Xbox or Home) to leave."),
             names.length === 0 ? [{ label: qsTr("OK"), run: () => {} }] : names.map(n => ({ label: n, detail: qsTr("Connected"), run: () => {} })))
     }
-    // The box itself: connect a phone, look for an update now, sleep, off.
+    // The box itself: connect a phone, the settings, sleep, off.
     // On the TV tile, and on Apps (which can't be removed).
     function boxActions() {
         const items = [{ label: qsTr("Connect a phone"), run: () => stack.push(connectPage) },
-                       { label: qsTr("Controllers"), detail: Gamepads.names.join(", ") || qsTr("None connected"), run: () => win.showControllers() }]
+                       { label: qsTr("Settings"), run: () => stack.push(settingsPage) }]
         if (!Updater.supported) return items
-        if (!Installer.live) items.push({ label: qsTr("Check for updates"), run: () => win.checkForUpdates() })
         items.push({ label: win.sleepLabel(), run: () => win.chooseSleep(false) })
         if (Standby.possible && Standby.works)
             items.push({ label: qsTr("Switch off"), detail: qsTr("Standby or shut down"), run: () => win.chooseOff() })
-        else {
-            if (Standby.possible && !Installer.live)
-                items.push({ label: qsTr("Try standby"), detail: qsTr("The box sleeps, and is back within seconds"), run: () => win.askStandby() })
-            items.push({ label: qsTr("Shut down"), run: () => win.askShutDown() })
-        }
+        else items.push({ label: qsTr("Shut down"), run: () => win.askShutDown() })
         return items
     }
     // Hold OK on a tile.
     function showTileMenu(key, name) {
-        if (key === "install" || key === "update") return
+        if (key === "install" || key === "update" || key === "settings") return
         const place = [
             { label: qsTr("Move"), detail: qsTr("Use the arrows to move it, then press OK"), run: () => stack.currentItem.startMove(key) },
         ].concat(removeActions(key, name))
@@ -507,11 +503,9 @@ ApplicationWindow {
                 toast.show(hours === 0 ? qsTr("The box stays on") : standby ? qsTr("The box goes to standby after %1 hours").arg(hours)
                                                                             : qsTr("The box shuts down after %1 hours").arg(hours))
             } })
-        actionMenu.open(qsTr("When nothing plays and nobody presses a button"), [
-            pick(qsTr("Stay on"), 0, false),
-            pick(qsTr("Go to standby after 2 hours"), 2, true), pick(qsTr("Go to standby after 4 hours"), 4, true),
-            pick(qsTr("Shut down after 2 hours"), 2, false), pick(qsTr("Shut down after 4 hours"), 4, false),
-        ])
+        actionMenu.open(qsTr("When nothing plays and nobody presses a button"), [pick(qsTr("Stay on"), 0, false)].concat(
+            Standby.possible && Standby.works ? [pick(qsTr("Go to standby after 2 hours"), 2, true), pick(qsTr("Go to standby after 4 hours"), 4, true)] : [],
+            [pick(qsTr("Shut down after 2 hours"), 2, false), pick(qsTr("Shut down after 4 hours"), 4, false)]))
     }
     // Trying it, step by step.
     function askStandby() {
@@ -537,11 +531,12 @@ ApplicationWindow {
         actionMenu.open(qsTr("What can wake the box?"), [
             { label: qsTr("Go to sleep now"), run: () => { if (!Standby.tryButton()) win.busyNote() } },
             { label: qsTr("Skip this"), run: () => win.standbyWorks("") },
-        ], qsTr("The box goes to sleep once more. Wait ten seconds, and then press a button on your remote or keyboard, or press \"Turn on\" in the phone app.\n\nIf nothing happens, the box wakes up by itself after a minute."))
+        ], qsTr("The box goes to sleep once more. Wait ten seconds, and then press a button on your remote or keyboard, the PS button on a controller that is paired over Bluetooth, or \"Turn on\" in the phone app.\n\nIf nothing happens, the box wakes up by itself after a minute."))
     }
     function standbyWorks(result) {
         const seen = []
         if (Standby.wakers.includes("usb")) seen.push(qsTr("your remote or keyboard"))
+        if (Standby.wakers.includes("bluetooth")) seen.push(qsTr("your Bluetooth device"))
         if (Standby.wakers.includes("network")) seen.push(qsTr("the phone app"))
         const known = seen.length > (result ? 1 : 0) ? qsTr("So far, %1 woke the box.").arg(listed(seen)) : ""
         actionMenu.open(qsTr("Standby works on this box"), [
@@ -595,6 +590,35 @@ ApplicationWindow {
                 if (!Updater.shutDownBox()) toast.show(qsTr("Updates are being installed. Try again when that's done."))
             } },
         ])
+    }
+    function askRestart() {
+        actionMenu.open(qsTr("Restart the box? It takes about a minute."), [
+            { label: qsTr("Cancel"), run: () => {} },
+            { label: qsTr("Restart"), run: () => { if (!Updater.restartBox()) win.busyNote() } },
+        ])
+    }
+    // From the settings.
+    function doSetting(what) {
+        if (what === "connect") stack.push(connectPage)
+        else if (what === "addServer") stack.push(addServerPage)
+        else if (what === "controllers") showControllers()
+        else if (what === "standby") goStandby()
+        else if (what === "shutdown") askShutDown()
+        else if (what === "restart") askRestart()
+        else if (what === "sleep") chooseSleep(false)
+        else if (what === "idle") chooseIdle()
+        else if (what === "tryStandby") askStandby()
+        else if (what === "tryButton") askButton()
+        else if (what === "update") checkForUpdates()
+        else if (what === "saver") screensaver.start()
+    }
+    Connections {
+        target: Prefs
+        function onChanged(key) {
+            if (!key.startsWith("audio/")) return
+            player.audioOptionsChanged()
+            Library.readPlayback()
+        }
     }
     property bool checkingForUpdates: false
     function checkForUpdates() {
@@ -758,6 +782,7 @@ ApplicationWindow {
             onOpenGames: stack.push(gamesPage)
             onOpenGamesSetup: stack.push(gamesSetupPage)
             onOpenApps: stack.push(appsPage)
+            onOpenSettings: stack.push(settingsPage)
             onOpenInstall: stack.push(installPage)
             onMenuRequested: (key, name) => win.showTileMenu(key, name)
             onOpenUpdate: stack.push(updatePage)
@@ -813,6 +838,15 @@ ApplicationWindow {
     Component {
         id: updatePage
         UpdateView { }
+    }
+    Component {
+        id: settingsPage
+        SettingsView {
+            facts: ({ sleep: Power.sleepMode === "timer" ? qsTr("%1 minutes left").arg(Power.sleepMinutesLeft) : Power.sleepMode === "end" ? qsTr("When this ends") : qsTr("Off") })
+            onRequested: what => win.doSetting(what)
+            onMenuRequested: (title, actions, note) => actionMenu.open(title, actions, note)
+            onSaid: message => toast.show(message)
+        }
     }
     Component {
         id: connectPage
@@ -903,11 +937,11 @@ ApplicationWindow {
                 let first = stack.depth - 1
                 while (first > 1 && stack.get(first - 1).objectName === "login") first--
                 const below = first > 0 ? stack.get(first - 1) : null
-                if (below && below.objectName === "home") stack.pop(below)
+                if (below && (below.objectName === "home" || below.objectName === "settings")) stack.pop(below)
                 else stack.replace(stack.get(first), homePage)
-            } else if (Library.loggedIn && page && page.objectName === "home") {
+            } else if (Library.loggedIn && page && (page.objectName === "home" || page.objectName === "settings")) {
                 // HomeView reloads
-            } else {
+            } else if (!page || page.objectName !== "settings") {   // removed the last server there: stay
                 win.showStart()
             }
         }

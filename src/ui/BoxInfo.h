@@ -23,6 +23,7 @@ public:
     Q_INVOKABLE QString webUser() const;
     Q_INVOKABLE QString webPassword() const;
     Q_INVOKABLE QString hostName() const;
+    Q_INVOKABLE double freeGigabytes() const;                      // left on the box
     // A new random web password, in use at once; every remembered phone is
     // signed out. Returns it.
     Q_INVOKABLE QString newWebPassword();

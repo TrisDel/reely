@@ -100,9 +100,9 @@ Installed-Size: $(du -sk "$P" | cut -f1)
 Depends: $SHLIBS, cage, qt6-wayland, qml6-module-qtquick, qml6-module-qtquick-controls,
  qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtquick-effects,
  qml6-module-qtqml-workerscript, qml6-module-qtqml, qml6-module-qtqml-models,
- wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, openssl, passwd, adduser, ethtool
+ wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, openssl, passwd, adduser, ethtool, bluez
 Recommends: intel-media-va-driver-non-free | intel-media-va-driver | mesa-va-drivers, vainfo,
- firmware-sof-signed, plymouth, plymouth-label
+ firmware-sof-signed, plymouth, plymouth-label, firmware-realtek, firmware-iwlwifi
 Suggests: retroarch, libretro-nestopia, libretro-snes9x, libretro-genesisplusgx,
  libretro-gambatte, libretro-mgba
 Description: TV front end for Jellyfin, with NBA/MLB highlights

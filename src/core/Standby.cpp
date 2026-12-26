@@ -80,7 +80,7 @@ bool Standby::start(const QString &what, int wake)
             s.setValue(kTrying, true);
             s.sync();
         }
-        m_id = m_updater ? m_updater->ask(QStringLiteral("sleep"), {{"wake", wake}}) : QString();
+        m_id = m_updater ? m_updater->ask(QStringLiteral("sleep"), {{"wake", wake}, {"bluetooth", m_bluetooth && m_bluetooth()}}) : QString();
         if (m_id.isEmpty())
             answered({}, false, tr("The box is busy with updates. Try again in a minute."));
     });
@@ -107,7 +107,7 @@ void Standby::answered(const QString &id, bool ok, const QString &message)
     const int seconds = int(a.value(QStringLiteral("slept")).toDouble());
     const QString by = a.value(QStringLiteral("by")).toString();
     qInfo("reely: back from standby after %d s (%s)", seconds, by.isEmpty() ? "woken by hand" : qPrintable(by));
-    if ((by == QLatin1String("usb") || by == QLatin1String("network")) && !m_wakers.contains(by)) {
+    if ((by == QLatin1String("usb") || by == QLatin1String("bluetooth") || by == QLatin1String("network")) && !m_wakers.contains(by)) {
         m_wakers << by;
         s.setValue(QStringLiteral("standby/wakers"), m_wakers);
     }

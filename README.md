@@ -44,7 +44,8 @@ more. Keep the apps you like on your home screen and take the others off.
 | 💻 **Watch it elsewhere** | Take a film along to your phone or laptop at the same second, and back to the TV. In the browser, nothing to install. |
 | 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, for up to four players. Plug in a PlayStation, Xbox or Switch controller, or use your phones. |
 | 🌄 **A screensaver worth looking at** | Your own artwork drifting by, or your own aerial clips, with the time in the corner. |
-| 🌙 **Standby** | The box can sleep and be back within seconds. You try it first, and your remote or the phone app wakes it. |
+| 🌙 **Standby** | The box can sleep and be back within seconds. You try it first, and your remote, a paired controller or the phone app wakes it. |
+| ⚙️ **Settings on the TV** | One tile for Bluetooth, standby, sound, picture, servers, the screensaver and updates. |
 | 🔄 **Updates itself** | When there's a new version, an Update tile appears. One press and it's done. |
 
 ## 🧩 The apps
@@ -157,8 +158,8 @@ and **Back to the TV** gives it back. It works at home, on the same network.
 
 reely looks for a new version about once a day (and a little while after
 the box starts). When there is one, an **Update** tile appears on the home
-screen with what's new. To look right away: hold **OK** on the TV tile →
-**Check for updates**, or in the app tap the box's name → **Check for
+screen with what's new. To look right away: open **Settings** →
+**Updates** on the TV, or in the app tap the box's name → **Check for
 updates**. Press **Update now**, and
 reely installs it with the system's own security updates and restarts by
 itself. You can do the same from your phone.
@@ -216,9 +217,10 @@ the password, and **New password** makes a fresh one.
 
 <br>
 
-On the phone page, under the ⚙️ cog: sound (including passing Dolby and DTS
-to a receiver), picture and frame rate, servers, highlights, games, backup and
-updates. Every setting shows what it is now. Everything is also in `~reely/.config/reely/reely.conf`,
+On the TV, open the **Settings** tile: Bluetooth, standby, sound (including
+sending Dolby and DTS to a receiver), picture, servers, the screensaver and
+updates. The phone page has them under the ⚙️ cog, together with games, backups
+and the login for the box. Every setting shows what it is now. Everything is also in `~reely/.config/reely/reely.conf`,
 explained in the [full guide](docs/GUIDE.md#settings).
 </details>
 
@@ -232,8 +234,11 @@ explained in the [full guide](docs/GUIDE.md#settings).
 - **Sleep timer:** while watching, hold **OK** → Sleep timer (30 minutes to
   2 hours, or at the end of what plays). Also in the TV tile's menu and
   the app.
-- **When nothing happens:** the web page → The box can switch it off after
-  2, 4 or 6 hours of nothing. Either way the TV counts down a minute
+- **Standby:** open **Settings** → **Standby and switching off** → **Try
+  standby**. The box sleeps for 20 seconds, wakes itself, and then you can test
+  whether your remote, your controller or your phone wakes it.
+- **When nothing happens:** the same page in Settings, or the web page. The box
+  can go to standby or shut down after a few hours of nothing. Either way the TV counts down a minute
   first; any button keeps it on.
 - **Turn on from the phone** (Android): switch on "Wake on LAN" once in the
   box's BIOS and use a network cable; the app then offers **Turn on** when
@@ -314,10 +319,11 @@ depends on who put it there.
 
 <br>
 
-Plug one in with a cable: it's a remote for all of reely too. The directions
+Plug one in with a cable, or pair it over Bluetooth: **Settings** → **Controllers
+and Bluetooth** → **Pair a Bluetooth device**. It's a remote for all of reely too. The directions
 move, Cross or A is OK, Circle or B is Back, and holding OK opens the menu. In
-a game, hold the PS, Xbox or Home button for a second to leave. Hold OK on the
-Apps tile → **Controllers** shows what's connected.
+a game, hold the PS, Xbox or Home button for a second to leave. The same
+page in Settings shows what's connected.
 </details>
 
 <details>

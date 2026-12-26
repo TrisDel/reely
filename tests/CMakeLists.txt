@@ -196,3 +196,16 @@ endif()
 
 # These keep their things in the same test folder: one at a time.
 set_tests_properties(videos outside store PROPERTIES RESOURCE_LOCK videosjson)
+
+# Bluetooth, against a stand-in for BlueZ on a private session bus.
+qt_add_executable(test_bluetooth test_bluetooth.cpp fake_bluez.h ../src/input/Bluetooth.h ../src/input/Bluetooth.cpp
+    ../src/core/Prefs.h ../src/core/Prefs.cpp)
+target_include_directories(test_bluetooth PRIVATE ../src)
+target_link_libraries(test_bluetooth PRIVATE Qt6::Core Qt6::DBus Qt6::Qml Qt6::Test)
+if(DBUS_RUN_SESSION)
+    add_test(NAME bluetooth COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:test_bluetooth>)
+else()
+    add_test(NAME bluetooth COMMAND test_bluetooth)
+endif()
+qt_add_executable(fake_bluez fake_bluez.cpp fake_bluez.h)
+target_link_libraries(fake_bluez PRIVATE Qt6::Core Qt6::DBus)

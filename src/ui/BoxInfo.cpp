@@ -3,7 +3,9 @@
 #include <QCoreApplication>
 #include <QNetworkInterface>
 #include <QRandomGenerator>
+#include <QDir>
 #include <QSettings>
+#include <QStorageInfo>
 #include <QSysInfo>
 
 #ifdef REEL_WEB
@@ -80,6 +82,11 @@ QString BoxInfo::webPassword() const
 QString BoxInfo::hostName() const
 {
     return QSysInfo::machineHostName();
+}
+
+double BoxInfo::freeGigabytes() const
+{
+    return QStorageInfo(QDir::homePath()).bytesAvailable() / 1e9;
 }
 
 QString BoxInfo::newWebPassword()

@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <mpv/client.h>
 
-void applyAudioOptions(mpv_handle *mpv)
+void applyAudioOptions(mpv_handle *mpv, bool live)
 {
     const auto opt = [mpv](const char *name, const char *value) { mpv_set_option_string(mpv, name, value); };
     // Audio passthrough to a receiver/soundbar, from ~/.config/reely/reely.conf:
@@ -24,7 +24,9 @@ void applyAudioOptions(mpv_handle *mpv)
     const QString configuredDevice = (deviceValue.typeId() == QMetaType::QStringList
                                           ? deviceValue.toStringList().join(QLatin1Char(','))
                                           : deviceValue.toString()).trimmed();
-    if (!configuredDevice.isEmpty()) {
+    if (live) {
+        // The output itself changes with a restart (SoundCheck).
+    } else if (!configuredDevice.isEmpty()) {
         opt("audio-device", configuredDevice.toUtf8().constData());
         qInfo("reely: sound to %s (audio/device in reely.conf)", qPrintable(configuredDevice));
     } else {
@@ -33,12 +35,14 @@ void applyAudioOptions(mpv_handle *mpv)
     // Lip sync: [audio] delayMs, negative = sound earlier (for a TV that
     // shows the picture late, or early). Within +/- 2 s.
     const int delayMs = std::clamp(settings.value("audio/delayMs", 0).toInt(), -2000, 2000);
-    if (delayMs != 0) {
+    if (delayMs != 0 || live) {
         opt("audio-delay", QByteArray::number(delayMs / 1000.0, 'f', 3).constData());
         qInfo("reely: sound shifted by %d ms", delayMs);
     }
-    const QByteArray spdif = settings.value("audio/passthrough").toString().remove(' ').toLower().toUtf8();
-    if (!spdif.isEmpty()) {
+    const QVariant raw = settings.value("audio/passthrough");
+    const QByteArray spdif = (raw.typeId() == QMetaType::QStringList ? raw.toStringList().join(QLatin1Char(',')) : raw.toString())
+                                 .remove(' ').toLower().toUtf8();
+    if (!spdif.isEmpty() || live) {
         opt("audio-spdif", spdif.constData());
         qInfo("reely: audio passthrough: %s", spdif.constData());
     }

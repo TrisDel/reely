@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.41.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.42.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,6 +47,8 @@ set(REEL_SOURCES
     src/input/RemoteInput.h         src/input/RemoteInput.cpp
     src/input/RemoteControl.h       src/input/RemoteControl.cpp
     src/input/Gamepads.h            src/input/Gamepads.cpp
+    src/input/Bluetooth.h           src/input/Bluetooth.cpp
+    src/core/Prefs.h                src/core/Prefs.cpp
     src/core/AudioLevel.h           src/core/AudioLevel.cpp
     src/core/SleepBlocker.h         src/core/SleepBlocker.cpp
     src/core/NowPlaying.h
@@ -149,6 +151,8 @@ qt_add_qml_module(reely
         qml/DetailButton.qml
         qml/ActionMenu.qml
         qml/ServerPicker.qml
+        qml/SettingsView.qml
+        qml/PairSheet.qml
         qml/PeopleRow.qml
         qml/TrackPanel.qml
         qml/Screensaver.qml
@@ -164,6 +168,7 @@ qt_add_qml_module(reely
         icons/wide/music.png
         icons/wide/weather.png
         icons/wide/apps.png
+        icons/wide/settings.png
         icons/wide/install.png
         icons/wide/update.png
         icons/install.png

@@ -29,12 +29,17 @@ QString envOr(const char *name, const QString &fallback)
 
 SoundCheck::SoundCheck(Updater *updater, QObject *parent)
     : QObject(parent)
-    , m_updater(updater)
     , m_asound(envOr("REEL_ASOUND", QStringLiteral("/proc/asound")))
     , m_asoundConf(envOr("REEL_ASOUND_CONF", QStringLiteral("/etc/asound.conf")))
 {
-    if (m_updater)
-        connect(m_updater, &Updater::answered, this, [this](const QString &id, bool ok, const QString &message) {
+    if (updater)
+        setUpdater(updater);
+}
+
+void SoundCheck::setUpdater(Updater *updater)
+{
+    m_updater = updater;
+    connect(m_updater, &Updater::answered, this, [this](const QString &id, bool ok, const QString &message) {
             if (id != m_useId)
                 return;
             m_useId.clear();
@@ -47,6 +52,7 @@ SoundCheck::SoundCheck(Updater *updater, QObject *parent)
                 qInfo("reely: sound: %s; restarting so the players use it", qPrintable(message));
                 QTimer::singleShot(1500, this, &SoundCheck::restartRequested);
             }
+            emit changed();
         });
 }
 
@@ -190,7 +196,9 @@ QString SoundCheck::test(const QString &card, int dev)
             self->m_test.insert(QStringLiteral("error"), error);
             qWarning("reely: sound: test tone failed: %s", qPrintable(error));
         }
+        emit self->changed();
     });
+    emit changed();
     return {};
 }
 
@@ -208,6 +216,7 @@ QString SoundCheck::use(const QString &card, int dev)
         return QStringLiteral("the box is busy with updates; try again in a moment");
     m_useId = id;
     m_use = {{"card", card}, {"dev", dev}, {"state", QStringLiteral("working")}};
+    emit changed();
     return {};
 }
 

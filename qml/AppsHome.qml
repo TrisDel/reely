@@ -15,6 +15,7 @@ FocusScope {
     signal openGames()
     signal openGamesSetup()
     signal openApps()
+    signal openSettings()
     signal openInstall()
     signal openUpdate()
     signal openVideos(string app)  // YouTube, ...
@@ -57,8 +58,8 @@ FocusScope {
     // line changes would put the focus back on the first tile (it did, each
     // time something refreshed on returning here).
     function subFor(key) {
-        return key === "tv" ? (Updater.supported && !Installer.live ? qsTr("Movies & Shows · hold OK for more")
-                                                                     : qsTr("Movies & Shows · hold OK to connect a phone"))
+        return key === "tv" ? qsTr("Movies & Shows · hold OK for more")
+             : key === "settings" ? qsTr("Everything about the box")
              : key === "install" ? installStatus
              : key === "music" ? (Music.active ? Music.title : qsTr("Your albums and playlists"))
              : key === "apps" ? (Shelf.all.some(a => a.on && (a.update || a.pulled)) ? qsTr("One of your apps needs your attention") : qsTr("Add, remove or move apps"))
@@ -72,7 +73,7 @@ FocusScope {
         return app && app.pulled ? qsTr("No longer available") : ""
     }
     function enabledFor(key) {
-        return key === "tv" || key === "apps" || key === "music" || key === "weather" || key === "install" || key === "update" ? true
+        return key === "tv" || key === "apps" || key === "settings" || key === "music" || key === "weather" || key === "install" || key === "update" ? true
              : key !== "games" || Games.available || Games.canSetUp || gamesWorking
     }
 
@@ -122,7 +123,7 @@ FocusScope {
     // Apps, and what comes and goes.
     readonly property var apps: Shelf.all.filter(a => a.on)
         .map(a => ({ key: a.key, name: a.name, video: Videos.apps.some(v => v.id === a.key) }))
-        .concat([{ key: "apps", name: qsTr("Apps") }])
+        .concat([{ key: "apps", name: qsTr("Apps") }, { key: "settings", name: qsTr("Settings") }])
         .concat(Installer.live ? [{ key: "install", name: qsTr("Install") }] : [])
         .concat(root.showUpdate ? [{ key: "update", name: qsTr("Update") }] : [])
     // A tile coming or going (Update, an app removed on the phone) leaves the
@@ -170,6 +171,7 @@ FocusScope {
         else if (app.key === "music") openMusic()
         else if (app.key === "weather") openWeather()
         else if (app.key === "apps") openApps()
+        else if (app.key === "settings") openSettings()
         else if (app.key === "install") openInstall()
         else if (app.key === "update") openUpdate()
         else if (app.key === "games") {

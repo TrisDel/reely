@@ -27,7 +27,7 @@ class Standby : public QObject
     Q_PROPERTY(bool works READ works NOTIFY changed)          // tried, and it went well
     Q_PROPERTY(bool on READ on NOTIFY changed)                // instead of shutting down by itself
     Q_PROPERTY(bool asleep READ asleep NOTIFY changed)        // from going down until it's back
-    Q_PROPERTY(QStringList wakers READ wakers NOTIFY changed) // what woke it so far: usb, network
+    Q_PROPERTY(QStringList wakers READ wakers NOTIFY changed) // what woke it so far: usb, bluetooth, network
     Q_PROPERTY(bool lost READ lost NOTIFY changed)            // the last try: it never came back
 
 public:
@@ -36,6 +36,8 @@ public:
     void setUpdater(Updater *updater);
     using TonePlayer = std::function<void(const QString &device, std::function<void(const QString &error)> done)>;
     void setTonePlayer(TonePlayer player) { m_tone = std::move(player); }
+    // Whether Bluetooth may wake the box right now (Bluetooth::canWake).
+    void setBluetooth(std::function<bool()> wakes) { m_bluetooth = std::move(wakes); }
     void setDelay(int ms) { m_delayMs = ms; }                 // tests
 
     bool possible() const;
@@ -59,7 +61,7 @@ public:
 signals:
     void changed();
     void aboutToSleep();                                      // what plays stops, so its place is saved
-    // what: "" | "try" | "button"; by: "clock" | "usb" | "network" | "" (unknown)
+    // what: "" | "try" | "button"; by: "clock" | "usb" | "bluetooth" | "network" | "" (unknown)
     void woke(const QString &what, int seconds, const QString &by);
     void failed(const QString &message);
 
@@ -69,6 +71,7 @@ private:
 
     QPointer<Updater> m_updater;
     TonePlayer m_tone;
+    std::function<bool()> m_bluetooth;
     QString m_what, m_id;
     QStringList m_wakers;
     bool m_works = false, m_on = false, m_asleep = false, m_lost = false;

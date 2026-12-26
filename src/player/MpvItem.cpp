@@ -226,6 +226,8 @@ void MpvItem::updateSleepBlock()
     SleepBlocker::instance()->hold(this, m_active && !m_paused && !m_muted);
 }
 
+void MpvItem::audioOptionsChanged() { applyAudioOptions(m_h->mpv, true); }
+
 void MpvItem::applyAudioLevel()
 {
     const AudioLevel *level = AudioLevel::instance();

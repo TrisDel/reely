@@ -5,6 +5,22 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.42.0
+- There is a Settings tile on the home screen. Everything about the box is now in
+  one place on the TV: controllers and Bluetooth, standby and switching off,
+  sound, picture, servers, your phone, the screensaver, updates, and what the
+  box is called and where it is on the network.
+- You can pair Bluetooth controllers, remotes and keyboards on the TV. The box
+  needs Bluetooth for that, or a USB dongle. On a PS5 controller, hold the PS
+  button and the Create button together until the light flashes quickly.
+- What you paired may wake the box from standby, for example with the PS button.
+  Not every box keeps its USB ports switched on in standby, so test it once:
+  Settings, Standby and switching off, Test what wakes the box.
+- Lip sync, the speakers, and sending Dolby and DTS to a receiver now change right
+  away, also while a film plays.
+- You can choose when the screensaver starts, or that it never does.
+- The menu of the TV tile is shorter, because most of it moved to Settings.
+
 ## 0.41.0
 - reely can put the box in standby. It sleeps with everything in memory, and is
   back within seconds where you left off.

@@ -141,6 +141,7 @@ public:
     // Asks each server whether it's there right now (a few seconds at most);
     // the answers update `servers`.
     Q_INVOKABLE void checkServers();
+    Q_INVOKABLE void readPlayback();                     // reely.conf's [audio]: what may be sent as it is
 
     // --- Browsing --------------------------------------------------------
     // Builds the home rows the first time; afterwards refreshes them in place.

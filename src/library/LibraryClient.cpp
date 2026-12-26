@@ -51,14 +51,7 @@ LibraryClient::LibraryClient(QObject *parent)
     // What this box can decode, and the playback settings from reely.conf.
     m_caps = HardwareCaps::detect();
     m_playback.directPlayEverything = qgetenv("REEL_DIRECTPLAY") == "all";
-    // "ac3,eac3" unquoted in reely.conf is read as a list, quoted as text.
-    const QVariant passthrough = s.value("audio/passthrough");
-    m_playback.passthrough = passthrough.typeId() == QMetaType::QStringList
-        ? passthrough.toStringList() : passthrough.toString().split(',', Qt::SkipEmptyParts);
-    for (QString &p : m_playback.passthrough)
-        p = p.trimmed().toLower();
-    m_playback.passthrough.removeAll(QString());
-    m_playback.maxAudioChannels = s.value("audio/maxChannels", 8).toInt();
+    readPlayback();
     if (m_caps.usable())
         qInfo("reely: hardware decode (%s): %s", qPrintable(m_caps.driver),
               qPrintable(m_caps.codecNames().join(", ")));
@@ -73,6 +66,20 @@ LibraryClient::LibraryClient(QObject *parent)
 
     m_qcTimer.setInterval(2500);
     connect(&m_qcTimer, &QTimer::timeout, this, &LibraryClient::pollQuickConnect);
+}
+
+void LibraryClient::readPlayback()
+{
+    const QSettings s;
+    // "ac3,eac3" unquoted in reely.conf is read as a list, quoted as text.
+    const QVariant passthrough = s.value("audio/passthrough");
+    m_playback.passthrough = passthrough.typeId() == QMetaType::QStringList
+        ? passthrough.toStringList() : passthrough.toString().split(',', Qt::SkipEmptyParts);
+    for (QString &p : m_playback.passthrough)
+        p = p.trimmed().toLower();
+    m_playback.passthrough.removeAll(QString());
+    const int channels = s.value("audio/maxChannels", 0).toInt();
+    m_playback.maxAudioChannels = channels > 0 ? channels : 8;
 }
 
 // ---------------------------------------------------------------------------

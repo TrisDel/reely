@@ -4,10 +4,12 @@
 #include <QString>
 #include <QVariantMap>
 #include <functional>
+#include <QtQml/qqmlregistration.h>
 
 class Updater;
 
-// The web page's Sound check: what reely does with sound right now, a test
+// The Sound check of the web page and of the TV's settings (QML singleton
+// `Sound`): what reely does with sound right now, a test
 // tone on any output, and "use this one".
 //  * status(): reely's own volume and mute, where the sound goes
 //    (/etc/asound.conf as reely-setup wrote it, or an [audio] device in
@@ -21,21 +23,25 @@ class Updater;
 class SoundCheck : public QObject
 {
     Q_OBJECT
+    QML_NAMED_ELEMENT(Sound)
+    QML_SINGLETON
 public:
     // device: an mpv audio device ("alsa/plughw:CARD=PCH,DEV=3" or
     // "alsa/default"); done(error) when it's over, error empty if it played.
     using TonePlayer = std::function<void(const QString &device, std::function<void(const QString &error)> done)>;
 
-    explicit SoundCheck(Updater *updater, QObject *parent = nullptr);
+    explicit SoundCheck(Updater *updater = nullptr, QObject *parent = nullptr);
+    void setUpdater(Updater *updater);
     void setTonePlayer(TonePlayer player) { m_tone = std::move(player); }
 
-    QVariantMap status() const;
+    Q_INVOKABLE QVariantMap status() const;
     // Return an error for the page, or an empty string.
-    QString test(const QString &card, int dev);
-    QString use(const QString &card, int dev);
+    Q_INVOKABLE QString test(const QString &card, int dev);
+    Q_INVOKABLE QString use(const QString &card, int dev);
     void unmute();
 
 signals:
+    void changed();                          // a test or a "use" got further
     void restartRequested();
 
 private:
@@ -44,7 +50,7 @@ private:
     const Output *find(const QList<Output> &list, const QString &card, int dev) const;
     QVariantMap current() const;
 
-    Updater *m_updater;
+    Updater *m_updater = nullptr;
     TonePlayer m_tone;
     QString m_asound;
     QString m_asoundConf;

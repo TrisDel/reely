@@ -67,9 +67,20 @@ the shelf.
 - **Standby**: suspend to memory, tried on the TV before it's offered
   (`src/core/Standby`). The updater's helper does the sleeping: it sets the
   clock that wakes the box during a try, and allows wired network cards and USB
-  devices with keys to wake it. A mouse, a controller and Bluetooth may not. If
+  devices with keys to wake it. A mouse and a
+  controller on a cable may not. Bluetooth may, as long as something is paired and
+  the setting is on (`Bluetooth::canWake`). If
   a try never comes back, reely says so at the next start and keeps shutting
   down as before. Log: `/var/lib/reely-update/last-sleep.log`.
+- **Settings**: `qml/SettingsView.qml`, a list of rows per topic. The values in
+  reely.conf that it may change are in `src/core/Prefs.cpp`. What needs more
+  than a switch is asked of `Main.qml` (`doSetting`).
+- **Bluetooth**: `src/input/Bluetooth.cpp` talks to BlueZ over the system bus and
+  shows controllers, remotes and keyboards only. A device that has been on
+  something else since (a controller on a console) is forgotten and paired
+  again when you choose it. Debian's `bluez` comes with the package; USB dongles
+  often need `firmware-realtek` as well. To try it without a dongle:
+  `dbus-run-session sh -c 'fake_bluez & REEL_BLUEZ_BUS=session reely'`.
 - **Music**: reely's own player for the music on the Plex or Jellyfin server
   in use. A second libmpv without a picture, gapless, with a queue; songs
   half heard count as played on the server. The equalizer comes from a
