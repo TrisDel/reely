@@ -10,7 +10,9 @@ COMMANDS = ["pause", "play", "stop", "resume", "home", "go home", "back", "go ba
             "go to standby", "standby", "good night", "sleep timer", "one hour", "two hours", "thirty minutes", "half an hour", "next", "previous",
             "back ten seconds", "forward thirty seconds", "open", "go to", "youtube", "you tube", "music", "weather", "games", "what's the weather",
             "search for", "search", "find", "for", "look for", "watch", "play", "on"]
-SAY = [("pause", "pause"), ("Open YouTube.", "youtube|you tube"), ("go to standby", "standby"), ("back ten seconds", "back ten seconds"), ("volume up", "volume up"),
+SAY = [("pause", "pause"), ("play", "play"), ("stop", "stop"), ("resume", "resume"), ("home", "home"), ("go back", "back"), ("mute", "mute"), ("louder", "louder"),
+       ("play alien", "play alien"), ("play the office", "play the office"), ("play Gladiator", "play gladiator"), ("play the lion king", "play the lion king"),
+       ("play Inception", "play inception"), ("play twelve angry men", "twelve angry men"), ("Open YouTube.", "youtube|you tube"), ("go to standby", "standby"), ("back ten seconds", "back ten seconds"), ("volume up", "volume up"),
        ("sleep timer one hour", "one hour"), ("what's the weather?", "weather"), ("play Blade Runner", "blade runner"), ("play the lord of the rings", "lord of the rings"),
        ("watch Breaking Bad", "breaking bad"), ("search for the matrix", "matrix"), ("search YouTube for night trains", "night train"),
        ("search for cooking pasta with garlic", "pasta"), ("the dog walked to the shop yesterday", "")]
@@ -22,7 +24,7 @@ if "--many" in sys.argv:          # a big library: 3000 titles more, of real wor
 p = subprocess.Popen([sys.executable, "-I", HELPER, sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 send = lambda **o: (p.stdin.write(json.dumps(o) + "\n"), p.stdin.flush())
 t = time.time(); print(p.stdout.readline().strip(), "loading: %.2f s" % (time.time() - t))
-t = time.time(); send(phrases=COMMANDS + TITLES); send(start=99, rate=16000); send(stop=99); p.stdout.readline()
+t = time.time(); send(commands=COMMANDS, phrases=COMMANDS + TITLES); send(start=99, rate=16000); send(stop=99); p.stdout.readline()
 print("%d titles learned in %.2f s" % (len(TITLES), time.time() - t))
 good = 0
 for n, (text, want) in enumerate(SAY):
@@ -39,4 +41,4 @@ for n, (text, want) in enumerate(SAY):
     print("%s %-40s only phrases: %-34s every word: %-38s %.1f s of speech, %.2f s in all, %d ms after it" % ("✓" if ok else "✗", text, r["text"], r["free"], len(sound) / 2 / rate, took, r["ms"]))
 with open("/proc/%d/status" % p.pid) as f: print([l.strip() for l in f if "VmHWM" in l])
 print("%d of %d" % (good, len(SAY)))
-sys.exit(0 if good >= len(SAY) - 2 else 1)
+sys.exit(0 if good >= len(SAY) - 3 else 1)

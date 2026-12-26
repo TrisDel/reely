@@ -188,11 +188,12 @@ void Voice::send(const QJsonObject &line)
 
 void Voice::sendPhrases()
 {
-    const QStringList now = VoiceWords::phrases(m_apps ? m_apps() : QList<VoiceWords::App>(), m_titles);
+    const QList<VoiceWords::App> apps = m_apps ? m_apps() : QList<VoiceWords::App>();
+    const QStringList now = VoiceWords::phrases(apps, m_titles);
     if (now == m_phrases)
         return;
     m_phrases = now;
-    send({{"phrases", QJsonArray::fromStringList(now)}});
+    send({{"commands", QJsonArray::fromStringList(VoiceWords::phrases(apps, {}))}, {"phrases", QJsonArray::fromStringList(now)}});
 }
 
 void Voice::refreshTitles()

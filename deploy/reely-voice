@@ -116,6 +116,28 @@ class Vosk:
         return Listener(self.lib, r)
 
 
+class Both:
+    """Listens for the commands and for everything there is, at once. A whole
+    command wins: next to thousands of titles, "pause" sounds like "class"."""
+    def __init__(self, vosk, rate, commands, phrases):
+        self.commands = vosk.listener(rate, commands) if commands else None
+        self.all = vosk.listener(rate, phrases)
+
+    def hear(self, sound):
+        for one in (self.commands, self.all):
+            if one:
+                one.hear(sound)
+
+    def text(self):
+        command, everything = self.commands.text() if self.commands else "", self.all.text()
+        return command if command and "[unk]" not in command else everything
+
+    def close(self):
+        for one in (self.commands, self.all):
+            if one:
+                one.close()
+
+
 class Listener:
     def __init__(self, lib, r):
         self.lib, self.r, self.parts = lib, r, []
@@ -138,7 +160,7 @@ class Listener:
 def listen(folder, lines):
     vosk = Vosk(folder)
     say(ready=True)
-    phrases, now = [], None
+    commands, phrases, now = [], [], None
     # One that knows the phrases, ready for the next time: with thousands of
     # titles it takes a moment to make.
     spare, usual = None, 16000.0
@@ -147,7 +169,7 @@ def listen(folder, lines):
         nonlocal spare
         if spare:
             spare.close()
-        spare = vosk.listener(usual, phrases)
+        spare = Both(vosk, usual, commands, phrases)
 
     for line in lines:
         try:
@@ -156,6 +178,8 @@ def listen(folder, lines):
             continue
         if "phrases" in o:
             phrases = [str(x) for x in o["phrases"]][:20000] + ["[unk]"]
+            commands = [str(x) for x in o.get("commands", [])]
+            commands += ["[unk]"] if commands else []
             prepare()
         elif "start" in o:
             if now:
