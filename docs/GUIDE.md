@@ -192,7 +192,9 @@ hold the microphone button on the phone's remote, speak, and let go.
 |---|---|
 | Control what plays | "Pause", "Play", "Stop", "Next", "Back ten seconds", "Forward two minutes", "Volume up", "Volume thirty", "Mute" |
 | Go somewhere | "Open YouTube", "Music", "Home", "Back", "Settings", "What's the weather?" |
-| Play or open a title | "Play Blade Runner", "Watch Breaking Bad" (goes on with the next episode), "Open Heat" |
+| Play or open a title | "Play Blade Runner", "Play Blade Runner from the beginning", "Open Heat" |
+| Watch a series | "Play the next episode of Breaking Bad", "Play the latest episode of Severance", "Breaking Bad season two episode five", and "Next episode" while it plays |
+| Change what plays | "Turn on the subtitles", "Subtitles off", "Start over", "What's playing?" |
 | Search | "Search for dinosaurs", "Search YouTube for night trains" |
 | The box | "Go to standby", "Shut down" (asks first), "Sleep timer one hour", "Sleep timer off" |
 
@@ -442,6 +444,10 @@ panel are remembered under `[tracks]` (per film / per series, the last 300);
 delete a line there to forget one.
 
 ## Screensaver videos
+
+While one of Apple's videos plays, the screensaver shows where it was filmed:
+at the start, and again when the camera gets somewhere else. The names come from
+Apple's own list. Your own videos and those of your server show no place.
 
 The easiest way: on the web page, Settings → Screensaver → **Screensaver
 videos**. Under "From Apple", tick groups of Apple TV's own aerials

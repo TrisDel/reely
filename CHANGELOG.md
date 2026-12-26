@@ -5,6 +5,21 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.46.0
+- The screensaver shows where Apple's videos were filmed: a moment after the
+  video starts, and again when the camera gets somewhere else. Videos of your own
+  show nothing. The box fetches the names by itself, shortly after this update.
+- Voice control understands more:
+  - "Play the next episode of Breaking Bad", also the first or the latest one,
+    and "Play Breaking Bad season two episode five".
+  - "Next episode" while a series plays, "Start over", and "Turn on the
+    subtitles" or "Subtitles off".
+  - "Continue watching Breaking Bad", "Play Blade Runner from the beginning",
+    "Play some music", "What time is it?" and "What's playing?".
+  - It doesn't mind "please", "can you" or "I want to watch".
+- The TV no longer waits when the player is busy starting its sound. It could
+  stand still for a moment, or in rare cases for good.
+
 ## 0.45.0
 - A test for hands-free voice control. Put your phone on the table, play a film
   and say "Okay Nabu" from the couch, and then what you want. The film gets

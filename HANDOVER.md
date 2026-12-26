@@ -439,6 +439,9 @@ suite is the safety net — run it before every image build.
   resume, 404, uploads, names, removal).
 
 ## Apple's aerials (0.24.0, replacing the NASA set)
+- Places (0.46.0): `pointsOfInterest` in Apple's list has a key per second, whose
+  text is in `TVIdleScreenStrings.bundle/en.lproj` (a binary property list, read
+  by `ScreensaverClips::strings`). Lists from before this are fetched once more.
 - Catalogue: Apple's tvOS 26 resources tar (two URLs, tried in order;
   feeds listed at gist.github.com/theothernt/57a51cade0c12c407f48a5121e0939d5),
   ≤ 16 MB, entries.json found by name inside (tarMember, plain ustar).
@@ -589,6 +592,13 @@ suite is the safety net — run it before every image build.
 - Titles come from `Backend::titles` in parts of 400, asked again after six hours.
 - Tests: `tests/test_voice.cpp` with `fake_voice.py` (what's "said" is text), and
   `.github/workflows/voice.yml` with the real model and a computer voice (weekly).
+- Episodes (0.46.0): `VoiceWords` finds which one, `src/library/Episodes` looks it
+  up. "Season to" is two and "episode for" is four. After "play" and the like, the
+  commands only win when it's one whole command: with "is" among the words, "the
+  office" was heard as "the off is". Every loose word that's added can do that, so
+  run `voice.yml` after changing the lists.
+- While something plays, the screens never wait for mpv (`set()` in MpvItem): a
+  blocked `mpv_set_property` once stopped the whole TV.
 - Hands-free (0.45.0, a test): `POST /api/voice/room`, and then sound without
   end; every piece is answered with how it's going (`Voice::roomStatus`). The
   helper's `Room` listens for a name, then for a command, and ignores what's five

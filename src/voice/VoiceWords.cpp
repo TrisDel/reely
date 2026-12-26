@@ -125,7 +125,7 @@ QString withoutManners(QString said)
                 more = true;
             }
     }
-    for (const auto &[start, instead] : {std::pair{"i want to watch ", "watch "}, std::pair{"i want to see ", "watch "}, std::pair{"let's watch ", "watch "}, std::pair{"i want to ", ""}})
+    for (const auto &[start, instead] : {std::pair{"i want to watch ", "watch "}, std::pair{"i want to see ", "watch "}, std::pair{"let's watch ", "watch "}, std::pair{"i want to ", ""}, std::pair{"playing ", "play "}})
         if (said.startsWith(QLatin1String(start)))
             said = QLatin1String(instead) + said.mid(qsizetype(qstrlen(start)));
     // "Can you" is easily heard as something else ("game you play...").
