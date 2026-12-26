@@ -78,6 +78,7 @@ run() { # [--check | request-json] ; env FAKE_* passes through
         REEL_UPDATE_SOURCES="$T/reely.sources" REEL_BOOT="$T/boot" REEL_KERNEL=6.12.9-amd64 \
         REEL_ASOUND="$T/asound" REEL_ASOUND_CONF="$T/asound.conf" REEL_HOMES="$T/homes" \
         REEL_USERADD="$T/bin/useradd" REEL_CHPASSWD="$T/bin/chpasswd" REEL_GETENT="$T/bin/getent" \
+        REEL_SYS="$T/sys" REEL_ETHTOOL="$T/bin/ethtool" REEL_CLOCK="$T/slept" REEL_SLEEP_WAIT=1 \
         python3 -I "$HELPER" "${args[@]}" > "$T/out" 2>&1 || true
 }
 said() { python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); print(a.get(sys.argv[2]))' "$T/state/answer.json" "$1"; }
@@ -207,9 +208,60 @@ for bad in '{"id":"a3","action":"admin","name":"root","password":"secret12"}' \
     [ "$(said ok)" = False ] && ! grep -q "useradd" "$T/calls" && [ ! -e "$T/chpasswd-in" ] && pass "admin refused: ${bad:20:40}" || failt "admin accepted: $bad"
 done
 
+# ---- Standby
+S=$T/sys
+usb() { # path, then its interfaces as class:subclass:protocol
+    local d=$S/devices/pci0000:00/0000:00:14.0/$1; shift
+    mkdir -p "$d/power"; echo disabled > "$d/power/wakeup"; echo 0 > "$d/power/wakeup_count"; ln -s "$d" "$S/bus/usb/devices/$(basename "$d")"
+    local n=0 c; for c in "$@"; do mkdir -p "$d/$(basename "$d"):1.$n"; IFS=: read -r a b p <<<"$c"
+        echo "$a" > "$d/$(basename "$d"):1.$n/bInterfaceClass"; echo "$b" > "$d/$(basename "$d"):1.$n/bInterfaceSubClass"; echo "$p" > "$d/$(basename "$d"):1.$n/bInterfaceProtocol"; n=$((n+1)); done
+}
+mkdir -p "$S/power" "$S/class/rtc/rtc0" "$S/bus/usb/devices" "$S/class/net/enp1s0/device/power" "$S/class/net/wlan0/device" "$S/class/net/wlan0/wireless"
+echo "freeze mem disk" > "$S/power/state"; echo "[s2idle] deep" > "$S/power/mem_sleep"; echo 1 | tee "$S/class/net/enp1s0/type" > "$S/class/net/wlan0/type"
+echo 3 > "$S/class/net/enp1s0/device/power/wakeup_count"; : > "$S/class/rtc/rtc0/wakealarm"
+usb usb1; mkdir -p "$S/devices/pci0000:00/0000:00:14.0/power"; echo disabled > "$S/devices/pci0000:00/0000:00:14.0/power/wakeup"
+usb usb1/1-2 09:00:00; usb usb1/1-2/1-2.1 03:01:01 03:01:02; usb usb1/1-3 03:01:02; usb usb1/1-4 e0:01:01 e0:01:01; usb usb1/1-5 01:01:00 03:00:00
+U=$S/devices/pci0000:00/0000:00:14.0/usb1
+mkdir -p "$U/1-5/1-5:1.1/input/input9/capabilities"; echo "7fdb000000000000 0 0 0 0" > "$U/1-5/1-5:1.1/input/input9/capabilities/key"
+cat > "$T/bin/ethtool" <<'X'
+#!/bin/sh
+echo "ethtool $*" >> "$CALLS"
+X
+cat > "$T/bin/systemctl" <<'X'
+#!/bin/sh
+echo "systemctl $*" >> "$CALLS"
+[ "$1" = suspend ] || exit 0
+[ -n "$FAKE_NO_SLEEP" ] && exit 0
+cp "$T/sys/class/rtc/rtc0/wakealarm" "$T/alarm-was"
+[ -n "$FAKE_WAKER" ] && echo 9 > "$FAKE_WAKER"
+echo "${FAKE_SLEPT:-20.4}" > "$T/slept"
+X
+chmod +x "$T/bin/ethtool" "$T/bin/systemctl"
+nap() { : > "$T/calls"; echo 0 > "$T/slept"; echo 0 > "$U/1-2/1-2.1/power/wakeup_count"; run "$1"; }
+nap '{"id":"n1","action":"sleep","wake":20}'
+[ "$(said ok) $(said by) $(said slept)" = "True clock 20.4" ] && pass "standby: slept, and the clock woke it" || failt "standby: $(cat "$T/state/answer.json") $(cat "$T/out")"
+grep -q "systemctl suspend -i" "$T/calls" && [ "$(cat "$T/alarm-was")" = "+20" ] && [ "$(cat "$S/class/rtc/rtc0/wakealarm")" = 0 ] && pass "standby: the clock set before, and cleared after" || failt "standby alarm: $(cat "$T/calls")"
+[ "$(cat "$S/power/mem_sleep")" = deep ] && pass "standby: the deep kind" || failt "standby: mem_sleep"
+on=; for d in 1-2/1-2.1 1-2 . ../ 1-3 1-4 1-5; do on="$on $(cat "$U/$d/power/wakeup")"; done
+[ "$on" = " enabled enabled enabled enabled disabled disabled disabled" ] && pass "standby: a remote may wake it, a mouse, Bluetooth and a controller may not" || failt "standby wakers:$on"
+[ "$(grep ethtool "$T/calls")" = "ethtool -s enp1s0 wol g" ] && pass "standby: the wired network may wake it" || failt "standby ethtool: $(cat "$T/calls")"
+FAKE_SLEPT=12 FAKE_WAKER="$U/1-2/1-2.1/power/wakeup_count" nap '{"id":"n2","action":"sleep","wake":60}'
+[ "$(said by)" = usb ] && pass "standby: woken by the remote" || failt "standby by: $(said by)"
+FAKE_SLEPT=500 FAKE_WAKER="$S/class/net/enp1s0/device/power/wakeup_count" nap '{"id":"n3","action":"sleep","wake":0}'
+[ "$(said by)" = network ] && [ "$(cat "$T/alarm-was")" = 0 ] && pass "standby: woken over the network, no clock" || failt "standby by: $(said by)"
+FAKE_NO_SLEEP=1 nap '{"id":"n4","action":"sleep","wake":20}'
+[ "$(said ok)" = False ] && said message | grep -q "didn't go to sleep" && pass "standby: said when it didn't sleep" || failt "standby: $(cat "$T/state/answer.json")"
+rm "$S/class/rtc/rtc0/wakealarm"; rmdir "$S/class/rtc/rtc0"
+nap '{"id":"n5","action":"sleep","wake":20}'
+[ "$(said ok)" = False ] && ! grep -q suspend "$T/calls" && pass "standby: no test without a clock to wake it" || failt "standby: slept without a clock"
+echo freeze > "$S/power/state"
+nap '{"id":"n6","action":"sleep","wake":0}'
+[ "$(said ok)" = False ] && ! grep -q suspend "$T/calls" && pass "standby: not on a box without it" || failt "standby: tried anyway"
+
 # ---- Requests it refuses
 cp "$T/state/status.json" "$T/before.json"
 for bad in '{"id":"../x","action":"check"}' '{"id":"b","action":"install-everything"}' 'nope' \
+           '{"id":"b","action":"sleep","wake":5}' '{"id":"b","action":"sleep"}' '{"id":"b","action":"sleep","wake":true}' \
            '{"id":"b","action":"install","packages":["evil"]}x'; do
     : > "$T/calls"
     run "$bad"

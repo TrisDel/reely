@@ -227,7 +227,7 @@ ApplicationWindow {
     // A tile tapped on the phone: home, and in there. What plays stops first
     // (its place is saved).
     function openFromPhone(key) {
-        if (Games.running || Installer.state === "working" || win.shuttingDown) return
+        if (Games.running || Installer.state === "working" || win.shuttingDown || Standby.asleep) return
         win.lastActivity = Date.now()
         Power.activity()
         if (screensaver.active) screensaver.stop()
@@ -289,7 +289,7 @@ ApplicationWindow {
     }
     // Tapped on the phone: a result, or "See all" of an app.
     function openFromPhoneSearch(what) {
-        if (Games.running || Installer.state === "working" || win.shuttingDown) return
+        if (Games.running || Installer.state === "working" || win.shuttingDown || Standby.asleep) return
         win.lastActivity = Date.now()
         Power.activity()
         if (screensaver.active) screensaver.stop()
@@ -373,7 +373,13 @@ ApplicationWindow {
         if (!Updater.supported) return items
         if (!Installer.live) items.push({ label: qsTr("Check for updates"), run: () => win.checkForUpdates() })
         items.push({ label: win.sleepLabel(), run: () => win.chooseSleep(false) })
-        items.push({ label: qsTr("Shut down"), run: () => win.askShutDown() })
+        if (Standby.possible && Standby.works)
+            items.push({ label: qsTr("Switch off"), detail: qsTr("Standby or shut down"), run: () => win.chooseOff() })
+        else {
+            if (Standby.possible && !Installer.live)
+                items.push({ label: qsTr("Try standby"), detail: qsTr("The box sleeps, and is back within seconds"), run: () => win.askStandby() })
+            items.push({ label: qsTr("Shut down"), run: () => win.askShutDown() })
+        }
         return items
     }
     // Hold OK on a tile.
@@ -450,7 +456,7 @@ ApplicationWindow {
     // The last minute: any button keeps the box on.
     Rectangle {
         z: 1001
-        visible: Power.warning && !win.shuttingDown
+        visible: Power.warning && !win.shuttingDown && !Standby.asleep
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 * Theme.s }
         width: warnColumn.implicitWidth + 96 * Theme.s
         height: warnColumn.implicitHeight + 52 * Theme.s
@@ -462,7 +468,7 @@ ApplicationWindow {
             spacing: 8 * Theme.s
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Shutting down in %1").arg("0:" + String(Power.warningSeconds).padStart(2, "0"))
+                text: (Standby.on ? qsTr("Going to standby in %1") : qsTr("Shutting down in %1")).arg("0:" + String(Power.warningSeconds).padStart(2, "0"))
                 color: Theme.text
                 font.pixelSize: 40 * Theme.s
                 font.weight: Font.DemiBold
@@ -474,6 +480,110 @@ ApplicationWindow {
                 color: Theme.textDim
                 font.pixelSize: 26 * Theme.s
             }
+        }
+    }
+
+    // ---- Standby
+    function chooseOff() {
+        const hours = Power.idleHours
+        actionMenu.open(qsTr("Switch off"), [
+            { label: qsTr("Standby"), detail: qsTr("Back within seconds, uses a little power"), run: () => win.goStandby() },
+            { label: qsTr("Shut down"), detail: qsTr("Uses the least power, but takes longer to start"),
+              run: () => { if (!Updater.shutDownBox()) win.busyNote() } },
+            { label: hours > 0 ? qsTr("When nothing happens for %1 hours").arg(hours) : qsTr("When nothing happens"),
+              detail: hours > 0 ? (Standby.on ? qsTr("The box goes to standby") : qsTr("The box shuts down")) : qsTr("The box stays on"),
+              run: () => win.chooseIdle() },
+            { label: qsTr("Try the buttons that wake the box"), run: () => win.askButton() },
+        ])
+    }
+    function busyNote() { toast.show(qsTr("Updates are being installed. Try again when that's done.")) }
+    function goStandby() { if (!Standby.sleep()) busyNote() }
+    function chooseIdle() {
+        const pick = (label, hours, standby) => ({
+            label: label, ticked: Power.idleHours === hours && (hours === 0 || Standby.on === standby),
+            run: () => {
+                Power.setIdleHours(hours)
+                if (hours > 0) Standby.setOn(standby)
+                toast.show(hours === 0 ? qsTr("The box stays on") : standby ? qsTr("The box goes to standby after %1 hours").arg(hours)
+                                                                            : qsTr("The box shuts down after %1 hours").arg(hours))
+            } })
+        actionMenu.open(qsTr("When nothing plays and nobody presses a button"), [
+            pick(qsTr("Stay on"), 0, false),
+            pick(qsTr("Go to standby after 2 hours"), 2, true), pick(qsTr("Go to standby after 4 hours"), 4, true),
+            pick(qsTr("Shut down after 2 hours"), 2, false), pick(qsTr("Shut down after 4 hours"), 4, false),
+        ])
+    }
+    // Trying it, step by step.
+    function askStandby() {
+        actionMenu.open(qsTr("Shall we try standby?"), [
+            { label: qsTr("Try it now"), run: () => { if (!Standby.tryIt()) win.busyNote() } },
+            { label: qsTr("Not now"), run: () => {} },
+        ], qsTr("The box goes to sleep and wakes up by itself after 20 seconds. The TV may say that there is no signal, and that is normal.\n\nIf the box doesn't come back within a minute, hold its power button until it switches off, and then start it again. Nothing has changed in that case."))
+    }
+    function askSound() {
+        actionMenu.open(qsTr("The box woke up"), [
+            { label: qsTr("Yes, picture and sound are fine"), run: () => { Standby.setWorks(true); win.askButton() } },
+            { label: qsTr("I don't hear anything"), run: () => win.noSound() },
+            { label: qsTr("Play the sound again"), run: () => { Standby.playSound(); win.askSound() } },
+        ], qsTr("You can see this, so the picture works. Did you hear the short sound as well?"))
+    }
+    function noSound() {
+        Standby.setWorks(false)
+        actionMenu.open(qsTr("Standby isn't a good idea on this box"), [
+            { label: qsTr("OK"), run: () => {} },
+        ], qsTr("The sound doesn't come back after standby. If you don't hear anything in films either, restart the box and the sound will be back. reely keeps shutting down as before."))
+    }
+    function askButton() {
+        actionMenu.open(qsTr("What can wake the box?"), [
+            { label: qsTr("Go to sleep now"), run: () => { if (!Standby.tryButton()) win.busyNote() } },
+            { label: qsTr("Skip this"), run: () => win.standbyWorks("") },
+        ], qsTr("The box goes to sleep once more. Wait ten seconds, and then press a button on your remote or keyboard, or press \"Turn on\" in the phone app.\n\nIf nothing happens, the box wakes up by itself after a minute."))
+    }
+    function standbyWorks(result) {
+        const seen = []
+        if (Standby.wakers.includes("usb")) seen.push(qsTr("your remote or keyboard"))
+        if (Standby.wakers.includes("network")) seen.push(qsTr("the phone app"))
+        const known = seen.length > (result ? 1 : 0) ? qsTr("So far, %1 woke the box.").arg(listed(seen)) : ""
+        actionMenu.open(qsTr("Standby works on this box"), [
+            { label: qsTr("Use standby from now on"), detail: qsTr("Also for the sleep timer"), run: () => {
+                Standby.setOn(true)
+                toast.show(qsTr("To go to standby, hold OK on the TV tile and choose Switch off"))
+            } },
+            { label: qsTr("Try another button"), run: () => win.askButton() },
+            { label: qsTr("Keep shutting down"), run: () => Standby.setOn(false) },
+        ], [result, known, qsTr("The power button on the box nearly always works too.")].filter(t => t).join("\n\n"))
+    }
+    Connections {
+        target: Standby
+        function onAboutToSleep() {
+            actionMenu.close()
+            addSheet.close()
+            if (screensaver.active) screensaver.stop()
+            if (player.showing) player.stop()
+            Music.stop()
+        }
+        function onWoke(what, seconds, by) {
+            win.lastActivity = Date.now()
+            ahead.restart()
+            if (what === "try") { win.askSound(); hearIt.restart() }
+            else if (what === "button")
+                win.standbyWorks(by === "clock" ? qsTr("That button didn't wake the box: it woke up by itself after a minute.")
+                    : seconds < 8 ? qsTr("The box woke up again after %1 seconds. If you didn't press anything by then, something else is waking it.").arg(Math.max(1, seconds))
+                    : by === "network" ? qsTr("The phone app woke the box.") : qsTr("Your button woke the box."))
+        }
+        function onFailed(message) { toast.show(qsTr("Standby didn't work: %1").arg(message)) }
+    }
+    // The picture first; the TV needs a moment before it plays sound again.
+    Timer { id: hearIt; interval: 3000; onTriggered: Standby.playSound() }
+    // The network is back a few seconds after the box.
+    Timer { id: ahead; interval: 6000; onTriggered: { Weather.refresh(); Videos.lookAhead() } }
+    Timer {
+        interval: 4000
+        running: Standby.lost
+        onTriggered: {
+            Standby.dismissLost()
+            actionMenu.open(qsTr("The box didn't come back from standby"), [{ label: qsTr("OK"), run: () => {} }],
+                            qsTr("That happens with some boxes, and nothing is broken. reely keeps shutting down as before."))
         }
     }
 
@@ -517,11 +627,19 @@ ApplicationWindow {
     Rectangle {
         anchors.fill: parent
         z: 1000
-        visible: win.shuttingDown
+        visible: win.shuttingDown || Standby.asleep
         color: "black"
+        // The button that wakes the box does nothing else.
+        property Item before: null
+        onVisibleChanged: {
+            if (visible) { before = win.activeFocusItem; forceActiveFocus() }
+            else if (before) { before.forceActiveFocus(); before = null }
+        }
+        Keys.onPressed: event => event.accepted = true
+        Keys.onReleased: event => event.accepted = true
         Text {
             anchors.centerIn: parent
-            text: qsTr("Shutting down…")
+            text: win.shuttingDown ? qsTr("Shutting down…") : qsTr("Standby")
             color: "#9a9ca3"
             font.pixelSize: 40 * Theme.s
         }

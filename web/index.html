@@ -558,12 +558,15 @@
             <option value="0">Off</option><option value="30">30 minutes</option><option value="60">1 hour</option>
             <option value="90">1½ hours</option><option value="120">2 hours</option><option value="end">When what's playing ends</option>
           </select></label>
-        <label class="setting inline"><span>Shut down when nothing happens</span>
+        <label class="setting inline"><span>Switch off when nothing happens</span>
           <select id="idlePick">
             <option value="0">Never</option><option value="2">After 2 hours</option>
             <option value="4">After 4 hours</option><option value="6">After 6 hours</option>
           </select></label>
         <p class="small" style="text-align:left">"Nothing happens": nothing playing, no remote, no game. The TV counts down a minute first; any button keeps it on.</p>
+        <label class="setting inline" id="modeRow" hidden><span>The sleep timer and this one</span>
+          <select id="modePick"><option value="1">Go to standby</option><option value="0">Shut the box down</option></select></label>
+        <button class="listbtn" id="standby" hidden>Put the box in standby</button>
         <button class="listbtn bad" id="shutDown">Shut down the box</button>
         <p class="small" style="text-align:left">You can start it again with its power button.</p>
         <button class="gamesentry" id="adminEntry">
@@ -1370,6 +1373,9 @@ function showPower(p) {
   $("sleepPick").value = s.mode === "end" ? "end" : s.mode === "timer" ? "" : "0"
   $("sleepLeft").textContent = s.mode === "timer" ? "· " + s.minutesLeft + " min left" : s.mode === "end" ? "· set" : ""
   if (s.mode === "timer" && !$("sleepPick").value) $("sleepPick").selectedIndex = -1
+  const sb = p.standby || {}
+  $("modeRow").hidden = $("standby").hidden = !sb.works
+  $("modePick").value = sb.on ? "1" : "0"
   $("idlePick").value = String(p.idleHours || 0)
   if (!$("idlePick").value) $("idlePick").selectedIndex = -1   // a value set elsewhere
 }
@@ -1416,6 +1422,16 @@ $("backupFile").addEventListener("change", async () => {
   } catch (e) { toast("Couldn't restore it: " + e.message) }
 })
 
+$("modePick").addEventListener("change", async () => {
+  try { showPower(await api("/api/power/mode", { method: "POST", json: { standby: $("modePick").value === "1" } })); toast("Saved") }
+  catch (e) { toast("Couldn't save it: " + e.message) }
+})
+$("standby").addEventListener("click", async () => {
+  try {
+    await api("/api/power/standby", { method: "POST" })
+    toast("The box goes to standby. This web page can't wake it: use the phone app, your remote or its power button.")
+  } catch (e) { toast("Couldn't go to standby: " + e.message) }
+})
 $("shutDown").addEventListener("click", async () => {
   if (!confirm("Shut down the box? Anything that's playing stops. You can start the box again with its power button.")) return
   try {

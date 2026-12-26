@@ -75,6 +75,7 @@ public:
     // request's id (answered() comes with it within a minute), or an
     // empty string when the helper isn't there or is busy with updates.
     QString ask(const QString &action, const QJsonObject &fields);
+    QJsonObject lastAnswer() const { return m_answer; }   // all of it, during answered()
 
 signals:
     void changed();
@@ -96,6 +97,7 @@ private:
     QElapsedTimer m_clock;
     QTimer m_poll;
     QString m_askId;
+    QJsonObject m_answer;
     QElapsedTimer m_askClock;
     QTimer m_askPoll;
 };

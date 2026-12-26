@@ -14,6 +14,7 @@
 #include "core/Installer.h"
 #include "core/Updater.h"
 #include "core/Power.h"
+#include "core/Standby.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
 #include "highlights/HighlightsProvider.h"
@@ -134,7 +135,14 @@ int main(int argc, char *argv[])
     // The sleep timer and "when nothing happens" end in the same shutdown.
     auto *updater = engine.singletonInstance<Updater *>("Reely", "Updater");
     auto *power = engine.singletonInstance<Power *>("Reely", "Power");
-    QObject::connect(power, &Power::shutDownNow, updater, [updater] { updater->shutDownBox(); });
+    auto *standby = engine.singletonInstance<Standby *>("Reely", "Standby");
+    standby->setUpdater(updater);
+    standby->setTonePlayer(playTestTone);
+    QObject::connect(power, &Power::shutDownNow, updater, [updater, standby] {
+        if (!standby->on() || !standby->sleep())
+            updater->shutDownBox();
+    });
+    QObject::connect(standby, &Standby::woke, power, [power] { power->activity(); power->clearSleep(); });
     // The video apps: each is a source; the rest is shared (VideoHub).
     auto *highlights = engine.singletonInstance<HighlightsProvider *>("Reely", "Highlights");
     auto *videos = engine.singletonInstance<VideoHub *>("Reely", "Videos");

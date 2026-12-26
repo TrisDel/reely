@@ -7,6 +7,7 @@ export type Info = { app: 'reely'; version: string; api: number; name: string; w
 export type PowerStatus = {
   sleep: { mode: '' | 'timer' | 'end'; minutesLeft: number }; idleHours: number;
   warning: boolean; warningSeconds: number; warningReason: '' | 'sleep' | 'idle'; canShutDown: boolean;
+  standby?: { possible: boolean; works: boolean; on: boolean };
 };
 
 export type Track = { id: number; label: string; detail: string; selected: boolean };
@@ -58,7 +59,7 @@ export type RemoteState = {
   search: SearchState | null;
   game: GameState | null;
   /** The last minute before the box switches itself off. */
-  power?: { warningSeconds: number; warningReason: 'sleep' | 'idle' };
+  power?: { warningSeconds: number; warningReason: 'sleep' | 'idle'; standby?: boolean };
 };
 
 /** A box this phone is paired with. */
@@ -220,6 +221,7 @@ export const api = {
   update: (box: Box) => call<UpdateStatus>(box.host, '/api/update', { token: box.token, timeoutMs: 3000 }),
 
   shutDown: (box: Box) => call(box.host, '/api/power/shutdown', { method: 'POST', token: box.token }),
+  standby: (box: Box) => call(box.host, '/api/power/standby', { method: 'POST', token: box.token }),
   power: (box: Box) => call<PowerStatus>(box.host, '/api/power', { token: box.token, timeoutMs: 3000 }),
   setSleep: (box: Box, minutes: number | 'end') =>
     call<PowerStatus>(box.host, '/api/power/sleep', {

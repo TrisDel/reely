@@ -9,15 +9,18 @@ packages have newer versions: reely from reely's own signed repository,
 Debian's from Debian), install all of them (apt-get full-upgrade, as Debian
 would), and restart the box (after a new kernel). Which packages and from
 where is decided by apt's sources, never by the request. Also, from the web
-page: send the sound to another output (/etc/asound.conf, for an output
-that exists), and add an admin login (a user in sudo, for SSH; never root,
+page or the TV: send the sound to another output (/etc/asound.conf, for an output
+that exists), put the box in standby (what may wake it is decided here), and add
+an admin login (a user in sudo, for SSH; never root,
 reely or a system account).
 
 Requests, written by reely (anything else is refused):
     {"id": "...", "action": "check" | "install" | "reboot" | "poweroff"}
     {"id": "...", "action": "sound", "card": "PCH", "dev": 3}
+    {"id": "...", "action": "sleep", "wake": 20}   (the clock wakes it; 0: it doesn't)
     {"id": "...", "action": "admin", "name": "...", "password": "...", "key": "ssh-ed25519 ..."}
-The last two answer in answer.json: {"id", "action", "ok", "message"}
+The last three answer in answer.json: {"id", "action", "ok", "message"},
+after a sleep also "slept" (seconds) and "by" (clock, usb, network or "")
 (never the password), not in status.json.
 
 Status, /var/lib/reely-update/status.json (readable by reely):
@@ -29,6 +32,7 @@ Status, /var/lib/reely-update/status.json (readable by reely):
  box needs a restart to finish, "updated"}. apt's output: last.log there.
 """
 import fcntl
+import glob
 import json
 import os
 import re
@@ -58,6 +62,10 @@ USERADD = os.environ.get("REEL_USERADD", "useradd")
 CHPASSWD = os.environ.get("REEL_CHPASSWD", "chpasswd")
 GETENT = os.environ.get("REEL_GETENT", "getent")
 HOMES = os.environ.get("REEL_HOMES", "/home")
+SYS = os.environ.get("REEL_SYS", "/sys")
+ETHTOOL = os.environ.get("REEL_ETHTOOL", "ethtool")
+CLOCK = os.environ.get("REEL_CLOCK", "")          # tests: a file with the seconds slept
+SLEEP_WAIT = float(os.environ.get("REEL_SLEEP_WAIT", "30"))
 
 # Admin logins: the installer's rules (deploy/live/reely-install-helper).
 NAME_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -149,6 +157,11 @@ def take_request():
         if not isinstance(dev, int) or isinstance(dev, bool) or not 0 <= dev <= 63:
             return None
         return {"id": rid, "action": action, "card": card, "dev": dev}
+    if action == "sleep":
+        wake = req.get("wake")
+        if not isinstance(wake, int) or isinstance(wake, bool) or not (wake == 0 or 10 <= wake <= 600):
+            return None
+        return {"id": rid, "action": action, "wake": wake}
     if action == "admin":
         name, password, key = req.get("name"), req.get("password") or "", req.get("key") or ""
         if not isinstance(name, str) or not isinstance(password, str) or not isinstance(key, str):
@@ -159,12 +172,140 @@ def take_request():
     return {"id": rid, "action": action}
 
 
-def answer(rid, action, ok, message):
+def answer(rid, action, ok, message, **more):
     tmp = ANSWER + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"id": rid, "action": action, "ok": ok, "message": message, "at": int(time.time())}, f)
+        json.dump({"id": rid, "action": action, "ok": ok, "message": message, "at": int(time.time()), **more}, f)
     os.chmod(tmp, 0o644)
     os.replace(tmp, ANSWER)
+
+
+# ---------------------------------------------------------------- standby
+def peek(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def poke(path, text):
+    try:
+        with open(path, "w") as f:
+            f.write(text)
+        return True
+    except OSError:
+        return False
+
+
+def is_gamepad(device):
+    """One of its inputs has the button every gamepad has (BTN_GAMEPAD, 0x130)."""
+    for path in glob.glob(os.path.join(device, "**", "capabilities", "key"), recursive=True):
+        words = peek(path).split()
+        word = 0x130 // 64
+        try:
+            if len(words) > word and int(words[-1 - word], 16) >> (0x130 % 64) & 1:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
+def usb_kind(device):
+    """"remote" for what has keys: a keyboard, or a remote's receiver."""
+    hid, bluetooth = [], False
+    for i in glob.glob(os.path.join(device, os.path.basename(device) + ":*")):
+        c = tuple(peek(os.path.join(i, "bInterface" + n)).lower() for n in ("Class", "SubClass", "Protocol"))
+        if c[0] == "03":
+            hid.append(c[2])
+        bluetooth = bluetooth or c == ("e0", "01", "01")
+    if bluetooth:
+        return "bluetooth"
+    if not hid:
+        return ""
+    if is_gamepad(device):
+        return "controller"
+    return "mouse" if all(p == "02" for p in hid) else "remote"
+
+
+def usb_devices():
+    out = {}
+    for d in glob.glob(os.path.join(SYS, "bus/usb/devices/*")):
+        name = os.path.basename(d)
+        if re.fullmatch(r"\d+-[\d.]+", name) and os.path.exists(os.path.join(d, "power/wakeup")):
+            out[os.path.realpath(d)] = usb_kind(os.path.realpath(d))
+    return out
+
+
+def allow_wakers():
+    """Remotes and keyboards may wake the box. A mouse that's bumped, a
+    controller on its cable (it never stops talking) and Bluetooth may not."""
+    for device, kind in usb_devices().items():
+        if kind in ("mouse", "controller", "bluetooth"):
+            poke(os.path.join(device, "power/wakeup"), "disabled")
+        elif kind == "remote":
+            # and every hub on the way, up to the USB controller itself
+            while device.startswith(os.path.realpath(SYS) + "/"):
+                poke(os.path.join(device, "power/wakeup"), "enabled")
+                if re.fullmatch(r"usb\d+", os.path.basename(device)):
+                    poke(os.path.join(os.path.dirname(device), "power/wakeup"), "enabled")
+                    break
+                device = os.path.dirname(device)
+    for d in network_cards():
+        subprocess.run([ETHTOOL, "-s", os.path.basename(d), "wol", "g"], env=ENV,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def network_cards():
+    return [d for d in glob.glob(os.path.join(SYS, "class/net/*"))
+            if os.path.exists(os.path.join(d, "device")) and not os.path.exists(os.path.join(d, "wireless"))
+            and peek(os.path.join(d, "type")) == "1"]
+
+
+def wake_counts():
+    """How often each of them woke the box so far."""
+    out = {}
+    for device, kind in usb_devices().items():
+        if kind == "remote":
+            out[device] = ("usb", peek(os.path.join(device, "power/wakeup_count")))
+    for d in network_cards():
+        out[d] = ("network", peek(os.path.join(d, "device/power/wakeup_count")))
+    return out
+
+
+def slept_so_far():
+    """Seconds in standby since the start: only one of the two clocks runs on."""
+    if CLOCK:
+        return float(peek(CLOCK) or 0)
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def sleep_box(wake, log):
+    if "mem" not in peek(os.path.join(SYS, "power/state")).split():
+        return False, "This box has no standby.", {}
+    # The deep kind where there is one: the other keeps half the box running.
+    if "deep" in peek(os.path.join(SYS, "power/mem_sleep")):
+        poke(os.path.join(SYS, "power/mem_sleep"), "deep")
+    alarm = os.path.join(SYS, "class/rtc/rtc0/wakealarm")
+    poke(alarm, "0")
+    if wake and not (poke(alarm, "+%d" % wake) and peek(alarm)):
+        return False, "This box has no clock that can wake it, so it wasn't tried.", {}
+    allow_wakers()
+    before, counts = slept_so_far(), wake_counts()
+    # -i: reely asked, so nothing else has a say (its own "stay awake" neither).
+    r = subprocess.run([SYSTEMCTL, "suspend", "-i"], env=ENV, stdout=log, stderr=log, check=False)
+    end = time.monotonic() + SLEEP_WAIT
+    while r.returncode == 0 and time.monotonic() < end and slept_so_far() - before < 0.3:
+        time.sleep(0.2)
+    slept = slept_so_far() - before
+    poke(alarm, "0")
+    if slept < 0.3:
+        return False, "The box didn't go to sleep.", {}
+    by = "clock" if wake and slept >= wake - 2 else ""
+    for d, (kind, count) in wake_counts().items():
+        if not by and d in counts and count != counts[d][1]:
+            by = kind
+    return True, "", {"slept": round(slept, 1), "by": by}
 
 
 # ---------------------------------------------------------------- sound
@@ -466,6 +607,11 @@ def main():
             if req["id"] == "daily":
                 return 0
             fcntl.flock(lock, fcntl.LOCK_EX)
+        if req["action"] == "sleep":
+            with open(os.path.join(STATE, "last-sleep.log"), "w") as log:
+                ok, message, more = sleep_box(req["wake"], log)
+            answer(req["id"], "sleep", ok, message, **more)
+            return 0
         if req["action"] in ("sound", "admin"):
             # Answered on their own: the update status stays as it was.
             with open(os.path.join(STATE, "last-system.log"), "w") as log:

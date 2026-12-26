@@ -99,8 +99,15 @@ export default function Remote() {
     tick();
     const to = [box.wake.broadcast, '255.255.255.255'].filter(Boolean);
     ReelyWake.wake(box.wake.mac, to)
-      .then(() => showNote('Sent. The box takes about a minute to start.', 4000))
+      .then(() => showNote('Sent. From standby the box is back within seconds. If it was off, it takes about a minute.', 4000))
       .catch((e: unknown) => Alert.alert('Couldn’t send it', e instanceof Error ? e.message : String(e)));
+  };
+
+  const goStandby = () => {
+    if (!box) return;
+    api.standby(box)
+      .then(() => showNote('The box goes to standby. You can wake it with “Turn on”.', 4000))
+      .catch((e) => Alert.alert('Couldn’t go to standby', e instanceof Error ? e.message : String(e)));
   };
 
   const askShutDown = () => {
@@ -222,13 +229,13 @@ export default function Remote() {
         {reach === 'unreachable' && (
           <Banner action={box.wake && ReelyWake ? { title: 'Turn on', onPress: turnOn } : undefined}>
             {box.wake && ReelyWake
-              ? `Can’t reach ${box.name}. Is it off? Turn it on from here.`
+              ? `Can’t reach ${box.name}. Is it off or in standby? Turn it on from here.`
               : `Can’t reach ${box.name}. Is it on, and the phone on the same network?`}
           </Banner>
         )}
         {state?.power && (
           <Banner action={{ title: 'Stay on', onPress: () => { tick(); api.stayOn(box).then(refresh).catch(() => {}); } }}>
-            {`Shutting down in 0:${String(state.power.warningSeconds).padStart(2, '0')}`}
+            {`${state.power.standby ? 'Going to standby' : 'Shutting down'} in 0:${String(state.power.warningSeconds).padStart(2, '0')}`}
             {state.power.warningReason === 'idle' ? ' (nothing happened for a while)' : ' (the sleep timer ran out)'}
           </Banner>
         )}
@@ -358,7 +365,7 @@ export default function Remote() {
       </KeyboardAvoidingView>
       <BoxMenu box={box} version={updates?.current} open={menuOpen} onClose={() => setMenuOpen(false)}
                onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking}
-               onShutDown={updates?.supported ? askShutDown : undefined} onNote={(t) => showNote(t, 3000)} />
+               onShutDown={updates?.supported ? askShutDown : undefined} onStandby={goStandby} onNote={(t) => showNote(t, 3000)} />
       {!typing && <BoxTabs boxId={box.id} current="remote" style={{ marginHorizontal: -16 }} />}
     </SafeAreaView>
   );

@@ -44,6 +44,7 @@ more. Keep the apps you like on your home screen and take the others off.
 | 💻 **Watch it elsewhere** | Take a film along to your phone or laptop at the same second, and back to the TV. In the browser, nothing to install. |
 | 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, for up to four players. Plug in a PlayStation, Xbox or Switch controller, or use your phones. |
 | 🌄 **A screensaver worth looking at** | Your own artwork drifting by, or your own aerial clips, with the time in the corner. |
+| 🌙 **Standby** | The box can sleep and be back within seconds. You try it first, and your remote or the phone app wakes it. |
 | 🔄 **Updates itself** | When there's a new version, an Update tile appears. One press and it's done. |
 
 ## 🧩 The apps

@@ -8,6 +8,7 @@
 #include "core/Updater.h"
 #include "LibraryApi.h"
 #include "core/Power.h"
+#include "core/Standby.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
 #include "videos/VideoHub.h"
@@ -499,6 +500,7 @@ Installer *WebServer::s_installer = nullptr;
 Updater *WebServer::s_updater = nullptr;
 LibraryApi *WebServer::s_library = nullptr;
 Power *WebServer::s_power = nullptr;
+Standby *WebServer::s_standby = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
 SoundCheck *WebServer::s_sound = nullptr;
 VideoHub *WebServer::s_videos = nullptr;
@@ -1033,17 +1035,27 @@ QHttpServerResponse WebServer::powerStatus() const
 {
     QJsonObject out = s_power ? QJsonObject::fromVariantMap(s_power->status()) : QJsonObject();
     out.insert(QStringLiteral("canShutDown"), s_updater && s_updater->supported());
+    if (s_standby)
+        out.insert(QStringLiteral("standby"), QJsonObject::fromVariantMap(s_standby->status()));
     return QHttpServerResponse(out);
 }
 
 // POST /api/power/shutdown                       now (what plays stops first)
 // POST /api/power/sleep   {"minutes": 30} | {"minutes": 0} (off) | {"end": true}
 // POST /api/power/idle    {"hours": 0 | 1 … 24}
+// POST /api/power/standby                        now; only once it was tried on the TV
+// POST /api/power/mode    {"standby": true}      what the two above do: standby, or shut down
 // POST /api/power/stay                           stop the last minute's countdown
 QHttpServerResponse WebServer::powerAction(const QString &action, const QHttpServerRequest &request) const
 {
     if (action == QLatin1String("shutdown"))
         return updateAction(QStringLiteral("shutdown"));
+    if (action == QLatin1String("standby")) {
+        if (!s_standby || !s_standby->works() || !s_standby->sleep())
+            return jsonError("not now: standby has to be tried on the TV first, or the box is busy with updates",
+                             QHttpServerResponse::StatusCode::Conflict);
+        return QHttpServerResponse(QJsonObject{{"ok", true}});
+    }
     if (!s_power)
         return jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable);
     const QJsonObject body = bodyObject(request);
@@ -1058,6 +1070,12 @@ QHttpServerResponse WebServer::powerAction(const QString &action, const QHttpSer
         if (!body.value(QStringLiteral("hours")).isDouble()
             || !s_power->setIdleHours(body.value(QStringLiteral("hours")).toInt()))
             return jsonError("expected {\"hours\": 0 … 24}", QHttpServerResponse::StatusCode::BadRequest);
+    } else if (action == QLatin1String("mode")) {
+        const QJsonValue to = body.value(QStringLiteral("standby"));
+        if (!to.isBool() || !s_standby || (to.toBool() && !s_standby->works()))
+            return jsonError("expected {\"standby\": true | false}, on a box where standby was tried",
+                             QHttpServerResponse::StatusCode::BadRequest);
+        s_standby->setOn(to.toBool());
     } else if (action == QLatin1String("stay")) {
         s_power->activity();
     } else {
@@ -1394,7 +1412,8 @@ QHttpServerResponse WebServer::remoteState() const
     // The last minute before switching off: the app offers "Stay on".
     if (s_power && s_power->warning())
         state.insert(QStringLiteral("power"), QJsonObject{{"warningSeconds", s_power->warningSeconds()},
-                                                           {"warningReason", s_power->warningReason()}});
+                                                           {"warningReason", s_power->warningReason()},
+                                                           {"standby", s_standby && s_standby->on()}});
     return QHttpServerResponse(state);
 }
 

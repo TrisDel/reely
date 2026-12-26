@@ -33,6 +33,7 @@
 #include "core/Installer.h"
 #include "core/Updater.h"
 #include "core/Power.h"
+#include "core/Standby.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
 #include "videos/VideoHub.h"
@@ -1205,6 +1206,99 @@ private slots:
         WebServer::setSound(nullptr);
         for (const char *v : {"REEL_ASOUND", "REEL_ASOUND_CONF", "REEL_UPDATE_DIR", "REEL_PASSWD", "REEL_SSHD"})
             qunsetenv(v);
+    }
+
+    // Standby: tried first, then offered; the helper is played by the test.
+    void standby()
+    {
+        auto code = [](QNetworkReply *r) { return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); };
+        auto json = [](QNetworkReply *r) { return QJsonDocument::fromJson(r->readAll()).object(); };
+        QTemporaryDir dir;
+        QDir().mkpath(dir.filePath("upd/inbox"));
+        QDir().mkpath(dir.filePath("sys/power"));
+        qputenv("REEL_UPDATE_DIR", dir.filePath("upd").toUtf8());
+        qputenv("REEL_SYS", dir.filePath("sys").toUtf8());
+        QSettings().remove("standby");
+        Updater up;
+        Power power;
+        QJsonObject asked, reply{{"ok", true}, {"slept", 20.4}, {"by", "clock"}};
+        bool trying = false;
+        QTimer helper;
+        connect(&helper, &QTimer::timeout, this, [&] {
+            QFile r(dir.filePath("upd/inbox/request"));
+            if (!r.open(QIODevice::ReadOnly))
+                return;
+            asked = QJsonDocument::fromJson(r.readAll()).object();
+            r.remove();
+            trying = QSettings().contains("standby/trying");
+            QJsonObject a = reply;
+            a.insert("id", asked.value("id"));
+            QFile f(dir.filePath("upd/answer.json"));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(a).toJson());
+        });
+        helper.start(20);
+        {
+            Standby s;
+            s.setDelay(10);
+            s.setUpdater(&up);
+            QVERIFY(!s.possible());                       // the kernel knows no standby here
+            QVERIFY(!s.tryIt());
+            QFile state(dir.filePath("sys/power/state"));
+            QVERIFY(state.open(QIODevice::WriteOnly));
+            state.write("freeze mem disk\n");
+            state.close();
+            QVERIFY(s.possible());
+            QScopedPointer<QNetworkReply> early(request("/api/power/standby", "POST"));
+            QCOMPARE(code(early.data()), 409);            // not tried yet
+            QScopedPointer<QNetworkReply> earlyMode(request("/api/power/mode", "POST", R"({"standby":true})"));
+            QCOMPARE(code(earlyMode.data()), 400);
+
+            QSignalSpy going(&s, &Standby::aboutToSleep), back(&s, &Standby::woke), failed(&s, &Standby::failed);
+            QVERIFY(s.tryIt());
+            QVERIFY(!s.sleep());                          // already on its way
+            QVERIFY(s.asleep());
+            QTRY_COMPARE(back.count(), 1);
+            QCOMPARE(going.count(), 1);
+            QCOMPARE(asked.value("action").toString(), QStringLiteral("sleep"));
+            QCOMPARE(asked.value("wake").toInt(), 20);
+            QVERIFY(trying && !QSettings().contains("standby/trying"));
+            QCOMPARE(back.at(0), (QVariantList{"try", 20, "clock"}));
+            QVERIFY(!s.works() && !s.asleep());
+            s.setWorks(true);
+            reply.insert("by", "usb");
+            QVERIFY(s.tryButton());
+            QTRY_COMPARE(back.count(), 2);
+            QCOMPARE(asked.value("wake").toInt(), 60);
+            QCOMPARE(s.wakers(), QStringList{"usb"});
+
+            QScopedPointer<QNetworkReply> mode(request("/api/power/mode", "POST", R"({"standby":true})"));
+            QCOMPARE(json(mode.data()).value("standby").toObject(), (QJsonObject{{"possible", true}, {"works", true}, {"on", true}}));
+            QScopedPointer<QNetworkReply> now(request("/api/power/standby", "POST"));
+            QCOMPARE(code(now.data()), 200);
+            QTRY_COMPARE(back.count(), 3);
+            QCOMPARE(asked.value("wake").toInt(-1), 0);
+            QVERIFY(!trying);
+            reply = {{"ok", false}, {"message", "The box didn't go to sleep."}};
+            QVERIFY(s.sleep());
+            QTRY_COMPARE(failed.count(), 1);
+            QVERIFY(!s.asleep());
+        }
+        {
+            Standby again;                                // kept over a restart
+            again.setUpdater(&up);
+            QVERIFY(again.works() && again.on() && !again.lost());
+        }
+        QSettings().setValue("standby/trying", true);     // switched off by hand, halfway
+        {
+            Standby lost;
+            QVERIFY(lost.lost() && !lost.works() && !lost.on());
+            Standby next;
+            QVERIFY(!next.lost());                        // said once
+        }
+        QSettings().remove("standby");
+        qunsetenv("REEL_SYS");
+        qunsetenv("REEL_UPDATE_DIR");
     }
 
     void updatesFromThePhone()

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.40.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.41.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,6 +72,7 @@ set(REEL_SOURCES
     src/core/Installer.h            src/core/Installer.cpp
     src/core/Updater.h              src/core/Updater.cpp
     src/core/Power.h                src/core/Power.cpp
+    src/core/Standby.h              src/core/Standby.cpp
     src/core/ScreensaverClips.h     src/core/ScreensaverClips.cpp
     src/core/SoundCheck.h           src/core/SoundCheck.cpp
     src/player/TestTone.h           src/player/TestTone.cpp

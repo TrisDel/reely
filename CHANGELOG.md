@@ -5,6 +5,19 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.41.0
+- reely can put the box in standby. It sleeps with everything in memory, and is
+  back within seconds where you left off.
+- Not every box can do this, so you try it first: hold OK on the TV tile and
+  choose "Try standby". The box sleeps for 20 seconds and wakes itself. After
+  that you can test whether your remote, keyboard or phone wakes it.
+- If it works, you choose between Standby and Shut down. The sleep timer, and
+  switching off when nothing happens, can use standby as well.
+- "Turn on" in the phone app (Android) wakes the box over a network cable. The
+  app (1.11.0) can also put the box in standby.
+- A mouse, a controller on a cable and Bluetooth can't wake the box yet, because
+  they could also wake it when nobody pressed anything.
+
 ## 0.40.0
 - The MLB app is new as well, and it now comes from the store. During the season
   every day has its own row with the highlights of each game. You see who

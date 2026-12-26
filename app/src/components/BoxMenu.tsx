@@ -1,5 +1,5 @@
 // The box's menu (tap its name on the remote): which reely it runs, look for
-// an update now, the sleep timer, shut down, or switch to another box.
+// an update now, the sleep timer, standby, shut down, or switch to another box.
 
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -22,9 +22,9 @@ export function sleepText(p: PowerStatus | null): string {
   return 'Sleep timer';
 }
 
-export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShutDown, onNote }: {
+export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShutDown, onStandby, onNote }: {
   box: Box; version?: string; open: boolean; onClose: () => void; onCheck?: () => void; checking?: boolean;
-  onShutDown?: () => void; onNote?: (text: string) => void;
+  onShutDown?: () => void; onStandby?: () => void; onNote?: (text: string) => void;
 }) {
   const { top } = useSafeAreaInsets();
   const [page, setPage] = useState<'main' | 'sleep'>('main');
@@ -81,6 +81,7 @@ export function BoxMenu({ box, version, open, onClose, onCheck, checking, onShut
                   <Text style={styles.rowText}>{sleepText(power)}</Text>
                 </Pressable>
               )}
+              {onStandby && power?.standby?.works && row('Standby', 'nightlight-round', onStandby)}
               {onShutDown && row('Shut down', 'power-settings-new', onShutDown, false, true)}
               {row('Switch box', 'swap-horiz', () => router.navigate('/'))}
             </>

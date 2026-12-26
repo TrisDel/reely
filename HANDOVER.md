@@ -548,6 +548,12 @@ suite is the safety net — run it before every image build.
   yt-dlp, here and in reely-apps.
 - The NBA app cuts the "Nightly Recap" of the NBA's channel into its chapters.
   Without chapters it shows the longer video of each game.
+- Standby (0.41.0): never tried on real hardware by the one who wrote it. The
+  test on the TV is the guard: "standby/trying" is written before a try, and if
+  it's still there at the next start, standby is off again.
+- Asked for: a Settings tile and screen on the TV, a page to pair Bluetooth
+  devices (a PS5 controller; then let the dongle wake the box, see
+  allow_wakers in reely-update-helper), and another start-up animation.
 - Next: YouTube and PeerTube move to the store. YouTube and PeerTube still
   need channels that the owner picks and follows himself.
 - Texts: write whole, natural sentences, the way you would say them. The owner

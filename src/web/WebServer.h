@@ -16,6 +16,7 @@ class Installer;
 class Updater;
 class LibraryApi;
 class Power;
+class Standby;
 class ScreensaverClips;
 class SoundCheck;
 class VideoHub;
@@ -65,6 +66,8 @@ public:
     static Installer *installer() { return s_installer; }
     static void setPower(Power *power) { s_power = power; }
     static Power *power() { return s_power; }
+    static void setStandby(Standby *standby) { s_standby = standby; }
+    static Standby *standby() { return s_standby; }
     static void setVideos(VideoHub *videos) { s_videos = videos; }
     // The music player (its search page and the found covers' folder).
     static void setMusic(QObject *music) { s_music = music; }
@@ -178,6 +181,7 @@ private:
     static Installer *s_installer;
     static LibraryApi *s_library;
     static Power *s_power;
+    static Standby *s_standby;
     static ScreensaverClips *s_screensaver;
     static SoundCheck *s_sound;
     static VideoHub *s_videos;

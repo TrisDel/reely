@@ -64,6 +64,12 @@ the shelf.
   TV (your Jellyfin library, or sign-in when there's no session yet) and one
   tile for each other app. Focus enlarges the icon with a soft shadow; the
   app's name and status sit underneath.
+- **Standby**: suspend to memory, tried on the TV before it's offered
+  (`src/core/Standby`). The updater's helper does the sleeping: it sets the
+  clock that wakes the box during a try, and allows wired network cards and USB
+  devices with keys to wake it. A mouse, a controller and Bluetooth may not. If
+  a try never comes back, reely says so at the next start and keeps shutting
+  down as before. Log: `/var/lib/reely-update/last-sleep.log`.
 - **Music**: reely's own player for the music on the Plex or Jellyfin server
   in use. A second libmpv without a picture, gapless, with a queue; songs
   half heard count as played on the server. The equalizer comes from a

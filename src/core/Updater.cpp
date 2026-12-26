@@ -201,6 +201,7 @@ QString Updater::ask(const QString &action, const QJsonObject &fields)
             if (a.value(QStringLiteral("id")).toString() == asked) {
                 m_askId.clear();
                 m_askPoll.stop();
+                m_answer = a;
                 emit answered(asked, a.value(QStringLiteral("ok")).toBool(), a.value(QStringLiteral("message")).toString());
             } else if (m_askClock.elapsed() > 60000) {
                 m_askId.clear();

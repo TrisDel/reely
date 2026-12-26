@@ -181,7 +181,7 @@ if(REEL_HAVE_WEB)
         ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp
         ../src/input/RemoteControl.h ../src/input/RemoteControl.cpp
         ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
-        ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/core/ScreensaverClips.h ../src/core/ScreensaverClips.cpp ../src/core/SoundCheck.h ../src/core/SoundCheck.cpp
+        ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/core/Standby.h ../src/core/Standby.cpp ../src/core/ScreensaverClips.h ../src/core/ScreensaverClips.cpp ../src/core/SoundCheck.h ../src/core/SoundCheck.cpp
         ../src/videos/VideoSource.h ../src/videos/VideoHub.h ../src/videos/VideoHub.cpp ../src/videos/YouTubeSource.h ../src/videos/YouTubeSource.cpp
         ../src/ui/BoxInfo.h ../src/ui/BoxInfo.cpp ../src/search/Finder.h ../src/search/Finder.cpp)
     target_include_directories(test_web PRIVATE ../src ../src/web ../src/games)
