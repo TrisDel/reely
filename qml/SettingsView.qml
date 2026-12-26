@@ -201,6 +201,7 @@ FocusScope {
             out.push({ label: qsTr("\"Pause\", \"Play\", \"Stop\", \"Back ten seconds\", \"Volume up\""), wrap: true })
             out.push({ label: qsTr("\"Open YouTube\", \"Home\", \"Back\", \"Settings\", \"What's the weather?\""), wrap: true })
             out.push({ label: qsTr("\"Play\" or \"Search for\" and the name of a film or series"), wrap: true })
+            out.push({ label: qsTr("\"Play the next episode of\" and the name of a series, or \"Next episode\""), wrap: true })
             out.push({ label: qsTr("\"Search YouTube for\" and what you want to see"), wrap: true })
             out.push({ label: qsTr("\"Go to standby\", \"Sleep timer one hour\""), wrap: true })
         }

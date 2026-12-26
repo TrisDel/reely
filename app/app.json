@@ -2,7 +2,7 @@
   "expo": {
     "name": "reely",
     "slug": "reely-remote",
-    "version": "1.13.1",
+    "version": "1.13.2",
     "scheme": "reely",
     "orientation": "default",
     "userInterfaceStyle": "dark",

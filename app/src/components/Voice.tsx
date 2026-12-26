@@ -189,7 +189,7 @@ export function MicButton({ voice }: { voice: VoiceHook }) {
 }
 
 const SAYINGS = [
-  'Play Blade Runner', 'Search for dinosaurs', 'Search YouTube for night trains',
+  'Play Blade Runner', 'Play the next episode of Breaking Bad', 'Search for dinosaurs', 'Search YouTube for night trains',
   'Pause', 'Back ten seconds', 'Volume up', 'Open YouTube', 'Go to standby', 'Sleep timer one hour',
 ];
 
