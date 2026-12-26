@@ -1,0 +1,54 @@
+# The Android app as a file to install, built here for free: "reely test",
+# next to the ordinary app and not instead of it. It's signed with the test key
+# that every new Expo project has, which isn't a secret. So it's for trying
+# things out, not for handing out.
+name: app
+on:
+  push:
+    branches: [main, app-test-build]
+    paths: ['app/**', '.github/workflows/app.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    env:
+      REELY_TEST_APP: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npx expo prebuild --platform android --no-install
+      # Only for phones of the last ten years (64 bit): a much smaller file.
+      - run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --console=plain
+        working-directory: app/android
+      - run: |
+          mv android/app/build/outputs/apk/release/app-release.apk reely-test.apk
+          B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$B/aapt2" dump badging reely-test.apk | grep -E "^package|application-label:|sdkVersion|uses-permission"
+          "$B/apksigner" verify --print-certs reely-test.apk | head -3
+          ls -l reely-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reely-test
+          path: app/reely-test.apk
+          retention-days: 14
