@@ -181,6 +181,32 @@ What it uses on the box (all but `/api/info` need the phone's token):
 | `POST /api/library/play`, `/played`, `/favorite` | `{"id", "fromStart"}` plays it on the TV; watched, favourite (items the phone was shown) |
 | `POST /api/watch` | `{"id", "position"}` or `{"takeOver": true}` (what the TV plays, which stops): a page to watch it on in a browser, `{"session", "url": "/watch/SESSION"}`. The page and what it plays (`/w/SESSION/…`) need no sign-in: that address, 128 random bits, is the key, until 15 minutes after it was last used |
 
+### Voice control
+
+Switch it on in **Settings** → **Voice** (or press the microphone button in the
+app, which offers it). The box downloads the speech software once: the Vosk
+program and its small English model, both open source, about 50 MB. After that,
+hold the microphone button on the phone's remote, speak, and let go.
+
+| To | Say, for example |
+|---|---|
+| Control what plays | "Pause", "Play", "Stop", "Next", "Back ten seconds", "Forward two minutes", "Volume up", "Volume thirty", "Mute" |
+| Go somewhere | "Open YouTube", "Music", "Home", "Back", "Settings", "What's the weather?" |
+| Play or open a title | "Play Blade Runner", "Watch Breaking Bad" (goes on with the next episode), "Open Heat" |
+| Search | "Search for dinosaurs", "Search YouTube for night trains" |
+| The box | "Go to standby", "Shut down" (asks first), "Sleep timer one hour", "Sleep timer off" |
+
+- The sound goes from the phone to the box over your own network, and the box
+  works it out by itself. Nothing is recorded or sent to the internet.
+- It knows the names of the films and series on your server, so those work best
+  with "play" and "open". In a search it can be any word, which takes the box a
+  bit longer. Unusual names can go wrong; the TV shows what it heard.
+- The speech software uses about 200 MB of memory. It stops ten minutes after
+  you last used it, and starts again by itself.
+- Switching it off deletes the download.
+- It needs the reely app: a browser on a phone doesn't give a web page on your
+  own network the microphone.
+
 ## Updates
 
 A box with the reely package looks for updates once a day: a newer reely

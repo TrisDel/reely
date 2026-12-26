@@ -66,6 +66,10 @@ public:
     // type: "Movie", "Series" or "Episode".
     virtual Source searchSource(const QString &text, const QString &type, int limit) const = 0;
 
+    // The name of every film and series, for voice control: only id, type and
+    // name are filled in. In parts, so a large library doesn't hold up the TV.
+    virtual void titles(std::function<void(Items)> done) = 0;
+
     // ---- One item -----------------------------------------------------------
     virtual void fetchItem(const QString &id, std::function<void(MediaItem item, Items people)> done) = 0;
     virtual Source similarSource(const QString &id) const = 0;
@@ -120,6 +124,7 @@ public:
     virtual void signOut() = 0;   // best effort
 
 protected:
+    static constexpr int kTitles = 400, kMostTitles = 12000;      // at once, and in all
     struct Reply { bool ok = false; int status = 0; QByteArray body; QString error; };
     using Headers = QList<std::pair<QByteArray, QByteArray>>;
     // A request with the client's network access. With `quiet`, errors are

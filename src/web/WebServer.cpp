@@ -11,6 +11,7 @@
 #include "core/Standby.h"
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
+#include "voice/Voice.h"
 #include "videos/VideoHub.h"
 #include "WebWatch.h"
 #include "search/Finder.h"
@@ -241,6 +242,11 @@ WebServer::WebServer(QObject *parent)
                     [this](const QString &action, const QHttpServerRequest &request) {
                         return authed(request, [&] { return soundAction(action, request); });
                     });
+    // Voice control: the phone's microphone.
+    m_server->route(QStringLiteral("/api/voice"), QHttpServerRequest::Method::Get,
+                    [this](const QHttpServerRequest &request) { return voiceAction({}, request); });
+    m_server->route(QStringLiteral("/api/voice/<arg>"), QHttpServerRequest::Method::Post,
+                    [this](const QString &action, const QHttpServerRequest &request) { return voiceAction(action, request); });
     // Admin logins (SSH): which there are, and adding one. The web
     // password only: a paired phone's token isn't enough for this.
     m_server->route(QStringLiteral("/api/admin"), QHttpServerRequest::Method::Get,
@@ -503,6 +509,7 @@ Power *WebServer::s_power = nullptr;
 Standby *WebServer::s_standby = nullptr;
 ScreensaverClips *WebServer::s_screensaver = nullptr;
 SoundCheck *WebServer::s_sound = nullptr;
+Voice *WebServer::s_voice = nullptr;
 VideoHub *WebServer::s_videos = nullptr;
 Finder *WebServer::s_finder = nullptr;
 QPointer<QObject> WebServer::s_music, WebServer::s_weather, WebServer::s_shelf;
@@ -1177,6 +1184,49 @@ QFuture<QHttpServerResponse> WebServer::videosAsk(const QHttpServerRequest &requ
             answer({{"videos", QJsonArray::fromVariantList(videos)}}, error);
         });
     return future;
+}
+
+// GET  /api/voice                          {state: off | installing | on | failed, percent, error}
+// POST /api/voice/switch {"on": true}       (fetches the speech software, about 50 MB)
+// POST /api/voice/start  {"rate": 16000}    {id}: somebody holds the button
+// POST /api/voice/sound  {"id", "sound"}    a piece of it: 16 bit, mono, base64, in order
+// POST /api/voice/stop   {"id"}             {ok, heard, did, ms}: they let go
+// POST /api/voice/drop   {"id"}             never mind
+QFuture<QHttpServerResponse> WebServer::voiceAction(const QString &action, const QHttpServerRequest &request) const
+{
+    if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
+        return ready(QHttpServerResponse(QStringLiteral("Sign in required"), QHttpServerResponse::StatusCode::Unauthorized));
+    if (!s_voice)
+        return ready(jsonError("not available", QHttpServerResponse::StatusCode::ServiceUnavailable));
+    const QJsonObject body = bodyObject(request);
+    const int id = body.value(QStringLiteral("id")).toInt();
+    if (action == QLatin1String("switch")) {
+        s_voice->setOn(body.value(QStringLiteral("on")).toBool());
+    } else if (action == QLatin1String("start")) {
+        if (s_standby && s_standby->asleep())
+            return ready(jsonError("the box is going to standby", QHttpServerResponse::StatusCode::Conflict));
+        const int now = s_voice->begin(body.value(QStringLiteral("rate")).toDouble(16000));
+        if (!now)
+            return ready(jsonError("voice control isn't switched on", QHttpServerResponse::StatusCode::Conflict));
+        return ready(QHttpServerResponse(QJsonObject{{"id", now}}));
+    } else if (action == QLatin1String("sound")) {
+        s_voice->sound(id, body.value(QStringLiteral("sound")).toString().toLatin1());
+        return ready(QHttpServerResponse(QJsonObject{{"ok", true}}));
+    } else if (action == QLatin1String("stop")) {
+        auto promise = std::make_shared<QPromise<QHttpServerResponse>>();
+        QFuture<QHttpServerResponse> future = promise->future();
+        promise->start();
+        s_voice->finish(id, [promise](const QJsonObject &answer) {
+            promise->addResult(QHttpServerResponse(answer));
+            promise->finish();
+        });
+        return future;
+    } else if (action == QLatin1String("drop")) {
+        s_voice->drop(id);
+    } else if (!action.isEmpty()) {
+        return ready(jsonError("unknown action", QHttpServerResponse::StatusCode::NotFound));
+    }
+    return ready(QHttpServerResponse(s_voice->status()));
 }
 
 // GET /api/admin: {logins: [names], ssh: SSH is on this box, canAdd}

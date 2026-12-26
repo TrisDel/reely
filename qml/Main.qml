@@ -288,6 +288,53 @@ ApplicationWindow {
         else if (name === "music" || name === "musicNow") { if (page.page !== "search") stack.push(musicPage, { page: "search" }) }
         else stack.push(findPage)
     }
+    // Said to the phone (the keys, the volume and playing a title are main.cpp's).
+    function doVoice(what, arg, app, number) {
+        const music = Music.active && !player.showing
+        if (what === "pause") { if (music) Music.setPaused(true); else if (player.showing) player.setPaused(true) }
+        else if (what === "resume") { if (music) Music.setPaused(false); else if (player.showing) player.setPaused(false) }
+        else if (what === "stop") { if (player.showing) player.stop(); else Music.stop() }
+        else if (what === "next") { if (music) Music.next() }
+        else if (what === "previous") { if (music) Music.previous() }
+        else if (what === "seek") { if (music) Music.seek(number); else if (player.showing) player.seek(number) }
+        else if (what === "open") openFromPhone(arg)
+        else if (what === "show") { if (goingThere({ show: arg })) win.showDetails(arg, null) }
+        else if (what === "search") {
+            if (app) openFromPhoneSearch({ app: app, text: arg })
+            else if (goingThere({ search: arg })) stack.push(findPage, { text: arg }, StackView.Immediate)
+        }
+        else if (what === "standby") {
+            if (Standby.possible && Standby.works) goStandby()
+            else askShutDown()
+        }
+        else if (what === "shutdown") askShutDown()
+        else if (what === "sleep") { if (number > 0) Power.setSleepMinutes(number); else Power.clearSleep() }
+    }
+    // Off to another page: what plays stops first (its place is saved), and
+    // then this comes again.
+    function goingThere(what) {
+        if (Games.running || Installer.state === "working" || win.shuttingDown || Standby.asleep) return false
+        if (player.showing) {
+            win.pendingPlay = { voice: what }
+            player.stop()
+            return false
+        }
+        actionMenu.close()
+        addSheet.close()
+        serverPicker.close()
+        if (stack.depth > 1) stack.pop(null, StackView.Immediate)
+        return true
+    }
+    Connections {
+        target: Voice
+        function onWished(what, arg, app, number) { win.doVoice(what, arg, app, number) }
+        function onListening(on) {
+            win.lastActivity = Date.now()
+            Power.activity()
+            if (on && screensaver.active) screensaver.stop()
+        }
+    }
+
     // Tapped on the phone: a result, or "See all" of an app.
     function openFromPhoneSearch(what) {
         if (Games.running || Installer.state === "working" || win.shuttingDown || Standby.asleep) return
@@ -1055,6 +1102,11 @@ ApplicationWindow {
                 win.pendingPlay = null
                 if (next.app) { win.openFromPhone(next.app); return }
                 if (next.found) { win.openFromPhoneSearch(next.found); return }
+                if (next.voice) {
+                    if (next.voice.show) win.doVoice("show", next.voice.show, "", 0)
+                    else win.doVoice("search", next.voice.search, "", 0)
+                    return
+                }
                 if (next.video) win.playVideo(next.video, false)
                 else win.play(next.item, next.fromStart)
                 return
@@ -1121,6 +1173,8 @@ ApplicationWindow {
             else if (Date.now() - win.lastActivity > win.screensaverSeconds * 1000) screensaver.start()
         }
     }
+
+    VoicePill { z: 210 }
 
     // Small, unobtrusive error toast.
     Rectangle {

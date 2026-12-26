@@ -26,6 +26,7 @@ FocusScope {
         { key: "picture", name: qsTr("Picture") },
         { key: "servers", name: qsTr("Servers") },
         { key: "phone", name: qsTr("Phone") },
+        { key: "voice", name: qsTr("Voice") },
         { key: "saver", name: qsTr("Screensaver") },
         { key: "updates", name: qsTr("Updates") },
         { key: "about", name: qsTr("About this box") },
@@ -43,7 +44,7 @@ FocusScope {
     readonly property var wanted: {
         return page === "bluetooth" ? bluetoothRows() : page === "power" ? powerRows() : page === "sound" ? soundRows()
              : page === "picture" ? pictureRows() : page === "servers" ? serverRows() : page === "phone" ? phoneRows()
-             : page === "saver" ? saverRows() : page === "updates" ? updateRows() : aboutRows()
+             : page === "voice" ? voiceRows() : page === "saver" ? saverRows() : page === "updates" ? updateRows() : aboutRows()
     }
     onWantedChanged: {
         rows = wanted
@@ -185,6 +186,27 @@ FocusScope {
                 { label: qsTr("Address"), value: url ? url.replace(/^http:\/\//, "").replace(/\/$/, "") : qsTr("No network yet") },
                 { head: qsTr("On the phone you can also") },
                 { label: qsTr("Add games and screensaver videos, make a backup, and set up a login for the box"), wrap: true, run: () => root.requested("connect") }]
+    }
+    function voiceRows() {
+        const state = Voice.state, out = []
+        out.push({ label: qsTr("Voice control"), on: state === "on" || state === "installing",
+                   detail: state === "installing" ? qsTr("Downloading the speech software · %1%").arg(Voice.percent)
+                         : state === "failed" ? Voice.error
+                         : state === "on" ? qsTr("Hold the microphone button in the reely app, speak, and let go")
+                         : qsTr("Speak to your phone, and the TV does it. The box downloads about 50 MB once."),
+                   run: () => Voice.setOn(state === "off" || state === "failed") })
+        if (state === "on") {
+            out.push({ label: qsTr("The last answer took"), value: Voice.took < 0 ? qsTr("Not used yet") : qsTr("%1 seconds").arg((Voice.took / 1000).toFixed(1)) })
+            out.push({ head: qsTr("What you can say, in English") })
+            out.push({ label: qsTr("\"Pause\", \"Play\", \"Stop\", \"Back ten seconds\", \"Volume up\""), wrap: true })
+            out.push({ label: qsTr("\"Open YouTube\", \"Home\", \"Back\", \"Settings\", \"What's the weather?\""), wrap: true })
+            out.push({ label: qsTr("\"Play\" or \"Search for\" and the name of a film or series"), wrap: true })
+            out.push({ label: qsTr("\"Search YouTube for\" and what you want to see"), wrap: true })
+            out.push({ label: qsTr("\"Go to standby\", \"Sleep timer one hour\""), wrap: true })
+        }
+        out.push({ head: qsTr("Good to know") })
+        out.push({ label: qsTr("The box understands you by itself. What you say isn't kept, and doesn't go to the internet."), wrap: true })
+        return out
     }
     function saverRows() {
         const m = pref("screensaver/minutes")

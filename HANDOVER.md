@@ -570,3 +570,24 @@ suite is the safety net — run it before every image build.
 - Asked about: searching and commands by voice, kept local.
 - Texts: write whole, natural sentences, the way you would say them. The owner
   asked for that explicitly.
+
+## Voice control (0.44.0)
+- The phone (app 1.12, `app/src/components/Voice.tsx`, `lib/speaking.ts`) sends
+  16-bit sound while the button is held: `POST /api/voice/start|sound|stop|drop`,
+  one request at a time. `GET /api/voice` gives the state, `/api/voice/switch`
+  switches it.
+- `src/voice/Voice` (QML singleton) runs `deploy/reely-voice`: Python with
+  ctypes to Vosk's library, fetched with its model on switching on, checked with
+  SHA-256, in `~/.local/share/reely/voice`. It stops after ten idle minutes.
+- It listens in two ways at once: only the commands, and commands plus every
+  title. A whole command wins (next to 3000 titles "pause" was heard as "class").
+  The slow way, with every word there is, runs only after "search", "find",
+  "look" or when something wasn't understood.
+- `src/voice/VoiceWords` turns words into a wish, without Qt objects: numbers and
+  years as they're said, the closest title (0.75 alike or better). main.cpp does
+  keys, volume and playing; Main.qml `doVoice` does the rest.
+- Titles come from `Backend::titles` in parts of 400, asked again after six hours.
+- Tests: `tests/test_voice.cpp` with `fake_voice.py` (what's "said" is text), and
+  `.github/workflows/voice.yml` with the real model and a computer voice (weekly).
+- Not done: the PS5 controller as the microphone (over the cable it's an ordinary
+  USB microphone; over Bluetooth Linux doesn't offer it), other languages.

@@ -74,6 +74,7 @@ done
 install -D -m 0755 "$SRC/deploy/reely-games-helper" "$P/usr/libexec/reely/reely-games-helper"
 install -D -m 0755 "$SRC/deploy/reely-gamepad-helper" "$P/usr/libexec/reely/reely-gamepad-helper"
 install -D -m 0755 "$SRC/deploy/reely-update-helper" "$P/usr/libexec/reely/reely-update-helper"
+install -D -m 0755 "$SRC/deploy/reely-voice" "$P/usr/libexec/reely/reely-voice"
 # Updates: reely's signed repository (its key, and the source apt reads).
 install -D -m 0644 "$SRC/deploy/apt/reely-archive-keyring.gpg" "$P/usr/share/keyrings/reely-archive-keyring.gpg"
 install -D -m 0644 "$SRC/deploy/apt/reely.sources" "$P/etc/apt/sources.list.d/reely.sources"

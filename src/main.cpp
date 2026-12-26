@@ -19,6 +19,9 @@
 #include "core/ScreensaverClips.h"
 #include "core/SoundCheck.h"
 #include "core/Prefs.h"
+#include "core/AudioLevel.h"
+#include "library/Backend.h"
+#include "voice/Voice.h"
 #include "highlights/HighlightsProvider.h"
 #include "music/MusicPlayer.h"
 #include "weather/Weather.h"
@@ -262,6 +265,54 @@ int main(int argc, char *argv[])
 #ifdef REEL_WEB
     WebServer::setFinder(finder);
 #endif
+    // Voice control: what there is to say, and softer sound while it listens.
+    auto *voice = engine.singletonInstance<Voice *>("Reely", "Voice");
+    voice->setApps([shelf] {
+        QList<VoiceWords::App> apps;
+        for (const QVariant &v : shelf->all())
+            if (const QVariantMap a = v.toMap(); a.value(QStringLiteral("on")).toBool())
+                apps << VoiceWords::App{a.value(QStringLiteral("key")).toString(), a.value(QStringLiteral("name")).toString()};
+        return apps;
+    });
+    auto *library = engine.singletonInstance<LibraryClient *>("Reely", "Library");
+    voice->setTitles([library](const std::function<void(const QList<VoiceWords::Title> &)> &done) {
+        if (!library->backend()) {
+            done({});
+            return;
+        }
+        library->backend()->titles([done](const QList<MediaItem> &items) {
+            QList<VoiceWords::Title> titles;
+            for (const MediaItem &it : items)
+                titles << VoiceWords::Title{it.id, it.name, it.type};
+            done(titles);
+        });
+    });
+    QObject::connect(library, &LibraryClient::sessionChanged, voice, &Voice::forgetTitles);
+    QObject::connect(voice, &Voice::listening, voice, [](bool on) { AudioLevel::instance()->setHushed(on); });
+    // Keys, the volume, and playing a title; the rest is Main.qml's.
+    QObject::connect(voice, &Voice::wished, voice, [library](const QString &what, const QString &arg, const QString &type, int number) {
+        AudioLevel *level = AudioLevel::instance();
+        if (what == QLatin1String("volume"))
+            level->step(number);
+        else if (what == QLatin1String("volumeTo"))
+            level->setVolume(number);
+        else if (what == QLatin1String("mute") || what == QLatin1String("unmute"))
+            level->setMuted(what == QLatin1String("mute"));
+#ifdef REEL_WEB
+        else if (what == QLatin1String("key") && WebServer::remote())
+            WebServer::remote()->press(arg);
+#endif
+        else if (what == QLatin1String("play") && library->backend()) {
+            const auto play = [library = QPointer<LibraryClient>(library)](const MediaItem &item) {
+                if (library && !item.id.isEmpty())
+                    emit library->playRequested(item.toVariantMap(), false);
+            };
+            if (type == QLatin1String("Series"))
+                library->backend()->nextUp(arg, play);
+            else
+                library->backend()->fetchItem(arg, [play](const MediaItem &item, const QList<MediaItem> &) { play(item); });
+        }
+    });
     // Made now, so the web page can manage screensaver videos straight away.
     engine.singletonInstance<ScreensaverClips *>("Reely", "ScreensaverClips");
     // The Sound check (settings and web page): where the sound goes, test tones.

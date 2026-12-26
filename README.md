@@ -38,6 +38,7 @@ more. Keep the apps you like on your home screen and take the others off.
 | 🔑 **No typing to sign in** | reely finds your server on the network. You approve a code on your phone, and that's it. |
 | 🧩 **Your home screen, your way** | Add and remove apps, and put them in your own order, on the TV or the phone. |
 | 🔎 **Search everything** | One search over films, shows, videos, music and games, on the TV or the phone. |
+| 🎙️ **Say it** | Hold the microphone button on your phone: "play Blade Runner", "back ten seconds", "search YouTube for night trains". The box understands you by itself, without the internet. In English. |
 | 📱 **Your phone as a remote** | Scan a QR code on the TV and your phone becomes the remote, with a keyboard for search. |
 | 🎵 **Your music** | Albums, artists and playlists from the same server, with covers and an equalizer, while you browse on. |
 | 🏀 **Sports highlights** | Short NBA recaps, NFL highlights and MLB games, without spoiling the score. |

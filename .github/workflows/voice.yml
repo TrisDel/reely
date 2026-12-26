@@ -1,0 +1,26 @@
+# Does reely still understand speech? With the real program and model (which
+# reely fetches when somebody switches voice control on), and a computer voice.
+name: voice
+on:
+  push:
+    branches: [main, voice]
+    paths: ['deploy/reely-voice', 'tests/voice_real.py', '.github/workflows/voice.yml']
+  schedule:
+    - cron: '23 6 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  understand:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates python3 flite wamerican
+      - uses: actions/checkout@v4
+      - name: Fetch the program and the model, as a box does
+        run: python3 -I deploy/reely-voice --install /tmp/voice
+      - name: Somebody speaks
+        run: python3 tests/voice_real.py /tmp/voice
+      - name: The same with a big library
+        run: python3 tests/voice_real.py /tmp/voice --many

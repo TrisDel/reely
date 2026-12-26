@@ -231,7 +231,7 @@ void MpvItem::audioOptionsChanged() { applyAudioOptions(m_h->mpv, true); }
 void MpvItem::applyAudioLevel()
 {
     const AudioLevel *level = AudioLevel::instance();
-    double volume = level->volume();
+    double volume = level->heard();
     mpv_set_property(m_h->mpv, "volume", MPV_FORMAT_DOUBLE, &volume);
     mpv_set_property_string(m_h->mpv, "mute", level->muted() ? "yes" : "no");
 }

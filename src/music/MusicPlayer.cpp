@@ -224,7 +224,7 @@ void MusicPlayer::ensurePlayer()
 
 void MusicPlayer::applyAudioLevel()
 {
-    double volume = AudioLevel::instance()->volume();
+    double volume = AudioLevel::instance()->heard();
     mpv_set_property(m_mpv, "volume", MPV_FORMAT_DOUBLE, &volume);
     mpv_set_property_string(m_mpv, "mute", AudioLevel::instance()->muted() ? "yes" : "no");
 }

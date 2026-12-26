@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.43.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.44.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,6 +49,8 @@ set(REEL_SOURCES
     src/input/Gamepads.h            src/input/Gamepads.cpp
     src/input/Bluetooth.h           src/input/Bluetooth.cpp
     src/core/Prefs.h                src/core/Prefs.cpp
+    src/voice/Voice.h               src/voice/Voice.cpp
+    src/voice/VoiceWords.h          src/voice/VoiceWords.cpp
     src/core/AudioLevel.h           src/core/AudioLevel.cpp
     src/core/SleepBlocker.h         src/core/SleepBlocker.cpp
     src/core/NowPlaying.h
@@ -153,6 +155,7 @@ qt_add_qml_module(reely
         qml/ServerPicker.qml
         qml/SettingsView.qml
         qml/PairSheet.qml
+        qml/VoicePill.qml
         qml/PeopleRow.qml
         qml/TrackPanel.qml
         qml/Screensaver.qml
@@ -181,7 +184,7 @@ qt_add_qml_module(reely
 )
 
 # The generated QML type registrations include headers by bare name.
-target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/apps src/music src/weather src/web src/games src/ui src/search)
+target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/apps src/music src/weather src/web src/games src/ui src/search src/voice)
 target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
 qt_add_resources(reely "apps" PREFIX "/" FILES
@@ -218,3 +221,4 @@ if(REEL_BUILD_TESTS)
 endif()
 
 install(TARGETS reely RUNTIME DESTINATION bin)
+install(PROGRAMS deploy/reely-voice DESTINATION libexec/reely)
