@@ -13,6 +13,7 @@ import { Pad } from '@/components/Pad.tsx';
 import { BoxTabs } from '@/components/library.tsx';
 import { TvApps } from '@/components/TvApps.tsx';
 import { BoxMenu } from '@/components/BoxMenu.tsx';
+import { MicButton, useVoice, VoiceCard } from '@/components/Voice.tsx';
 import ReelyWake from '../../../modules/reely-wake';
 import { Artwork, Banner, KeyButton } from '@/components/ui.tsx';
 import { api, Key, CONSOLE_NAMES, TvApp } from '@/lib/api.ts';
@@ -30,6 +31,8 @@ export default function Remote() {
   const { status: updates, act: updateAct, check: checkUpdates } = useUpdates(box, focused && reach === 'ok');
   const apps = useTvApps(box, focused && reach === 'ok');
   const canFind = useCanFind(box, focused && reach === 'ok');
+  const voice = useVoice(box, focused && reach === 'ok');
+  const { spokeJustNow } = voice;
   const [room, setRoom] = useState(0);   // the height there is for the tiles and the pad
   const [menuOpen, setMenuOpen] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -54,11 +57,12 @@ export default function Remote() {
   }, []));
   useEffect(() => { if (box) setLast(box.id); }, [box?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The TV's search opened: offer the keyboard straight away.
+  // The TV's search opened: offer the keyboard straight away. Not when it was
+  // opened by voice: whoever speaks doesn't want to type.
   const tvSearch = state?.search;
   useEffect(() => {
     const open = !!tvSearch;
-    if (open && !searchWasOpen.current) {
+    if (open && !searchWasOpen.current && !spokeJustNow()) {
       sent.current = tvSearch!.text;
       setTyped(tvSearch!.text);
       setTyping(true);
@@ -66,7 +70,7 @@ export default function Remote() {
     }
     if (!open && searchWasOpen.current) setTyping(false);
     searchWasOpen.current = open;
-  }, [tvSearch]);
+  }, [tvSearch, spokeJustNow]);
 
   // A short note in the middle (volume, or how a check for updates went).
   const showNote = (text: string, ms = 1200) => {
@@ -326,12 +330,17 @@ export default function Remote() {
           </View>
         ) : (
           <View style={{ flex: 1 }}>
-            {canFind && (
-              <Pressable style={({ pressed }) => [styles.find, pressed && { backgroundColor: C.surfaceHi }]}
-                         onPress={() => { tick(); router.push(`/find/${box.id}`); }} accessibilityLabel="Search everything">
-                <MaterialIcons name="search" size={20} color={C.dim} />
-                <Text style={styles.findText}>Search everything</Text>
-              </Pressable>
+            {(canFind || voice.status) && (
+              <View style={styles.findRow}>
+                {canFind ? (
+                  <Pressable style={({ pressed }) => [styles.find, pressed && { backgroundColor: C.surfaceHi }]}
+                             onPress={() => { tick(); router.push(`/find/${box.id}`); }} accessibilityLabel="Search everything">
+                    <MaterialIcons name="search" size={20} color={C.dim} />
+                    <Text style={styles.findText}>Search everything</Text>
+                  </Pressable>
+                ) : <View style={{ flex: 1 }} />}
+                <MicButton voice={voice} />
+              </View>
             )}
             <View style={styles.room} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
               {room > 0 && apps.length > 0 && (
@@ -360,6 +369,7 @@ export default function Remote() {
           </View>
         )}
 
+        {!typing && <VoiceCard voice={voice} boxName={box.name} />}
         {volumeNote && <View style={styles.volume}><Text style={styles.volumeText}>{volumeNote}</Text></View>}
 
       </KeyboardAvoidingView>
@@ -377,7 +387,8 @@ const styles = StyleSheet.create({
   boxName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   title: { color: C.text, fontSize: 20, fontWeight: '600', flexShrink: 1 },
-  find: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, borderRadius: 22, paddingHorizontal: 14, height: 44, marginBottom: 6 },
+  findRow: { flexDirection: 'row', gap: 10, marginBottom: 6 },
+  find: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surface, borderRadius: 22, paddingHorizontal: 14, height: 44 },
   findText: { color: C.dim, fontSize: 16 },
   room: { flex: 1, paddingTop: 6 },
   padPlace: { flex: 1, alignItems: 'center', justifyContent: 'center' },

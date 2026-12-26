@@ -24,6 +24,7 @@ public:
     Source screensaverSource() const override;
     void findScreensaverVideos(std::function<void(std::optional<Source>)> done) override;
     Source searchSource(const QString &text, const QString &type, int limit) const override;
+    void titles(std::function<void(Items)> done) override;
 
     void fetchItem(const QString &id, std::function<void(MediaItem, Items)> done) override;
     Source similarSource(const QString &id) const override;
@@ -51,6 +52,7 @@ public:
     void signOut() override;
 
 private:
+    void moreTitles(Items have, std::function<void(Items)> done);
     Headers headers() const;
     void getJson(const QString &path, const QUrlQuery &query, std::function<void(const QJsonDocument &)> done);
     void sendJson(const QByteArray &verb, const QString &path, const QUrlQuery &query, const QJsonObject &body,

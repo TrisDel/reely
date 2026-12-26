@@ -16,9 +16,11 @@ jobs:
     container: debian:trixie
     timeout-minutes: 15
     steps:
-      - run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates python3 flite
+      - run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates python3 flite wamerican
       - uses: actions/checkout@v4
       - name: Fetch the program and the model, as a box does
         run: python3 -I deploy/reely-voice --install /tmp/voice
       - name: Somebody speaks
         run: python3 tests/voice_real.py /tmp/voice
+      - name: The same with a big library
+        run: python3 tests/voice_real.py /tmp/voice --many

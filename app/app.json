@@ -2,7 +2,7 @@
   "expo": {
     "name": "reely",
     "slug": "reely-remote",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "scheme": "reely",
     "orientation": "default",
     "userInterfaceStyle": "dark",
@@ -44,6 +44,14 @@
           "cameraPermission": "reely scans the code on your TV to connect to it.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "While you hold the microphone button, reely listens and sends what you say to your own box.",
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
         }
       ],
       "expo-secure-store",

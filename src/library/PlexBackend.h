@@ -35,6 +35,7 @@ public:
     Source screensaverSource() const override;
     void findScreensaverVideos(std::function<void(std::optional<Source>)> done) override;
     Source searchSource(const QString &text, const QString &type, int limit) const override;
+    void titles(std::function<void(Items)> done) override;
 
     void fetchItem(const QString &id, std::function<void(MediaItem, Items)> done) override;
     Source similarSource(const QString &id) const override;
@@ -62,6 +63,7 @@ public:
     void signOut() override {}   // a Plex token is the whole account's: nothing to end here
 
 private:
+    void moreTitles(QStringList sections, int start, Items have, std::function<void(Items)> done);
     QUrl url(const QString &path, const QUrlQuery &query = {}) const;
     Headers headers() const { return clientHeaders(m_client, m_account.token); }
     // GET a path; hands over MediaContainer (empty on a failure that was shown).

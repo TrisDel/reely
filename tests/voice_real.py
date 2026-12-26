@@ -2,7 +2,7 @@
 """Real speech, the real model: for GitHub (.github/workflows/voice.yml).
 A computer voice says what somebody could say; reely-voice has to understand.
     voice_real.py FOLDER"""
-import base64, json, subprocess, sys, time, wave, os
+import base64, json, random, subprocess, sys, time, wave, os
 HELPER = os.path.join(os.path.dirname(__file__), "../deploy/reely-voice")
 TITLES = ["blade runner", "the matrix", "breaking bad", "the lord of the rings", "inception", "back to the future", "toy story", "the godfather",
           "interstellar", "game of thrones", "the office", "jurassic park", "alien", "gladiator", "the lion king", "twelve angry men"]
@@ -14,10 +14,16 @@ SAY = [("pause", "pause"), ("Open YouTube.", "youtube|you tube"), ("go to standb
        ("sleep timer one hour", "one hour"), ("what's the weather?", "weather"), ("play Blade Runner", "blade runner"), ("play the lord of the rings", "lord of the rings"),
        ("watch Breaking Bad", "breaking bad"), ("search for the matrix", "matrix"), ("search YouTube for night trains", "night train"),
        ("search for cooking pasta with garlic", "pasta"), ("the dog walked to the shop yesterday", "")]
+if "--many" in sys.argv:          # a big library: 3000 titles more, of real words
+    words = [w.strip() for w in open("/usr/share/dict/words") if w.strip().isalpha() and w.islower() and 3 < len(w) < 10]
+    random.seed(7)
+    some = random.sample(words, 5000)
+    TITLES += [" ".join(random.sample(some, random.choice((1, 2, 2, 3, 4)))) for _ in range(3000)]
 p = subprocess.Popen([sys.executable, "-I", HELPER, sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 send = lambda **o: (p.stdin.write(json.dumps(o) + "\n"), p.stdin.flush())
 t = time.time(); print(p.stdout.readline().strip(), "loading: %.2f s" % (time.time() - t))
-send(phrases=COMMANDS + TITLES)
+t = time.time(); send(phrases=COMMANDS + TITLES); send(start=99, rate=16000); send(stop=99); p.stdout.readline()
+print("%d titles learned in %.2f s" % (len(TITLES), time.time() - t))
 good = 0
 for n, (text, want) in enumerate(SAY):
     subprocess.run(["flite", "-voice", os.environ.get("VOICE", "slt"), "-t", text, "-o", "/tmp/said.wav"], check=True)

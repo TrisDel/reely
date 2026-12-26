@@ -230,6 +230,32 @@ Backend::Source JellyfinBackend::searchSource(const QString &text, const QString
     return s;
 }
 
+void JellyfinBackend::titles(std::function<void(Items)> done) { moreTitles({}, std::move(done)); }
+
+void JellyfinBackend::moreTitles(Items have, std::function<void(Items)> done)
+{
+    QUrlQuery q = userQuery();
+    for (const auto &[key, value] : {std::pair{"recursive", QStringLiteral("true")}, std::pair{"includeItemTypes", QStringLiteral("Movie,Series")},
+                                     std::pair{"sortBy", QStringLiteral("SortName")}, std::pair{"enableImages", QStringLiteral("false")},
+                                     std::pair{"enableUserData", QStringLiteral("false")}, std::pair{"limit", QString::number(kTitles)},
+                                     std::pair{"startIndex", QString::number(have.size())}})
+        q.addQueryItem(QLatin1String(key), value);
+    call("GET", url(QStringLiteral("/Items"), q), headers(), QByteArray(), [self = QPointer<JellyfinBackend>(this), have, done](const Reply &r) mutable {
+        const QJsonArray more = QJsonDocument::fromJson(r.body).object().value("Items").toArray();
+        for (const QJsonValue &v : more) {
+            MediaItem it;
+            it.id = v["Id"].toString();
+            it.type = v["Type"].toString();
+            it.name = v["Name"].toString();
+            have.append(it);
+        }
+        if (self && more.size() == kTitles && have.size() < kMostTitles)
+            self->moreTitles(std::move(have), std::move(done));
+        else
+            done(std::move(have));
+    }, true);
+}
+
 // ---------------------------------------------------------------------------
 // One item
 

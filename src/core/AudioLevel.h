@@ -18,6 +18,9 @@ public:
     void setVolume(int volume);   // also unmutes, like a TV does
     void step(int delta);
     void setMuted(bool muted);
+    // Softer for a moment, while somebody speaks to reely. Not kept.
+    void setHushed(bool hushed);
+    double heard() const { return m_hushed ? m_volume * 0.25 : m_volume; }   // for the players
 
 signals:
     void changed();
@@ -27,5 +30,5 @@ private:
     void save() const;
 
     int m_volume = 100;
-    bool m_muted = false;
+    bool m_muted = false, m_hushed = false;
 };

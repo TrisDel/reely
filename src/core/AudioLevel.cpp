@@ -48,3 +48,11 @@ void AudioLevel::setMuted(bool muted)
     save();
     emit changed();
 }
+
+void AudioLevel::setHushed(bool hushed)
+{
+    if (hushed == m_hushed)
+        return;
+    m_hushed = hushed;
+    emit changed();
+}

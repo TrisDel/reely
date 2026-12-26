@@ -38,8 +38,8 @@ PROGRAM_SHA = os.environ.get("REEL_VOICE_PROGRAM_SHA", "25e025093c4399d7278f5435
 MODEL = os.environ.get("REEL_VOICE_MODEL", "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip")
 MODEL_SHA = os.environ.get("REEL_VOICE_MODEL_SHA", "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498")
 LONGEST = 30                 # seconds of speech at most
-# These need the words after them as they were said.
-OPEN = ("search", "find", "look", "play", "watch", "[unk]")
+# With one of these, what follows can be anything.
+OPEN = ("search", "find", "look", "[unk]")
 
 
 def say(**what):
@@ -139,6 +139,16 @@ def listen(folder, lines):
     vosk = Vosk(folder)
     say(ready=True)
     phrases, now = [], None
+    # One that knows the phrases, ready for the next time: with thousands of
+    # titles it takes a moment to make.
+    spare, usual = None, 16000.0
+
+    def prepare():
+        nonlocal spare
+        if spare:
+            spare.close()
+        spare = vosk.listener(usual, phrases)
+
     for line in lines:
         try:
             o = json.loads(line)
@@ -146,11 +156,16 @@ def listen(folder, lines):
             continue
         if "phrases" in o:
             phrases = [str(x) for x in o["phrases"]][:20000] + ["[unk]"]
+            prepare()
         elif "start" in o:
             if now:
                 now["by"].close()
             rate = float(min(48000, max(8000, o.get("rate", 16000))))
-            now = {"id": o["start"], "rate": rate, "by": vosk.listener(rate, phrases), "sound": bytearray()}
+            if rate != usual or not spare:
+                usual = rate
+                prepare()
+            now = {"id": o["start"], "rate": rate, "by": spare, "sound": bytearray()}
+            spare = None
         elif "sound" in o and now:
             piece = base64.b64decode(o["sound"])
             if len(now["sound"]) + len(piece) <= LONGEST * 2 * now["rate"]:
@@ -159,6 +174,7 @@ def listen(folder, lines):
         elif now and o.get("drop") == now["id"]:
             now["by"].close()
             now = None
+            prepare()
         elif now and o.get("stop") == now["id"]:
             began = time.monotonic()
             text, free = now["by"].text(), ""
@@ -170,6 +186,7 @@ def listen(folder, lines):
                 free = again.text()
             say(heard=now["id"], text=text, free=free, ms=int((time.monotonic() - began) * 1000))
             now = None
+            prepare()
 
 
 def main():

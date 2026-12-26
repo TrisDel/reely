@@ -95,6 +95,8 @@ FocusScope {
 
     // Back pressed before the video even opened.
     // Stop whatever plays (its position is reported as usual); closed() follows.
+    function setPaused(on) { mpv.setPaused(on) }
+    function seek(seconds) { mpv.seek(seconds) }
     function audioOptionsChanged() { mpv.audioOptionsChanged() }
     function stop() {
         if (mpv.active) mpv.stop()

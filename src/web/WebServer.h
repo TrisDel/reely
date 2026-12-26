@@ -19,6 +19,7 @@ class Power;
 class Standby;
 class ScreensaverClips;
 class SoundCheck;
+class Voice;
 class VideoHub;
 class Finder;
 class PadHub;
@@ -75,6 +76,7 @@ public:
     // The home screen's tiles (AppShelf: apps, openRequested).
     static void setShelf(QObject *shelf) { s_shelf = shelf; }
     static void setFinder(Finder *finder) { s_finder = finder; }   // searching every app
+    static void setVoice(Voice *voice) { s_voice = voice; }
     static void setSound(SoundCheck *sound) { s_sound = sound; }
     static void setScreensaver(ScreensaverClips *clips) { s_screensaver = clips; }
     static ScreensaverClips *screensaver() { return s_screensaver; }
@@ -86,6 +88,7 @@ public:
     PadHub *pads() const { return m_pads; }
     // The phone remote's buttons go to the TV through this (main.cpp).
     static void setRemote(RemoteControl *remote) { s_remote = remote; }
+    static RemoteControl *remote() { return s_remote; }
     // The Jellyfin servers (/api/servers): reely's LibraryClient, used
     // through its property `servers` and its methods addServer,
     // switchServer, removeServer and checkServers by name, so this file
@@ -120,6 +123,7 @@ private:
     QHttpServerResponse powerAction(const QString &action, const QHttpServerRequest &request) const;
     QHttpServerResponse screensaverAction(const QString &action, const QHttpServerRequest &request) const;
     QHttpServerResponse screensaverUpload(const QHttpServerRequest &request) const;
+    QFuture<QHttpServerResponse> voiceAction(const QString &action, const QHttpServerRequest &request) const;
     QHttpServerResponse soundAction(const QString &action, const QHttpServerRequest &request) const;
     // The video apps: which have a tile, followed channels, search, play.
     QHttpServerResponse videosAction(const QString &action, const QHttpServerRequest &request) const;
@@ -184,6 +188,7 @@ private:
     static Standby *s_standby;
     static ScreensaverClips *s_screensaver;
     static SoundCheck *s_sound;
+    static Voice *s_voice;
     static VideoHub *s_videos;
     static Finder *s_finder;
     static QPointer<QObject> s_music, s_weather, s_shelf;

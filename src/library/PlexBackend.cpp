@@ -431,6 +431,54 @@ Backend::Source PlexBackend::searchSource(const QString &text, const QString &ty
     return s;
 }
 
+void PlexBackend::titles(std::function<void(Items)> done)
+{
+    fetch({QStringLiteral("/library/sections"), {}, true}, [self = QPointer<PlexBackend>(this), done](const Items &libraries) {
+        QStringList sections;
+        for (const MediaItem &l : libraries)
+            sections << l.id;
+        if (self)
+            self->moreTitles(sections, 0, {}, done);
+    });
+}
+
+void PlexBackend::moreTitles(QStringList sections, int start, Items have, std::function<void(Items)> done)
+{
+    if (sections.isEmpty() || have.size() >= kMostTitles) {
+        done(std::move(have));
+        return;
+    }
+    QUrlQuery q;
+    // Only the names: a library with everything about every film is many megabytes.
+    for (const auto &[key, value] : {std::pair{"X-Plex-Container-Start", QString::number(start)}, std::pair{"X-Plex-Container-Size", QString::number(kTitles)},
+                                     std::pair{"excludeElements", QStringLiteral("Media,Genre,Country,Director,Writer,Role,Collection,Guid,Image,UltraBlurColors")},
+                                     std::pair{"excludeFields", QStringLiteral("summary,tagline")}})
+        q.addQueryItem(QLatin1String(key), value);
+    container(QStringLiteral("/library/sections/%1/all").arg(sections.first()), q,
+              [self = QPointer<PlexBackend>(this), sections, start, have, done](const QJsonObject &mc) mutable {
+        const QJsonArray more = mc.value("Metadata").toArray();
+        for (const QJsonValue &v : more) {
+            const QString type = v["type"].toString();
+            if (type != QLatin1String("movie") && type != QLatin1String("show"))
+                continue;
+            MediaItem it;
+            it.id = v["ratingKey"].toString();
+            it.type = type == QLatin1String("movie") ? QStringLiteral("Movie") : QStringLiteral("Series");
+            it.name = v["title"].toString();
+            have.append(it);
+        }
+        if (!self)
+            return;
+        if (more.size() != kTitles) {
+            sections.removeFirst();
+            start = 0;
+        } else {
+            start += kTitles;
+        }
+        self->moreTitles(sections, start, std::move(have), std::move(done));
+    });
+}
+
 // ---------------------------------------------------------------------------
 // One item
 

@@ -104,6 +104,10 @@ export type SearchApp = { key: string; name: string; slow: boolean; hasAll: bool
 export type FoundItem = { id: string; title: string; sub: string; shape: 'poster' | 'wide' | 'square'; pic?: string };
 export type FoundIn = { items: FoundItem[]; summary: string; error?: string; replaced?: boolean; waiting?: boolean };
 
+/** Voice control on the box. */
+export type VoiceStatus = { state: 'off' | 'installing' | 'on' | 'failed'; percent: number; error: string };
+export type VoiceAnswer = { ok: boolean; heard: string; did: string; ms: number };
+
 /** A paired box. wake: what switches it on (Wake-on-LAN), once it was seen. */
 export type Box = { id: string; name: string; host: string; token: string; wake?: Wake };
 
@@ -291,6 +295,19 @@ export const api = {
   /** An app's own search on the TV, with the text filled in. */
   searchOnTv: (box: Box, app: string, text: string) =>
     call(box.host, '/api/search/all', { method: 'POST', token: box.token, body: { app, text } }),
+
+  /** Voice control (older boxes answer 404). */
+  voice: (box: Box) => call<VoiceStatus>(box.host, '/api/voice', { token: box.token }),
+  setVoice: (box: Box, on: boolean) =>
+    call<VoiceStatus>(box.host, '/api/voice/switch', { method: 'POST', token: box.token, body: { on } }),
+  voiceStart: (box: Box, rate: number) =>
+    call<{ id: number }>(box.host, '/api/voice/start', { method: 'POST', token: box.token, body: { rate } }),
+  voiceSound: (box: Box, id: number, sound: string) =>
+    call(box.host, '/api/voice/sound', { method: 'POST', token: box.token, body: { id, sound } }),
+  voiceStop: (box: Box, id: number) =>
+    call<VoiceAnswer>(box.host, '/api/voice/stop', { method: 'POST', token: box.token, body: { id }, timeoutMs: 27000 }),
+  voiceDrop: (box: Box, id: number) =>
+    call(box.host, '/api/voice/drop', { method: 'POST', token: box.token, body: { id } }),
 
   /** Open a search result on the TV. */
   open: (box: Box, id: string) =>
