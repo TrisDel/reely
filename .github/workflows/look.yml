@@ -1,0 +1,21 @@
+name: look
+on: { push: { branches: [look-at-aerials] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -sSk -o a.tar https://sylvan.apple.com/Aerials/resources-atv-23J-2.tar; ls -l a.tar; tar tf a.tar | grep -E "en.lproj|nl.lproj|json|strings" | head; mkdir x; tar xf a.tar -C x
+          python3 - <<'P'
+          import json,glob,plistlib,collections
+          e=json.load(open(glob.glob('x/**/entries.json',recursive=True)[0]))
+          A=e['assets']; print(len(A), list(A[0].keys())); print(json.dumps(A[0])[:900])
+          f=[p for p in glob.glob('x/**/*.strings',recursive=True) if '/en.lproj/' in p]
+          print(f); raw=open(f[0],'rb').read(); print(raw[:8], len(raw))
+          S=plistlib.loads(raw) if raw[:6]==b'bplist' or raw[:5]==b'<?xml' else {}
+          print(len(S), list(S.items())[:5])
+          for a in A:
+              if a.get('url-1080-H264'):
+                  print('CLIP',a.get('accessibilityLabel'),'|',S.get(a.get('localizedNameKey')),'|',{k:S.get(v) for k,v in list(a.get('pointsOfInterest',{}).items())[:4]})
+          P
