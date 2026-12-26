@@ -42,6 +42,9 @@ Voice::Voice(QObject *parent)
     m_rest.setInterval(kRestMs);
     connect(&m_rest, &QTimer::timeout, this, &Voice::stop);
     m_hide.setSingleShot(true);
+    m_roomQuiet.setSingleShot(true);
+    m_roomQuiet.setInterval(kQuietMs);
+    connect(&m_roomQuiet, &QTimer::timeout, this, [this] { leaveRoom(); });
     connect(&m_hide, &QTimer::timeout, this, [this] { setPhase({}); });
 #ifdef REEL_WEB
     WebServer::setVoice(this);
@@ -72,12 +75,13 @@ QString Voice::state() const
 
 QJsonObject Voice::status() const
 {
-    return {{"state", state()}, {"percent", m_percent}, {"error", m_error}};
+    return {{"state", state()}, {"percent", m_percent}, {"error", m_error}, {"name", name()}};
 }
 
 void Voice::setPhase(const QString &phase)
 {
-    const bool was = m_phase == QLatin1String("listening"), is = phase == QLatin1String("listening");
+    const auto ears = [](const QString &p) { return p == QLatin1String("listening") || p == QLatin1String("awake"); };
+    const bool was = ears(m_phase), is = ears(phase);
     m_phase = phase;
     if (was != is)
         emit listening(is);
@@ -96,6 +100,7 @@ void Voice::setOn(bool on)
             m_installer = nullptr;
         }
         drop(m_current);
+        leaveRoom();
         stop();
         m_on = false;
         QSettings().setValue(QStringLiteral("voice/on"), false);
@@ -159,6 +164,7 @@ bool Voice::start()
         if (m_process != p)
             return;
         m_process = nullptr;
+        leaveRoom(tr("The box stopped listening. Try it once more."));
         if (m_current)
             answer(false, tr("Listening stopped. Try it once more."));
     };
@@ -228,6 +234,7 @@ int Voice::begin(double rate)
         return 0;
     if (m_reply)
         answer(false, tr("Something else was said after it."));
+    leaveRoom(tr("Somebody used the microphone button. Start it again."));
     m_hide.stop();
     m_rest.stop();
     refreshTitles();
@@ -241,8 +248,55 @@ int Voice::begin(double rate)
     return m_current;
 }
 
+int Voice::room(double rate)
+{
+    if (state() != QLatin1String("on") || !start())
+        return 0;
+    drop(m_current);
+    leaveRoom(tr("Another phone started to listen."));
+    m_rest.stop();
+    refreshTitles();
+    sendPhrases();
+    m_room = m_lastRoom = ++m_id;
+    m_woke = 0;
+    m_load = 0;
+    m_roomError.clear();
+    m_roomHeard.clear();
+    m_roomDid.clear();
+    send({{"room", m_room}, {"rate", rate}});
+    m_roomQuiet.start();
+    qInfo("reely: voice: hands-free");
+    return m_room;
+}
+
+void Voice::leaveRoom(const QString &error)
+{
+    if (!m_room)
+        return;
+    send({{"drop", m_room}});
+    m_room = 0;
+    m_roomError = error;
+    m_roomQuiet.stop();
+    m_rest.start();
+    if (m_phase == QLatin1String("awake"))
+        setPhase({});
+}
+
+QJsonObject Voice::roomStatus(int id) const
+{
+    if (!id || id != m_lastRoom)
+        return {{"on", false}, {"error", m_room ? tr("Another phone started to listen.") : QString()}};
+    return {{"on", id == m_room}, {"woke", m_woke}, {"awake", m_room && m_phase == QLatin1String("awake")},
+            {"heard", m_roomHeard}, {"did", m_roomDid}, {"load", m_load}, {"error", m_roomError}};
+}
+
 void Voice::sound(int id, const QByteArray &base64)
 {
+    if (id && id == m_room) {
+        m_roomQuiet.start();
+        send({{"sound", QString::fromLatin1(base64)}});
+        return;
+    }
     if (id != m_current || !id || m_reply)
         return;
     m_quiet.start();
@@ -264,6 +318,8 @@ void Voice::finish(int id, Reply reply)
 
 void Voice::drop(int id)
 {
+    if (id && id == m_room)
+        leaveRoom();
     if (!id || id != m_current)
         return;
     send({{"drop", id}});
@@ -283,16 +339,36 @@ void Voice::read()
         m_buffer.remove(0, end + 1);
         if (const QString e = o.value(QStringLiteral("error")).toString(); !e.isEmpty())
             qWarning("reely: voice: %s", qPrintable(e));
+        if (m_room && o.value(QStringLiteral("woke")).toInt() == m_room) {
+            ++m_woke;
+            m_hide.stop();
+            m_heard.clear();
+            m_did.clear();
+            setPhase(QStringLiteral("awake"));
+        } else if (m_room && o.value(QStringLiteral("noroom")).toInt() == m_room) {
+            leaveRoom(tr("The part that listens for its name couldn't be fetched. Check the box's internet connection, and try again."));
+        } else if (m_room && o.value(QStringLiteral("room")).toInt() == m_room) {
+            m_load = o.value(QStringLiteral("load")).toDouble();
+        } else if (m_room && o.value(QStringLiteral("heard")).toInt() == m_room) {
+            const QString text = o.value(QStringLiteral("text")).toString(), free = o.value(QStringLiteral("free")).toString().simplified();
+            if (QString(text).remove(QStringLiteral("[unk]")).trimmed().isEmpty() && free.isEmpty()) {
+                setPhase({});                          // nothing followed: as if nothing happened
+            } else {
+                understood(text, free, o.value(QStringLiteral("ms")).toInt());
+                m_roomHeard = m_heard;
+                m_roomDid = m_did;
+            }
+        }
         if (m_current && m_reply && o.value(QStringLiteral("heard")).toInt() == m_current)
-            understood(o.value(QStringLiteral("text")).toString(), o.value(QStringLiteral("free")).toString().simplified());
+            understood(o.value(QStringLiteral("text")).toString(), o.value(QStringLiteral("free")).toString().simplified(), int(m_since.elapsed()));
         if (!m_process)
             return;
     }
 }
 
-void Voice::understood(const QString &text, const QString &free)
+void Voice::understood(const QString &text, const QString &free, int took)
 {
-    m_took = int(m_since.elapsed());
+    m_took = took;
     const QList<VoiceWords::App> apps = m_apps ? m_apps() : QList<VoiceWords::App>();
     VoiceWords::Wish w = VoiceWords::understand(text, free, apps);
     m_heard = free.isEmpty() || (w.what != QLatin1String("search") && !w.what.isEmpty() && !text.contains(QLatin1String("[unk]"))) ? QString(text).remove(QStringLiteral("[unk]")).simplified() : free;
@@ -357,7 +433,8 @@ void Voice::answer(bool ok, const QString &did)
     m_did = did;
     m_current = 0;
     m_quiet.stop();
-    m_rest.start();
+    if (!m_room)
+        m_rest.start();
     qInfo("reely: voice: %s, after %d ms", ok ? "understood" : "not understood", m_took);
     setPhase(ok ? QStringLiteral("done") : QStringLiteral("lost"));
     m_hide.start(ok ? 2500 : 5000);

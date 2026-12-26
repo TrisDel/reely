@@ -183,6 +183,55 @@ private slots:
         QCOMPARE(v.state(), "off");
     }
 
+    // The phone on the table: its name, a command, and the film in between.
+    void handsFree()
+    {
+        Voice v;
+        v.setApps([this] { return apps; });
+        v.setTitles([this](auto done) { done(titles); });
+        QCOMPARE(v.room(16000), 0);                          // not switched on
+        v.setOn(true);
+        QTRY_COMPARE(v.state(), "on");
+        QSignalSpy wished(&v, &Voice::wished), ears(&v, &Voice::listening);
+        const int id = v.room(16000);
+        QVERIFY(id > 0);
+        QCOMPARE(v.phase(), "");                             // the TV shows nothing yet
+        v.sound(id, QByteArray("where were you last night").toBase64());
+        v.sound(id, QByteArray("okay nabu pause").toBase64());
+        QTRY_COMPARE(wished.size(), 1);
+        QCOMPARE(wished.takeFirst().at(0).toString(), "pause");
+        QCOMPARE(ears.size(), 2);                            // softer, and back
+        QJsonObject s = v.roomStatus(id);
+        QVERIFY(s["on"].toBool());
+        QCOMPARE(s["woke"].toInt(), 1);
+        QCOMPARE(s["did"].toString(), "Pause");
+        v.sound(id, QByteArray("okay nabu").toBase64());     // and nothing after it
+        QTRY_COMPARE(v.roomStatus(id)["woke"].toInt(), 2);
+        QTRY_COMPARE(v.phase(), "");
+        QCOMPARE(ears.size(), 4);
+        QVERIFY(wished.isEmpty());
+        v.sound(id, QByteArray("okay nabu play blade runner").toBase64());
+        QTRY_COMPARE(wished.size(), 1);
+        QTRY_COMPARE(v.roomStatus(id)["load"].toDouble(), 0.12);
+
+        // The button on the other phone goes first.
+        const int button = v.begin(16000);
+        QVERIFY(!v.roomStatus(id)["on"].toBool());
+        QVERIFY(!v.roomStatus(id)["error"].toString().isEmpty());
+        v.drop(button);
+        const int again = v.room(16000);
+        v.drop(again);
+        QVERIFY(!v.roomStatus(again)["on"].toBool());
+        QVERIFY(v.roomStatus(again)["error"].toString().isEmpty());
+
+        qputenv("REEL_FAKE_VOICE", "noroom");
+        Voice w;
+        const int none = w.room(16000);
+        QVERIFY(none > 0);
+        QTRY_VERIFY(!w.roomStatus(none)["on"].toBool());
+        QVERIFY(w.roomStatus(none)["error"].toString().contains("internet"));
+    }
+
     void noInternet()
     {
         qputenv("REEL_FAKE_VOICE", "broken");

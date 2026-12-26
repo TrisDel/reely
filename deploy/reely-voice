@@ -307,6 +307,11 @@ def from_command(text):
     return " ".join(words)
 
 
+def loudness(sound):
+    s = array.array("h", sound[:len(sound) // 2 * 2])[::4]
+    return (sum(x * x for x in s) / len(s)) ** 0.5 if s else 0.0
+
+
 class Room:
     """Hands-free: first only its name, then a command, then its name again."""
     BEFORE, STILL, OPEN_STILL, NOTHING, LONGEST = 0.2, 0.8, 1.6, 5.0, 10.0          # seconds
@@ -315,6 +320,7 @@ class Room:
         self.vosk, self.id, self.rate, self.commands, self.phrases = vosk, id, rate, commands, phrases
         self.name = Name(folder)
         self.kept = bytearray()          # the last moment
+        self.levels, self.softest = [], 0.0
         self.by, self.at, self.since, self.last, self.changed = None, 0.0, 0.0, "", 0.0
         self.busy, self.told = time.process_time(), 0.0
 
@@ -333,8 +339,11 @@ class Room:
     def wait(self, sound):
         self.kept += sound
         del self.kept[:max(0, len(self.kept) - 2 * int(self.BEFORE * 16000))]
+        self.levels = self.levels[-9:] + [loudness(sound)]
         if not self.name.hears(sound):
             return
+        # Much softer than whoever said the name: the film, turned down.
+        self.softest = max(self.levels) * 0.2
         say(woke=self.id)
         self.by = Both(self.vosk, 16000.0, self.commands, self.phrases)
         self.sound = bytearray(self.kept)
@@ -343,6 +352,8 @@ class Room:
         self.last = ""
 
     def command(self, sound):
+        if loudness(sound) < self.softest:
+            sound = bytes(len(sound))
         self.sound += sound
         self.by.hear(sound)
         now = from_command(self.by.all.so_far())

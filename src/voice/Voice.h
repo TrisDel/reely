@@ -27,7 +27,7 @@ class Voice : public QObject
     Q_PROPERTY(QString state READ state NOTIFY changed)      // "off", "installing", "on", "failed"
     Q_PROPERTY(int percent READ percent NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
-    // What the TV shows: "", "listening", "thinking", "done", "lost"
+    // What the TV shows: "", "awake" (it heard its name), "listening", "thinking", "done", "lost"
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
     Q_PROPERTY(QString heard READ heard NOTIFY changed)      // the words
     Q_PROPERTY(QString did READ did NOTIFY changed)          // what came of it
@@ -62,6 +62,13 @@ public:
     void sound(int id, const QByteArray &base64);
     void finish(int id, Reply reply);         // {ok, heard, did, ms}
     void drop(int id);
+    // Hands-free: sound comes all the time, from the phone on the table. When
+    // somebody says the name, the TV gets softer and a command follows. Ends
+    // with drop, or when no sound comes any more. 0: can't right now.
+    int room(double rate);
+    // {on, woke: how often it heard its name, awake, heard, did, load, error}
+    QJsonObject roomStatus(int id) const;
+    static QString name() { return QStringLiteral("Okay Nabu"); }
 
     static constexpr int kQuietMs = 8000, kRestMs = 10 * 60 * 1000;
 
@@ -80,8 +87,9 @@ private:
     void send(const QJsonObject &line);
     void sendPhrases();
     void refreshTitles();
-    void understood(const QString &text, const QString &free);
+    void understood(const QString &text, const QString &free, int took);
     void answer(bool ok, const QString &did);
+    void leaveRoom(const QString &error = {});
 
     std::function<QList<VoiceWords::App>()> m_apps;
     std::function<void(std::function<void(const QList<VoiceWords::Title> &)>)> m_askTitles;
@@ -89,7 +97,10 @@ private:
     QStringList m_phrases;                    // as the program has them
     QElapsedTimer m_titlesAt;
     QPointer<QProcess> m_process, m_installer;
-    QTimer m_quiet, m_rest, m_hide;
+    QTimer m_quiet, m_rest, m_hide, m_roomQuiet;
+    int m_room = 0, m_lastRoom = 0, m_woke = 0;
+    double m_load = 0;
+    QString m_roomError, m_roomHeard, m_roomDid;
     QByteArray m_buffer;
     bool m_on = false;
     int m_percent = 0, m_id = 0, m_current = 0, m_took = -1;
