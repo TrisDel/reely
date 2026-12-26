@@ -40,6 +40,7 @@ export default function Layout() {
           <Stack.Screen name="remote/[id]" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen name="apps/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="find/[id]" options={{ headerShown: false, animation: 'fade' }} />
+          <Stack.Screen name="hands/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="playing/[id]" options={{ presentation: 'modal', headerShown: false }} />
           <Stack.Screen name="library/[id]/index" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen name="library/[id]/items/[parent]" options={{ headerShown: false }} />

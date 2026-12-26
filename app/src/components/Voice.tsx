@@ -193,7 +193,7 @@ const SAYINGS = [
   'Pause', 'Back ten seconds', 'Volume up', 'Open YouTube', 'Go to standby', 'Sleep timer one hour',
 ];
 
-export function VoiceCard({ voice, boxName }: { voice: VoiceHook; boxName: string }) {
+export function VoiceCard({ voice, boxName, onHandsFree }: { voice: VoiceHook; boxName: string; onHandsFree?: () => void }) {
   const { shown, levels, close } = voice;
   if (!shown) return null;
   const answer = shown.kind === 'answer' ? shown.answer : null;
@@ -232,6 +232,11 @@ export function VoiceCard({ voice, boxName }: { voice: VoiceHook; boxName: strin
             <View style={styles.sayings}>
               {SAYINGS.map((s) => <Text key={s} style={styles.saying}>{s}</Text>)}
             </View>
+            {onHandsFree && (
+              <Pressable onPress={() => { close(); onHandsFree(); }} hitSlop={8} style={{ marginTop: 10 }}>
+                <Text style={{ color: C.accent, fontSize: 16, fontWeight: '600' }}>Try it hands-free</Text>
+              </Pressable>
+            )}
           </>
         )}
       </Pressable>

@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { loudness, mono, Speaking, toBase64 } from '../src/lib/speaking.ts';
+import { loudness, mono, RoomSound, Speaking, toBase64, verdict } from '../src/lib/speaking.ts';
+import type { RoomState } from '../src/lib/api.ts';
 
 const piece = (...samples: number[]) => ({ data: new Int16Array(samples).buffer as ArrayBuffer, sampleRate: 16000, channels: 1 });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -72,4 +73,55 @@ test('nothing recorded, never mind, and a box that is gone', async () => {
   await wait(5);
   gone.add(piece(2));
   await assert.rejects(gone.finish(), /reach the box/);
+});
+
+test('hands-free: goes on after a hiccup, and stops when the box does', async () => {
+  let got = 0, fail = 0, on = true, dropped = 0;
+  const told: RoomState[] = [];
+  const room = new RoomSound({
+    start: async () => 5,
+    sound: async (id, b) => {
+      assert.equal(id, 5);
+      if (fail > 0) { fail--; throw new Error('Wi-Fi'); }
+      got += Buffer.from(b, 'base64').length;
+      return { on, woke: 1 };
+    },
+    drop: async () => { dropped++; },
+  }, (s) => told.push(s), 1);
+  const tenth = { data: new ArrayBuffer(3200), sampleRate: 16000, channels: 1 };
+  room.add(tenth);
+  await wait(3);
+  assert.equal(got, 0, 'waits for a fifth of a second');
+  room.add(tenth);
+  await wait(3);
+  assert.equal(got, 6400);
+  fail = 3;
+  room.add(tenth); room.add(tenth);
+  await wait(30);
+  assert.equal(got, 12800);
+  on = false;
+  room.add(tenth); room.add(tenth);
+  await wait(5);
+  assert.equal(told.at(-1)?.on, false);
+  const before = got;
+  room.add(tenth); room.add(tenth);
+  await wait(5);
+  assert.equal(got, before);
+  await room.stop();
+  assert.equal(dropped, 1);
+
+  const errors: RoomState[] = [];
+  const none = new RoomSound({ start: async () => { throw new Error('not switched on'); }, sound: async () => ({ on: true }), drop: async () => {} }, (s) => errors.push(s), 1);
+  none.add(tenth); none.add(tenth);
+  await wait(5);
+  assert.deepEqual(errors, [{ on: false, error: 'not switched on' }]);
+});
+
+test('what the hands-free test says', () => {
+  const v = (woke: number, missed: number, wrong: number, seconds = 1800) => verdict({ woke, missed, wrong, seconds }, 'Okay Nabu');
+  assert.match(v(0, 0, 0), /Start it again/);
+  assert.match(v(2, 0, 0), /a few more times/);
+  assert.match(v(10, 1, 0), /works well/);
+  assert.match(v(6, 5, 0), /closer to you/);
+  assert.match(v(12, 0, 4), /too often/);
 });

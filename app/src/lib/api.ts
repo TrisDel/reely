@@ -105,7 +105,11 @@ export type FoundItem = { id: string; title: string; sub: string; shape: 'poster
 export type FoundIn = { items: FoundItem[]; summary: string; error?: string; replaced?: boolean; waiting?: boolean };
 
 /** Voice control on the box. */
-export type VoiceStatus = { state: 'off' | 'installing' | 'on' | 'failed'; percent: number; error: string };
+export type VoiceStatus = { state: 'off' | 'installing' | 'on' | 'failed'; percent: number; error: string; name?: string };
+/** Hands-free: how it's going, with every piece of sound. */
+export type RoomState = {
+  on: boolean; error?: string; woke?: number; awake?: boolean; heard?: string; did?: string; load?: number;
+};
 export type VoiceAnswer = { ok: boolean; heard: string; did: string; ms: number };
 
 /** A paired box. wake: what switches it on (Wake-on-LAN), once it was seen. */
@@ -303,7 +307,9 @@ export const api = {
   voiceStart: (box: Box, rate: number) =>
     call<{ id: number }>(box.host, '/api/voice/start', { method: 'POST', token: box.token, body: { rate } }),
   voiceSound: (box: Box, id: number, sound: string) =>
-    call(box.host, '/api/voice/sound', { method: 'POST', token: box.token, body: { id, sound } }),
+    call<RoomState>(box.host, '/api/voice/sound', { method: 'POST', token: box.token, body: { id, sound } }),
+  voiceRoom: (box: Box, rate: number) =>
+    call<{ id: number }>(box.host, '/api/voice/room', { method: 'POST', token: box.token, body: { rate } }),
   voiceStop: (box: Box, id: number) =>
     call<VoiceAnswer>(box.host, '/api/voice/stop', { method: 'POST', token: box.token, body: { id }, timeoutMs: 27000 }),
   voiceDrop: (box: Box, id: number) =>

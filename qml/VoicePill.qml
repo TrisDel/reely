@@ -15,7 +15,7 @@ Rectangle {
     function take() {
         if (phase === "") return
         kind = phase
-        title = phase === "listening" || phase === "thinking" ? qsTr("Listening…")
+        title = phase === "awake" ? qsTr("Yes?") : phase === "listening" || phase === "thinking" ? qsTr("Listening…")
               : phase === "done" ? Voice.did : Voice.heard ? qsTr("I heard \"%1\"").arg(Voice.heard) : Voice.did
         more = phase === "lost" && Voice.heard ? Voice.did : ""
     }

@@ -5,6 +5,17 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.45.0
+- A test for hands-free voice control. Put your phone on the table, play a film
+  and say "Okay Nabu" from the couch, and then what you want. The film gets
+  quieter while the box listens, and comes back by itself.
+- At the end, the phone shows how often it heard you, how often it reacted to
+  the film by mistake, and how much battery it used.
+- You find it in the reely app, version 1.13: tap the name of the box at the top,
+  and then "Try hands-free". Voice control has to be switched on.
+- "Okay Nabu" is a ready-made name that is only there for the test.
+- Titles with unusual words no longer fill the log with warnings.
+
 ## 0.44.0
 - Voice control. Hold the microphone button in the reely app, speak, and the TV
   does it: "Play Blade Runner", "Pause", "Back ten seconds", "Open YouTube",

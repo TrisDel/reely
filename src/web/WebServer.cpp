@@ -1192,6 +1192,8 @@ QFuture<QHttpServerResponse> WebServer::videosAsk(const QHttpServerRequest &requ
 // POST /api/voice/sound  {"id", "sound"}    a piece of it: 16 bit, mono, base64, in order
 // POST /api/voice/stop   {"id"}             {ok, heard, did, ms}: they let go
 // POST /api/voice/drop   {"id"}             never mind
+// POST /api/voice/room   {"rate": 16000}    {id}: hands-free. Sound comes all the time, until drop,
+//                                           and each piece is answered with Voice::roomStatus
 QFuture<QHttpServerResponse> WebServer::voiceAction(const QString &action, const QHttpServerRequest &request) const
 {
     if (!(basicAuthOk(request) || m_phones.contains(bearerHash(request))))
@@ -1202,16 +1204,17 @@ QFuture<QHttpServerResponse> WebServer::voiceAction(const QString &action, const
     const int id = body.value(QStringLiteral("id")).toInt();
     if (action == QLatin1String("switch")) {
         s_voice->setOn(body.value(QStringLiteral("on")).toBool());
-    } else if (action == QLatin1String("start")) {
+    } else if (action == QLatin1String("start") || action == QLatin1String("room")) {
         if (s_standby && s_standby->asleep())
             return ready(jsonError("the box is going to standby", QHttpServerResponse::StatusCode::Conflict));
-        const int now = s_voice->begin(body.value(QStringLiteral("rate")).toDouble(16000));
+        const double rate = body.value(QStringLiteral("rate")).toDouble(16000);
+        const int now = action == QLatin1String("room") ? s_voice->room(rate) : s_voice->begin(rate);
         if (!now)
             return ready(jsonError("voice control isn't switched on", QHttpServerResponse::StatusCode::Conflict));
         return ready(QHttpServerResponse(QJsonObject{{"id", now}}));
     } else if (action == QLatin1String("sound")) {
         s_voice->sound(id, body.value(QStringLiteral("sound")).toString().toLatin1());
-        return ready(QHttpServerResponse(QJsonObject{{"ok", true}}));
+        return ready(QHttpServerResponse(s_voice->roomStatus(id)));
     } else if (action == QLatin1String("stop")) {
         auto promise = std::make_shared<QPromise<QHttpServerResponse>>();
         QFuture<QHttpServerResponse> future = promise->future();
