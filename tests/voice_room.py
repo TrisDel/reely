@@ -2,7 +2,7 @@
 """Hands-free with the real model: a computer voice in a room where a "film"
 (other computer voices, talking all the time) plays along. When reely hears
 its name, the film gets quieter, as it does on the TV. For GitHub.
-    voice_room.py FOLDER [name to say=what it listens for=what's nearly it]..."""
+    voice_room.py FOLDER"""
 import array, base64, json, os, random, subprocess, sys, wave
 HELPER = os.path.join(os.path.dirname(__file__), "../deploy/reely-voice")
 RATE, STEP = 16000, 3200
@@ -35,8 +35,8 @@ def talk():
 
 
 class Ears:
-    def __init__(self, wake, nearly):
-        env = dict(os.environ, REEL_VOICE_TELL="1", REEL_VOICE_WAKE=wake, REEL_VOICE_NEARLY=nearly)
+    def __init__(self):
+        env = dict(os.environ, REEL_VOICE_TELL="1")
         self.p = subprocess.Popen([sys.executable, "-I", HELPER, sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
         self.p.stdout.readline()
         self.send(commands=COMMANDS, phrases=COMMANDS + TITLES)
@@ -65,32 +65,32 @@ film = talk()
 hard = voice(HARD, "rms")
 print("the film: %.0f s of talk" % (len(film) / RATE))
 bad = False
-for spec in sys.argv[2:] or [""]:
-    say, wake, nearly = spec.split("=") if spec else ("hey reely", "hey really", r"\b(?:hey|hay|hate|hi|eh|a)\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\b")
+WHO = ("slt", "rms", "awb", "kal16")
+for say in ("okay nabu",):
     for name, level in (("quiet", 0.0), ("film far softer than you", 0.15), ("film a third of you", 0.33), ("film half of you", 0.5), ("film nearly you", 0.8)):
         out, marks = [], []
         for i in range(16):                      # half in one breath, half after the "yes?"
             text, want = SAY[i // 2]
-            said = voice(say, "slt") + [0.0] * RATE + voice(text, "slt") if i % 2 else voice(say + ", " + text, "slt")
+            said = voice(say, WHO[i % 4]) + [0.0] * RATE + voice(text, WHO[i % 4]) if i % 2 else voice(say + ", " + text, WHO[i % 4])
             part = [0.0] * (3 * RATE) + said
             marks.append((len(out) / RATE, text, want))
             out += part + [0.0] * (13 * RATE - len(part))
-        got = Ears(wake, nearly).run(out, level)
+        got = Ears().run(out, level)
         heard, right, wrong = 0, 0, []
         for t, text, want in marks:
             mine = [(x, o) for x, o in got if t + 2.5 < x < t + 13]
             heard += any("woke" in o for _, o in mine)
             ok = any(any(w in o["text"] + "|" + o["free"] for w in want.split("|")) for _, o in mine if "heard" in o)
             right += ok
-            if not ok: wrong.append((text, [o.get("tell") or o.get("text", "woke") for _, o in mine if "load" not in o]))
+            if not ok: wrong.append((text, [o["text"] + "|" + o["free"] if "heard" in o else "woke" for _, o in mine if "load" not in o]))
         loads = [o["load"] for _, o in got if "load" in o]
         print("%-12s %-26s its name %2d of 16, and right %2d of 16, load %.2f" % (say, name, heard, right, sum(loads) / len(loads)))
-        print("       wrong:", wrong[:6])
+        print("       wrong:", wrong[:12])
         bad |= level < 0.2 and right < 11
-    got = Ears(wake, nearly).run([0.0] * len(film), 1.0)
-    print("%-12s %.1f minutes of only film: %d false alarms, checked %d times" % (say, len(film) / RATE / 60, sum("woke" in o for _, o in got), sum("tell" in o for _, o in got)), [o["tell"] for _, o in got if "tell" in o][:12])
+    got = Ears().run([0.0] * len(film), 1.0)
+    print("%-12s %.1f minutes of only film: %d false alarms" % (say, len(film) / RATE / 60, sum("woke" in o for _, o in got)))
     keep, film = film, hard
-    got = Ears(wake, nearly).run([0.0] * len(hard), 1.0)
+    got = Ears().run([0.0] * len(hard), 1.0)
     film = keep
-    print("%-12s the hard text: %d false alarms" % (say, sum("woke" in o for _, o in got)), [o["tell"] for _, o in got if "tell" in o])
+    print("%-12s the hard text: %d false alarms" % (say, sum("woke" in o for _, o in got)))
 sys.exit(1 if bad else 0)

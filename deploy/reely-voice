@@ -13,19 +13,21 @@ In:  {"commands": [...],            whole commands: these win
      {"stop": 7}                    that was it
      {"drop": 7}                    never mind
      {"room": 8, "rate": 16000}     hands-free: sound comes all the time, until
-                                    "drop"; listen for "Hey reely"
+                                    "drop"; listen for "Okay Nabu"
 Out: {"ready": true}                the model is loaded
      {"heard": 7, "text": "pause", "free": "", "ms": 120}
         text: with only the phrases in mind; [unk] stands for anything else.
         free: with every word it knows. Asked for only when text isn't a
         command that's complete by itself, since it takes a small box longer.
-     {"woke": 8}                    in a room: somebody said "Hey reely"
+     {"woke": 8}                    in a room: somebody said the name
      {"heard": 8, ...}              and then this, or nothing (text and free empty)
+     {"noroom": 8, "error": "..."}  hands-free can't be used
      {"room": 8, "load": 0.2}       now and then: the part of the time it's busy
      {"percent": 40} / {"done": true} / {"error": "..."}    while installing
 
 Nothing of what's said is written anywhere.
 """
+import array
 import base64
 import ctypes
 import hashlib
@@ -50,11 +52,16 @@ LONGEST = 30                 # seconds of speech at most
 OPEN = ("search", "find", "look", "[unk]")
 
 
-# Its name isn't in the model's dictionary, "really" sounds the same.
-WAKE = os.environ.get("REEL_VOICE_WAKE", "hey really")
-# What else it can sound like when it's checked with every word there is.
-NEARLY = re.compile(os.environ.get("REEL_VOICE_NEARLY", r"\b(?:hey|hay|hate|hi|eh|a)\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\b"))
+# Hands-free: a small program (Apache 2.0) that only knows a name, and hears it
+# while a film talks, which Vosk can't. Fetched when it's first used, about 2 MB.
+NAME_PROGRAM = os.environ.get("REEL_NAME_PROGRAM", "https://files.pythonhosted.org/packages/59/db/651fffa65447022403cb44968a2e2a717c31a33ebe17e77e1e96a6289623/pymicro_wakeword-2.5.0-py3-none-manylinux_2_35_x86_64.whl")
+NAME_PROGRAM_SHA = os.environ.get("REEL_NAME_PROGRAM_SHA", "3869f536402b1254e3be3549d3a462ecd6ed21ce2c3e77ec8eb501c3c700417c")
+NAME_SOUND = os.environ.get("REEL_NAME_SOUND", "https://files.pythonhosted.org/packages/aa/30/a31c5dc56015e55f897d0beb71447f1e10f0062067258856f3735ede133a/pymicro_features-2.0.2-cp39-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl")
+NAME_SOUND_SHA = os.environ.get("REEL_NAME_SOUND_SHA", "65a76a7c7851ee0dd6083dda56b835ab9dc6eddeaf11b34461795758de846d0f")
+# How sure it has to be. Its makers say 0.85; lower, it hears more through a
+# film, and in 19 minutes of talk it still wasn't wrong once.
 VERBS = re.compile(r"\b(?:search|find|look|play|watch|open|put|show)\b")
+SURE = float(os.environ.get("REEL_NAME_SURE", "0.3"))
 
 
 def say(**what):
@@ -62,7 +69,7 @@ def say(**what):
     sys.stdout.flush()
 
 
-def fetch(url, sha, start, end):
+def fetch(url, sha, start, end, tell=True):
     """The file, checked. Its part of the progress runs from start to end."""
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "reely"}), timeout=30) as r:
         size, got, last = int(r.headers.get("Content-Length") or 0), io.BytesIO(), -1
@@ -74,7 +81,7 @@ def fetch(url, sha, start, end):
             if got.tell() > 200 * 1024 * 1024:
                 raise ValueError("it's far too big")
             now = start + int((end - start) * got.tell() / size) if size else start
-            if now != last:
+            if now != last and tell:
                 last = now
                 say(percent=now)
     data = got.getvalue()
@@ -195,24 +202,125 @@ class Listener:
             self.r = None
 
 
-def after_wake(text):
-    return text.rsplit(WAKE, 1)[-1].strip() if WAKE in text else ""
+class Name:
+    """Hears one name: "Okay Nabu". 16000 Hz only."""
+    def __init__(self, folder):
+        folder = os.path.join(folder, "name")
+        if not os.path.exists(os.path.join(folder, "name.tflite")):
+            self.fetch(folder)
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+        import micro_features_cpp
+        self.sounds, lib = micro_features_cpp, ctypes.CDLL(os.path.join(folder, "libtensorflowlite_c.so"))
+        p, i, n = ctypes.c_void_p, ctypes.c_int32, ctypes.c_size_t
+
+        class Scale(ctypes.Structure):
+            _fields_ = [("scale", ctypes.c_float), ("zero", ctypes.c_int32)]
+        for name, gives, takes in (("ModelCreateFromFile", p, [ctypes.c_char_p]), ("InterpreterCreate", p, [p, p]), ("InterpreterAllocateTensors", i, [p]),
+                                   ("InterpreterInvoke", i, [p]), ("InterpreterGetInputTensor", p, [p, i]), ("InterpreterGetOutputTensor", p, [p, i]),
+                                   ("TensorDim", i, [p, i]), ("TensorType", i, [p]), ("TensorQuantizationParams", Scale, [p]),
+                                   ("TensorCopyFromBuffer", i, [p, p, n]), ("TensorCopyToBuffer", i, [p, p, n]),
+                                   ("InterpreterDelete", None, [p]), ("ModelDelete", None, [p])):
+            fn = getattr(lib, "TfLite" + name)
+            fn.restype, fn.argtypes = gives, takes
+        self.lib = lib
+        self.model = lib.TfLiteModelCreateFromFile(os.path.join(folder, "name.tflite").encode())
+        if not self.model:
+            raise OSError("the name can't be opened")
+        self.brain = None
+        self.again()
+
+    @staticmethod
+    def fetch(folder):
+        new = folder + ".new"
+        shutil.rmtree(new, ignore_errors=True)
+        os.makedirs(new)
+        try:
+            with fetch(NAME_PROGRAM, NAME_PROGRAM_SHA, 0, 0, False) as z:
+                for inside, name in (("lib/libtensorflowlite_c.so", "libtensorflowlite_c.so"), ("models/okay_nabu.tflite", "name.tflite")):
+                    with open(os.path.join(new, name), "wb") as f:
+                        f.write(z.read("pymicro_wakeword/" + inside))
+            with fetch(NAME_SOUND, NAME_SOUND_SHA, 0, 0, False) as z, open(os.path.join(new, "micro_features_cpp.abi3.so"), "wb") as f:
+                f.write(z.read("micro_features_cpp.abi3.so"))
+            shutil.rmtree(folder, ignore_errors=True)
+            os.rename(new, folder)
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+
+    def again(self):
+        """As if nothing was heard yet: it remembers the last moments."""
+        lib = self.lib
+        if self.brain:
+            lib.TfLiteInterpreterDelete(self.brain)
+        self.brain = lib.TfLiteInterpreterCreate(self.model, None)
+        if not self.brain or lib.TfLiteInterpreterAllocateTensors(self.brain) != 0:
+            raise OSError("the name can't be listened for")
+        self.into, self.out = lib.TfLiteInterpreterGetInputTensor(self.brain, 0), lib.TfLiteInterpreterGetOutputTensor(self.brain, 0)
+        self.step = lib.TfLiteTensorDim(self.into, 1)
+        a, b = lib.TfLiteTensorQuantizationParams(self.into), lib.TfLiteTensorQuantizationParams(self.out)
+        self.scale, self.zero, self.gives, self.low = a.scale, a.zero, b.scale, b.zero
+        self.signed = lib.TfLiteTensorType(self.into) == 9, lib.TfLiteTensorType(self.out) == 9
+        self.front, self.left, self.rows, self.last = self.sounds.create_frontend(), b"", [], []
+
+    def hears(self, sound):
+        """Whether the name was said, up to the end of this."""
+        self.left += sound
+        at, yes = 0, False
+        while at + 320 <= len(self.left):
+            row, used = self.sounds.process_samples(self.front, self.left[at:at + 320])
+            at += used * 2 or 320
+            if not row:
+                continue
+            self.rows += row
+            if len(self.rows) < self.step * len(row):
+                continue
+            low, high = (-128, 127) if self.signed[0] else (0, 255)
+            data = array.array("b" if self.signed[0] else "B", [max(low, min(high, round(x / self.scale + self.zero))) for x in self.rows]).tobytes()
+            self.rows = []
+            self.lib.TfLiteTensorCopyFromBuffer(self.into, data, len(data))
+            self.lib.TfLiteInterpreterInvoke(self.brain)
+            out = ctypes.create_string_buffer(1)
+            self.lib.TfLiteTensorCopyToBuffer(self.out, out, 1)
+            self.last = (self.last + [(int.from_bytes(out.raw, "little", signed=self.signed[1]) - self.low) * self.gives])[-5:]
+            yes = yes or (len(self.last) == 5 and sum(self.last) / 5 > SURE)
+        self.left = self.left[at:]
+        return yes
+
+    def close(self):
+        self.lib.TfLiteInterpreterDelete(self.brain)
+        self.lib.TfLiteModelDelete(self.model)
+        self.brain = self.model = None
+
+
+def at_16000(sound, rate):
+    if rate == 16000:
+        return sound
+    s = array.array("h", sound)
+    return array.array("h", [s[int(i * rate / 16000)] for i in range(int(len(s) * 16000 / rate))]).tobytes()
+
+
+def from_command(text):
+    """Without what was heard before it: the end of the name, or the film."""
+    words = text.split()
+    while words and words[0] == "[unk]":
+        words.pop(0)
+    return " ".join(words)
 
 
 class Room:
     """Hands-free: first only its name, then a command, then its name again."""
-    BEFORE, STILL, OPEN_STILL, NOTHING, LONGEST = 2.2, 0.8, 1.6, 5.0, 10.0          # seconds
+    BEFORE, STILL, OPEN_STILL, NOTHING, LONGEST = 0.2, 0.8, 1.6, 5.0, 10.0          # seconds
 
-    def __init__(self, vosk, id, rate, commands, phrases):
-        self.vosk, self.id, self.rate = vosk, id, rate
-        self.commands, self.phrases = [WAKE] + commands, [WAKE] + phrases
-        self.name = vosk.listener(rate, [WAKE] + sorted(set(WAKE.split())) + ["[unk]"])
-        self.kept = bytearray()          # the last moments
+    def __init__(self, vosk, folder, id, rate, commands, phrases):
+        self.vosk, self.id, self.rate, self.commands, self.phrases = vosk, id, rate, commands, phrases
+        self.name = Name(folder)
+        self.kept = bytearray()          # the last moment
         self.by, self.at, self.since, self.last, self.changed = None, 0.0, 0.0, "", 0.0
-        self.busy, self.told, self.first = time.process_time(), 0.0, 0.0
+        self.busy, self.told = time.process_time(), 0.0
 
     def hear(self, sound):
-        self.at += len(sound) / 2 / self.rate
+        sound = at_16000(sound, self.rate)
+        self.at += len(sound) / 32000
         if self.by:
             self.command(sound)
         else:
@@ -224,57 +332,40 @@ class Room:
 
     def wait(self, sound):
         self.kept += sound
-        del self.kept[:max(0, len(self.kept) - 2 * int(self.BEFORE * self.rate))]
-        self.name.hear(sound)
-        heard = self.name.so_far()
-        if WAKE not in heard:
-            # In a film that talks on and on, it'd grow and grow.
-            if self.name.parts or (self.at - self.first > 12 and not heard.endswith(WAKE.split()[0])):
-                self.name.again()
-                self.first = self.at
-            return
-        self.name.again()
-        self.first = self.at
-        if not self.sure():
+        del self.kept[:max(0, len(self.kept) - 2 * int(self.BEFORE * 16000))]
+        if not self.name.hears(sound):
             return
         say(woke=self.id)
-        self.by = Both(self.vosk, self.rate, self.commands, self.phrases)
+        self.by = Both(self.vosk, 16000.0, self.commands, self.phrases)
         self.sound = bytearray(self.kept)
         self.by.hear(bytes(self.kept))
         self.since = self.changed = self.at
         self.last = ""
 
-    def sure(self):
-        """The same moment again, with every word there is."""
-        check = self.vosk.listener(self.rate)
-        check.hear(bytes(self.kept))
-        heard = check.text()
-        if TELL:
-            say(tell=heard, at=round(self.at, 1))
-        return bool(NEARLY.search(heard))
-
     def command(self, sound):
         self.sound += sound
         self.by.hear(sound)
-        now = after_wake(self.by.all.so_far())
+        now = from_command(self.by.all.so_far())
         if now != self.last:
             self.last, self.changed = now, self.at
         still = self.at - self.changed
         words = [w for w in now.split() if w != "[unk]"]
+        # "Search for" and then a moment to think.
         opened = bool(words) and (words[0] in ("search", "find", "look", "play", "watch") or words[-1] in ("for", "the", "open", "on"))
-        if not (now and still >= (self.OPEN_STILL if opened else self.STILL)) and not (not now and still >= self.NOTHING) and self.at - self.since < self.LONGEST:
+        if not (words and still >= (self.OPEN_STILL if opened else self.STILL)) and not (not words and still >= self.NOTHING) and self.at - self.since < self.LONGEST:
             return
         began = time.monotonic()
-        text, free = self.by.text(after_wake), ""
+        text, free = self.by.text(from_command), ""
         if text and any(w in OPEN for w in text.split()):
-            again = self.vosk.listener(self.rate)
+            again = self.vosk.listener(16000.0)
             again.hear(bytes(self.sound))
             free = again.text()
-            near, verb = NEARLY.search(free), VERBS.search(free)
-            free = free[near.end():].strip() if near else free[verb.start():] if verb else free
+            verb = VERBS.search(free)
+            free = free[verb.start():] if verb else free
         say(heard=self.id, text=text, free=free, ms=int((time.monotonic() - began) * 1000))
         self.by = None
         self.kept.clear()
+        self.name.again()
 
     def close(self):
         self.name.close()
@@ -309,7 +400,12 @@ def listen(folder, lines):
         elif "room" in o or (room and o.get("drop") == room.id):
             if room:
                 room.close()
-            room = Room(vosk, o["room"], float(min(48000, max(8000, o.get("rate", 16000)))), commands, phrases) if "room" in o else None
+                room = None
+            if "room" in o:
+                try:
+                    room = Room(vosk, folder, o["room"], int(min(48000, max(8000, o.get("rate", 16000)))), commands, phrases)
+                except Exception as e:                       # no internet, most likely
+                    say(noroom=o["room"], error=str(e) or type(e).__name__)
         elif "sound" in o and room:
             room.hear(base64.b64decode(o["sound"]))
             if TELL:

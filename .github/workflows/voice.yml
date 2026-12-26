@@ -25,4 +25,4 @@ jobs:
       - name: The same with a big library
         run: python3 tests/voice_real.py /tmp/voice --many
       - name: Hands-free, with a film on
-        run: python3 tests/voice_room.py /tmp/voice "hey reely=hey really=\\b(?:hey|hay|hate|hi|eh|a)\\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\\b" "okay reely=okay really=\\b(?:okay|ok|kay)\\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\\b" "hello reely=hello really=\\bhello\\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\\b" "hey television=hey television=\\btelevision"
+        run: python3 tests/voice_room.py /tmp/voice
