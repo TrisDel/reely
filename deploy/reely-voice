@@ -44,15 +44,16 @@ PROGRAM = os.environ.get("REEL_VOICE_PROGRAM", "https://files.pythonhosted.org/p
 PROGRAM_SHA = os.environ.get("REEL_VOICE_PROGRAM_SHA", "25e025093c4399d7278f543568ed8cc5460ac3a4bf48c23673ace1e25d26619f")
 MODEL = os.environ.get("REEL_VOICE_MODEL", "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip")
 MODEL_SHA = os.environ.get("REEL_VOICE_MODEL_SHA", "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498")
+TELL = os.environ.get("REEL_VOICE_TELL")          # for the tests: what it hears on the way
 LONGEST = 30                 # seconds of speech at most
 # With one of these, what follows can be anything.
 OPEN = ("search", "find", "look", "[unk]")
 
 
 # Its name isn't in the model's dictionary, "really" sounds the same.
-WAKE = "hey really"
-# What else could be meant when it's checked with every word there is.
-NEARLY = re.compile(r"\b(?:hey|hay|hi|he|a|eh|they|there|okay|and|the)\s+(?:really|reilly|riley|rarely|rally|rely|real|really's|relay|reeling|early|rudely|reality)\b")
+WAKE = os.environ.get("REEL_VOICE_WAKE", "hey really")
+# What else it can sound like when it's checked with every word there is.
+NEARLY = re.compile(os.environ.get("REEL_VOICE_NEARLY", r"\b(?:hey|hay|hate|hi|eh|a)\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\b"))
 VERBS = re.compile(r"\b(?:search|find|look|play|watch|open|put|show)\b")
 
 
@@ -116,13 +117,28 @@ class Vosk:
         p, s, f, i = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_float, ctypes.c_int
         for name, gives, takes in (("vosk_model_new", p, [s]), ("vosk_recognizer_new", p, [p, f]), ("vosk_recognizer_new_grm", p, [p, f, s]),
                                    ("vosk_recognizer_accept_waveform", i, [p, s, i]), ("vosk_recognizer_final_result", s, [p]),
-                                   ("vosk_recognizer_result", s, [p]), ("vosk_recognizer_partial_result", s, [p]), ("vosk_recognizer_reset", None, [p]), ("vosk_recognizer_free", None, [p]), ("vosk_set_log_level", None, [i])):
+                                   ("vosk_recognizer_result", s, [p]), ("vosk_recognizer_partial_result", s, [p]), ("vosk_recognizer_reset", None, [p]), ("vosk_recognizer_free", None, [p]), ("vosk_set_log_level", None, [i]), ("vosk_model_find_word", i, [p, s])):
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = gives, takes
         lib.vosk_set_log_level(-1)
         self.model = lib.vosk_model_new(os.path.join(folder, "model").encode())
         if not self.model:
             raise OSError("the model can't be opened")
+
+    def known(self, phrases):
+        """Without the words that aren't in its dictionary: it can't hear those,
+        and it'd complain about each of them every time."""
+        seen, out = {}, []
+        for phrase in phrases:
+            words = []
+            for w in phrase.split():
+                if w not in seen:
+                    seen[w] = self.lib.vosk_model_find_word(self.model, w.encode()) >= 0
+                if seen[w]:
+                    words.append(w)
+            if words:
+                out.append(" ".join(words))
+        return list(dict.fromkeys(out))
 
     def listener(self, rate, phrases=None):
         r = (self.lib.vosk_recognizer_new_grm(self.model, rate, json.dumps(phrases).encode()) if phrases
@@ -190,7 +206,7 @@ class Room:
     def __init__(self, vosk, id, rate, commands, phrases):
         self.vosk, self.id, self.rate = vosk, id, rate
         self.commands, self.phrases = [WAKE] + commands, [WAKE] + phrases
-        self.name = vosk.listener(rate, [WAKE, "hey", "really", "[unk]"])
+        self.name = vosk.listener(rate, [WAKE] + sorted(set(WAKE.split())) + ["[unk]"])
         self.kept = bytearray()          # the last moments
         self.by, self.at, self.since, self.last, self.changed = None, 0.0, 0.0, "", 0.0
         self.busy, self.told, self.first = time.process_time(), 0.0, 0.0
@@ -213,7 +229,7 @@ class Room:
         heard = self.name.so_far()
         if WAKE not in heard:
             # In a film that talks on and on, it'd grow and grow.
-            if self.name.parts or (self.at - self.first > 12 and not heard.endswith("hey")):
+            if self.name.parts or (self.at - self.first > 12 and not heard.endswith(WAKE.split()[0])):
                 self.name.again()
                 self.first = self.at
             return
@@ -233,7 +249,7 @@ class Room:
         check = self.vosk.listener(self.rate)
         check.hear(bytes(self.kept))
         heard = check.text()
-        if os.environ.get("REEL_VOICE_TELL"):
+        if TELL:
             say(tell=heard, at=round(self.at, 1))
         return bool(NEARLY.search(heard))
 
@@ -286,8 +302,8 @@ def listen(folder, lines):
         except ValueError:
             continue
         if "phrases" in o:
-            phrases = [str(x) for x in o["phrases"]][:20000] + ["[unk]"]
-            commands = [str(x) for x in o.get("commands", [])]
+            phrases = vosk.known(str(x) for x in o["phrases"][:20000]) + ["[unk]"]
+            commands = vosk.known(str(x) for x in o.get("commands", []))
             commands += ["[unk]"] if commands else []
             prepare()
         elif "room" in o or (room and o.get("drop") == room.id):
@@ -296,6 +312,8 @@ def listen(folder, lines):
             room = Room(vosk, o["room"], float(min(48000, max(8000, o.get("rate", 16000)))), commands, phrases) if "room" in o else None
         elif "sound" in o and room:
             room.hear(base64.b64decode(o["sound"]))
+            if TELL:
+                say(at=round(room.at, 2))
         elif "start" in o:
             if room:
                 room.close()

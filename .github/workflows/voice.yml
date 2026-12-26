@@ -16,7 +16,7 @@ jobs:
     container: debian:trixie
     timeout-minutes: 15
     steps:
-      - run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates python3 flite wamerican
+      - run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates python3 flite wamerican fortunes
       - uses: actions/checkout@v4
       - name: Fetch the program and the model, as a box does
         run: python3 -I deploy/reely-voice --install /tmp/voice
@@ -25,4 +25,4 @@ jobs:
       - name: The same with a big library
         run: python3 tests/voice_real.py /tmp/voice --many
       - name: Hands-free, with a film on
-        run: python3 tests/voice_room.py /tmp/voice
+        run: python3 tests/voice_room.py /tmp/voice "hey reely=hey really=\\b(?:hey|hay|hate|hi|eh|a)\\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\\b" "okay reely=okay really=\\b(?:okay|ok|kay)\\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\\b" "hello reely=hello really=\\bhello\\s+(?:really|reilly|riley|rarely|rally|rely|real|reeling)\\b" "hey television=hey television=\\btelevision"
