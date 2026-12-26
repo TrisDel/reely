@@ -204,6 +204,11 @@ hold the microphone button on the phone's remote, speak, and let go.
 - The speech software uses about 200 MB of memory. It stops ten minutes after
   you last used it, and starts again by itself.
 - Switching it off deletes the download.
+- **Trying it hands-free:** in the app, tap the box's name at the top and then
+  **Try hands-free**. The phone lies on the table and is the microphone: say
+  "Okay Nabu", wait for "Yes?" or go straight on, and say what you want. The box
+  downloads another 2 MB the first time. It's a test, to find out how well this
+  works in your room while a film plays.
 - It needs the reely app: a browser on a phone doesn't give a web page on your
   own network the microphone.
 

@@ -33,6 +33,8 @@ export default function Remote() {
   const canFind = useCanFind(box, focused && reach === 'ok');
   const voice = useVoice(box, focused && reach === 'ok');
   const { spokeJustNow } = voice;
+  // Boxes from 0.45 on say which name they listen for.
+  const handsFree = voice.status?.state === 'on' && voice.status.name ? () => router.push(`/hands/${box!.id}`) : undefined;
   const [room, setRoom] = useState(0);   // the height there is for the tiles and the pad
   const [menuOpen, setMenuOpen] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -369,13 +371,14 @@ export default function Remote() {
           </View>
         )}
 
-        {!typing && <VoiceCard voice={voice} boxName={box.name} />}
+        {!typing && <VoiceCard voice={voice} boxName={box.name} onHandsFree={handsFree} />}
         {volumeNote && <View style={styles.volume}><Text style={styles.volumeText}>{volumeNote}</Text></View>}
 
       </KeyboardAvoidingView>
       <BoxMenu box={box} version={updates?.current} open={menuOpen} onClose={() => setMenuOpen(false)}
                onCheck={updates?.supported ? lookForUpdates : undefined} checking={checking}
-               onShutDown={updates?.supported ? askShutDown : undefined} onStandby={goStandby} onNote={(t) => showNote(t, 3000)} />
+               onShutDown={updates?.supported ? askShutDown : undefined} onStandby={goStandby}
+               onHandsFree={handsFree} onNote={(t) => showNote(t, 3000)} />
       {!typing && <BoxTabs boxId={box.id} current="remote" style={{ marginHorizontal: -16 }} />}
     </SafeAreaView>
   );

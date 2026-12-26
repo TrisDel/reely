@@ -2,7 +2,7 @@
 // speaking: in order, one request at a time, and whatever piled up during a
 // request goes with the next one. Without React or a microphone, for the tests.
 
-import type { VoiceAnswer } from './api.ts';
+import type { RoomState, VoiceAnswer } from './api.ts';
 
 export type Piece = { data: ArrayBuffer; sampleRate: number; channels: number };
 type Way = {
@@ -86,4 +86,84 @@ export class Speaking {
     while (this.busy) await this.busy;
     if (this.id) await this.way.drop(this.id).catch(() => {});
   }
+}
+
+const PIECE_S = 0.2;             // how much goes at once: less is quicker, more is easier on the battery
+const KEEP_S = 5;                // after a hiccup in the Wi-Fi, older sound isn't worth sending
+const TRIES = 6;
+
+/** Hands-free: the sound goes on and on, until stop(). */
+export class RoomSound {
+  private way: Pick<Way, 'start' | 'drop'> & { sound: (id: number, base64: string) => Promise<RoomState> };
+  private tell: (s: RoomState) => void;
+  private pause: number;
+  private waiting: Uint8Array[] = [];
+  private size = 0;
+  private id = 0;
+  private busy: Promise<void> | null = null;
+  private over = false;
+
+  constructor(way: RoomSound['way'], tell: (s: RoomState) => void, pause = 700) {
+    this.way = way;
+    this.tell = tell;
+    this.pause = pause;
+  }
+
+  add(piece: Piece) {
+    if (this.over) return;
+    const sound = mono(piece);
+    this.waiting.push(sound);
+    this.size += sound.length;
+    const second = piece.sampleRate * 2;
+    while (this.size > KEEP_S * second) this.size -= this.waiting.shift()!.length;
+    if (this.size < PIECE_S * second || this.busy) return;
+    this.busy = this.send(piece.sampleRate).finally(() => { this.busy = null; });
+  }
+
+  private async send(rate: number) {
+    const all = new Uint8Array(this.size);
+    let at = 0;
+    for (const p of this.waiting.splice(0)) { all.set(p, at); at += p.length; }
+    this.size = 0;
+    const sound = toBase64(all);
+    for (let n = 1; !this.over; n++) {
+      try {
+        if (!this.id) this.id = await this.way.start(rate);
+        const state = await this.way.sound(this.id, sound);
+        if (this.over) return;
+        if (!state.on) this.over = true;
+        this.tell(state);
+        return;
+      } catch (e) {
+        if (this.over) return;
+        // Starting is answered with a reason; sound can get lost in the Wi-Fi.
+        if (!this.id || n >= TRIES) {
+          this.over = true;
+          this.tell({ on: false, error: e instanceof Error ? e.message : String(e) });
+          return;
+        }
+        await new Promise((r) => setTimeout(r, this.pause));
+      }
+    }
+  }
+
+  async stop() {
+    this.over = true;
+    this.waiting = [];
+    if (this.busy) await this.busy;
+    if (this.id) await this.way.drop(this.id).catch(() => {});
+  }
+}
+
+export type HandsFree = { woke: number; missed: number; wrong: number; seconds: number };
+
+/** What the test says, in words. */
+export function verdict({ woke, missed, wrong, seconds }: HandsFree, name: string): string {
+  const heard = Math.max(0, woke - wrong), said = heard + missed;
+  if (said + wrong === 0) return `Start it again, and say “${name}” a few times while a film plays.`;
+  const often = wrong > 1 && wrong / Math.max(seconds / 3600, 0.25) > 2;
+  if (often) return 'It reacted to the film too often. Try it once more with the phone closer to you and further from the TV.';
+  if (said < 5) return `Say “${name}” a few more times to get a fair picture.`;
+  if (heard / said >= 0.85) return 'This works well in your room. Try it with a louder film as well.';
+  return 'Try it once more with the phone closer to you, or with the film a little softer.';
 }

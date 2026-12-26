@@ -589,5 +589,18 @@ suite is the safety net — run it before every image build.
 - Titles come from `Backend::titles` in parts of 400, asked again after six hours.
 - Tests: `tests/test_voice.cpp` with `fake_voice.py` (what's "said" is text), and
   `.github/workflows/voice.yml` with the real model and a computer voice (weekly).
+- Hands-free (0.45.0, a test): `POST /api/voice/room`, and then sound without
+  end; every piece is answered with how it's going (`Voice::roomStatus`). The
+  helper's `Room` listens for a name, then for a command, and ignores what's five
+  times softer than whoever said the name (the film, turned down).
+- Vosk can't hear a name while a film talks (0 to 3 of 16). The name is caught by
+  microWakeWord's ready-made "Okay Nabu" (Apache 2.0, 2 MB, hardly any work),
+  used with ctypes and without numpy. `SURE` is 0.3 where its makers say 0.85: in
+  19 minutes of talk it still wasn't wrong once. With computer voices: 16 of 16
+  in a quiet room, 15 with a soft film, 11 with a film a third as loud as the
+  speaker, 7 with one half as loud (`tests/voice_room.py`).
+- If hands-free turns out to work in a real room: train a name of our own
+  ("Hey reely") for microWakeWord, take the film's own sound out of what the
+  microphone hears, and a microphone that stays on the table.
 - Not done: the PS5 controller as the microphone (over the cable it's an ordinary
   USB microphone; over Bluetooth Linux doesn't offer it), other languages.
