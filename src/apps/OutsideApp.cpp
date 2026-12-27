@@ -6,6 +6,7 @@
 #include "videos/YouTubeSource.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -23,7 +24,7 @@ namespace {
 
 constexpr int kRows = 20, kCards = 60, kChannel = 300;
 // A page to read: blocks, the longest paragraph, and the text of all of them.
-constexpr int kSettings = 10;
+constexpr int kSettings = 10, kShapes = 600;
 constexpr int kBlocks = 300, kParagraph = 5000, kReading = 120000;
 const QString kYouTube = QStringLiteral("youtube.com");
 const QString kPeerTube = QStringLiteral("sepiasearch.org");
@@ -100,7 +101,8 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
             return no(QStringLiteral("app.json: \"%1\" is no website's name").arg(v.toString()));
         a->m_sites << v.toString();
     }
-    if (a->m_sites.isEmpty() || a->m_sites.size() > 10)
+    // Without any: a game or a clock, from "reely": 9 on.
+    if ((a->m_sites.isEmpty() && o.value(QStringLiteral("reely")).toInt() < 9) || a->m_sites.size() > 10)
         return no(QStringLiteral("app.json: sites has to name one to ten websites"));
     // Its settings: what it may ask people, each with what's chosen at first.
     const QJsonValue wanted = o.value(QStringLiteral("settings"));
@@ -294,6 +296,7 @@ void OutsideApp::remember(const QString &key, const QJsonValue &value, std::func
 QVariantMap OutsideApp::about() const
 {
     return {{"key", m_id}, {"name", m_name}, {"about", m_about}, {"more", m_more}, {"by", m_by}, {"version", m_version}, {"sites", m_sites}, {"follow", m_follow},
+            {"search", m_runner && m_runner->can().contains(QStringLiteral("search"))},
             {"icon", m_folder.startsWith(QLatin1Char(':')) ? QStringLiteral("qrc") + m_folder + QStringLiteral("/icon.png")
                                                           : QUrl::fromLocalFile(m_folder + QStringLiteral("/icon.png")).toString()}};
 }
@@ -422,7 +425,8 @@ QVariantMap OutsideApp::card(const QJsonValue &v) const
     // Every video has an address, also as its name while it's being opened.
     QString web = address(v[QStringLiteral("web")]);
     if (web.isEmpty())
-        web = QStringLiteral("https://%1/#%2").arg(m_sites.constFirst(), QString::fromLatin1(QUrl::toPercentEncoding(id)));
+        web = QStringLiteral("%1/#%2").arg(m_sites.isEmpty() ? QStringLiteral("app://") + m_id : QStringLiteral("https://") + m_sites.constFirst(),
+                                           QString::fromLatin1(QUrl::toPercentEncoding(id)));
     // The channel, when people can follow it here.
     const QJsonValue by = v[QStringLiteral("by")];
     const QString channelId = channelIdOk(by[QStringLiteral("id")].toString()) ? by[QStringLiteral("id")].toString() : QString();
@@ -430,13 +434,15 @@ QVariantMap OutsideApp::card(const QJsonValue &v) const
     // Something to listen to plays at once, in reely's music player.
     const QString kind = v[QStringLiteral("kind")].toString();
     const bool sound = kind == QLatin1String("sound");
+    // A screen of its own: a game, a board. OK opens it.
+    const bool screen = kind == QLatin1String("screen") && m_runner->can().contains(QStringLiteral("screen"));
     return {{"key", m_id + QLatin1Char(':') + id}, {"app", m_id}, {"id", id}, {"title", title},
             {"channel", sub}, {"channelId", sub.isEmpty() ? QString() : channelId},
-            {"thumbUrl", standIn(address(v[QStringLiteral("art")]))}, {"watchUrl", web},
+            {"thumbUrl", screen && address(v[QStringLiteral("art")]).isEmpty() ? about().value(QStringLiteral("icon")).toString() : standIn(address(v[QStringLiteral("art")]))}, {"watchUrl", web},
             {"durationSec", int(qBound(0.0, v[QStringLiteral("seconds")].toDouble(), 1e6))}, {"timestamp", qint64(qBound(0.0, v[QStringLiteral("at")].toDouble(), 1e11))}, {"live", v[QStringLiteral("live")].toBool()},
             {"shape", kind == QLatin1String("poster") ? QStringLiteral("poster") : sound || kind == QLatin1String("album") ? QStringLiteral("square") : QString()},
-            {"read", kind == QLatin1String("article")}, {"sound", sound},
-            {"page", !sound && m_runner->can().contains(QStringLiteral("open"))}};
+            {"read", kind == QLatin1String("article")}, {"sound", sound}, {"screen", screen},
+            {"page", !sound && !screen && m_runner->can().contains(QStringLiteral("open"))}};
 }
 
 QVariantList OutsideApp::rows(const QJsonValue &v) const
@@ -482,6 +488,81 @@ void OutsideApp::page(const QString &id, PageReply reply)
         reply({{"title", title}, {"facts", facts.join(QStringLiteral(" · "))}, {"text", a[QStringLiteral("text")].toString().trimmed().left(1200)},
                {"art", standIn(address(a[QStringLiteral("art")]))}, {"from", text(a[QStringLiteral("from")], 80)},
                {"rows", rows(a[QStringLiteral("rows")])}, {"read", reading(a[QStringLiteral("read")])}}, {});
+    });
+}
+
+namespace {
+QString colour(const QJsonValue &v, const QString &otherwise)
+{
+    static const QRegularExpression hex(QStringLiteral("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"));
+    const QString c = v.toString();
+    if (!hex.match(c).hasMatch())
+        return otherwise;
+    // Qt reads #aarrggbb; the web, and apps, write #rrggbbaa.
+    return c.size() == 9 ? QLatin1Char('#') + c.right(2) + c.mid(1, 6) : c;
+}
+double number(const QJsonValue &v, double lowest, double highest, double otherwise = 0)
+{
+    return v.isDouble() && std::isfinite(v.toDouble()) ? qBound(lowest, v.toDouble(), highest) : otherwise;
+}
+} // namespace
+
+QVariantMap OutsideApp::scene(const QJsonValue &v) const
+{
+    if (!v.isObject())
+        return {};
+    QVariantList shapes;
+    for (const QJsonValue &s : v[QStringLiteral("shapes")].toArray()) {
+        if (shapes.size() >= kShapes)
+            break;
+        const QString kind = s[QStringLiteral("kind")].toString();
+        const auto at = [&](const char *k) { return number(s[QLatin1String(k)], -4000, 6000); };
+        QVariantMap m{{"kind", kind}, {"x", at("x")}, {"y", at("y")}, {"opacity", number(s[QStringLiteral("opacity")], 0, 1, 1)}};
+        if (kind == QLatin1String("box")) {
+            m.insert({{"w", number(s[QStringLiteral("w")], 0, 6000)}, {"h", number(s[QStringLiteral("h")], 0, 6000)},
+                      {"color", colour(s[QStringLiteral("color")], QStringLiteral("#00000000"))}, {"radius", number(s[QStringLiteral("radius")], 0, 3000)},
+                      {"border", number(s[QStringLiteral("border")], 0, 200)}, {"borderColor", colour(s[QStringLiteral("borderColor")], QStringLiteral("#ffffff"))}});
+        } else if (kind == QLatin1String("circle")) {
+            m.insert({{"r", number(s[QStringLiteral("r")], 0, 3000)}, {"color", colour(s[QStringLiteral("color")], QStringLiteral("#00000000"))},
+                      {"border", number(s[QStringLiteral("border")], 0, 200)}, {"borderColor", colour(s[QStringLiteral("borderColor")], QStringLiteral("#ffffff"))}});
+        } else if (kind == QLatin1String("line")) {
+            m.insert({{"x2", at("x2")}, {"y2", at("y2")}, {"width", number(s[QStringLiteral("width")], 0, 200, 4)},
+                      {"color", colour(s[QStringLiteral("color")], QStringLiteral("#ffffff"))}});
+        } else if (kind == QLatin1String("text")) {
+            const QString words = s[QStringLiteral("text")].toString().left(500);
+            if (words.trimmed().isEmpty())
+                continue;
+            const QString align = s[QStringLiteral("align")].toString();
+            m.insert({{"text", words}, {"size", number(s[QStringLiteral("size")], 8, 600, 40)}, {"w", number(s[QStringLiteral("w")], 0, 6000)},
+                      {"color", colour(s[QStringLiteral("color")], QStringLiteral("#ffffff"))}, {"bold", s[QStringLiteral("bold")].toBool()},
+                      {"align", align == QLatin1String("center") || align == QLatin1String("right") ? align : QStringLiteral("left")}});
+        } else if (kind == QLatin1String("picture")) {
+            const QString url = standIn(address(s[QStringLiteral("url")]));
+            if (url.isEmpty())
+                continue;
+            m.insert({{"url", url}, {"w", number(s[QStringLiteral("w")], 0, 6000)}, {"h", number(s[QStringLiteral("h")], 0, 6000)},
+                      {"radius", number(s[QStringLiteral("radius")], 0, 3000)}});
+        } else {
+            continue;
+        }
+        shapes << m;
+    }
+    return {{"background", colour(v[QStringLiteral("background")], QStringLiteral("#0b0c0f"))}, {"shapes", shapes},
+            {"after", v[QStringLiteral("after")].isDouble() ? int(number(v[QStringLiteral("after")], 100, 600000)) : 0},
+            {"say", text(v[QStringLiteral("say")], 200)}, {"done", v[QStringLiteral("done")].toBool()}};
+}
+
+void OutsideApp::screen(const QString &what, const QString &of, PageReply reply)
+{
+    if (!m_runner->can().contains(what == QLatin1String("start") ? QStringLiteral("screen") : what))
+        return reply({}, QStringLiteral("this app has no screen"));
+    static const QStringList keys{QStringLiteral("up"), QStringLiteral("down"), QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("ok"),
+                                  QStringLiteral("menu"), QStringLiteral("play"), QStringLiteral("previous"), QStringLiteral("next")};
+    if (what == QLatin1String("key") && !keys.contains(of))
+        return reply({}, QStringLiteral("no such key"));
+    m_runner->ask(what == QLatin1String("start") ? QStringLiteral("screen") : what, of.left(500), [this, reply](const QJsonValue &a, const QString &error) {
+        const QVariantMap s = scene(a);
+        reply(s, s.isEmpty() ? silent(error) : QString());
     });
 }
 

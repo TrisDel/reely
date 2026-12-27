@@ -9,8 +9,9 @@ export type Card = {
   /** "article": something to read, which opens a page to read ("reely": 6).
    * "sound": something to listen to, which plays at once in reely's music
    * player, and "album": a square card that opens a page, for a podcast or a
-   * list of stations ("reely": 7). */
-  kind: "video" | "poster" | "article" | "sound" | "album";
+   * list of stations ("reely": 7). "screen": a wide card that opens the
+   * app's own screen, for a game or a board ("reely": 9). */
+  kind: "video" | "poster" | "article" | "sound" | "album" | "screen";
   /** Yours: it comes back in open() and play(). */
   id: string;
   title: string;
@@ -67,7 +68,46 @@ export type App = {
    * them. id is the id in by, or what somebody typed to follow a channel: its
    * name or its address on the web ("reely": 5). */
   channel?: (id: string, count: number) => Card[] | Promise<Card[]>;
+  /** A screen of your own ("reely": 9): a game, a clock, a board. OK on a
+   * screen card asks screen(its id); every key after that asks key(); after
+   * (in a scene) asks tick() that many milliseconds later. Each answers the
+   * whole scene as it is now. Back closes it: that's reely's. */
+  screen?: (id: string) => Scene | Promise<Scene>;
+  key?: (key: Key) => Scene | Promise<Scene>;
+  tick?: () => Scene | Promise<Scene>;
 };
+/** The keys of the remote, and of a game controller: its arrows, the lower
+ * button (ok), the left or upper one (menu), Options (play), L1 and R1. */
+export type Key = "up" | "down" | "left" | "right" | "ok" | "menu" | "play" | "previous" | "next";
+/** What's on your screen. It's 1920 wide and 1080 high, whatever the TV;
+ * x and y are from the top left. Colours are "#rgb", "#rrggbb" or "#rrggbbaa". */
+export type Scene = {
+  background?: string;
+  /** Drawn in this order, up to 600. */
+  shapes: Shape[];
+  /** Ask tick() in this many milliseconds: 100 or more. */
+  after?: number;
+  /** A short message at the bottom of the screen, for a moment. */
+  say?: string;
+  /** Close the screen. */
+  done?: boolean;
+};
+export type Shape =
+  | { kind: "box"; x: number; y: number; w: number; h: number; color?: string; radius?: number; border?: number; borderColor?: string; opacity?: number }
+  | { kind: "circle"; x: number; y: number; r: number; color?: string; border?: number; borderColor?: string; opacity?: number }
+  | { kind: "line"; x: number; y: number; x2: number; y2: number; width?: number; color?: string; opacity?: number }
+  | { kind: "text"; x: number; y: number; text: string; size?: number; w?: number; align?: "left" | "center" | "right"; bold?: boolean; color?: string; opacity?: number }
+  | { kind: "picture"; x: number; y: number; w: number; h: number; url: string; radius?: number; opacity?: number };
+type Draw<K> = Omit<Extract<Shape, { kind: K }>, "kind">;
+/** A rectangle; x and y are its top left. */
+export const box = (b: Draw<"box">): Shape => ({ kind: "box", ...b });
+/** A circle; x and y are its middle. */
+export const circle = (c: Draw<"circle">): Shape => ({ kind: "circle", ...c });
+export const line = (l: Draw<"line">): Shape => ({ kind: "line", ...l });
+/** Text; x and y are its top left, or with w and align its top middle or right. */
+export const words = (t: Draw<"text">): Shape => ({ kind: "text", ...t });
+/** A picture, https, from one of your sites. */
+export const picture = (p: Draw<"picture">): Shape => ({ kind: "picture", ...p });
 /** What to play: the film itself (https, from one of your sites), or a video on
  * YouTube or PeerTube by its id. With from and to (seconds) only that part.
  * For a sound card: the sound itself ({ url }, from one of your sites), a
@@ -83,6 +123,8 @@ export const poster = (card: WithoutKind): Card => ({ kind: "poster", ...card })
 /** Something to read: a wide picture, and OK opens its page ("reely": 6). */
 export const article = (card: WithoutKind): Card => ({ kind: "article", ...card });
 
+/** A screen of your own: OK opens it ("reely": 9). */
+export const screen = (card: WithoutKind): Card => ({ kind: "screen", ...card });
 /** Something to listen to: a square picture, and OK plays it ("reely": 7). */
 export const sound = (card: WithoutKind): Card => ({ kind: "sound", ...card });
 /** A square picture that opens its page: a podcast, a list of stations ("reely": 7). */
@@ -160,7 +202,7 @@ let answers: App | undefined;
 export function app(a: App) { answers = a; }
 
 // ---- how reely talks to it: a line in, a line out ---------------------------
-const line = (o: unknown) => {
+const send = (o: unknown) => {
   const bytes = new TextEncoder().encode("\u001ereely " + JSON.stringify(o) + "\n");
   for (let at = 0; at < bytes.length;) at += Deno.stdout.writeSync(bytes.subarray(at));
 };
@@ -171,7 +213,7 @@ const ask = (what: string, of: string, more = {}) =>
   new Promise<unknown>((yes, no) => {
     const want = ++wished;
     wishes.set(want, (o) => o.error === undefined ? yes(o.answer) : no(new Say(o.error)));
-    line({ want, what, of, ...more });
+    send({ want, what, of, ...more });
   });
 // What an app prints goes to reely's log.
 console.log = console.info = console.debug = console.error;
@@ -179,7 +221,7 @@ addEventListener("unhandledrejection", (e) => { console.error(e.reason); e.preve
 
 export async function serve() {
   if (!answers || typeof answers.home !== "function") throw new Error("main.ts has to call app({ home: ... })");
-  line({ can: ["home", "search", "open", "play", "channel"].filter((k) => typeof (answers as Record<string, unknown>)[k] === "function") });
+  send({ can: ["home", "search", "open", "play", "channel", "screen", "key", "tick"].filter((k) => typeof (answers as Record<string, unknown>)[k] === "function") });
   const answer = async (q: { id: number; ask: string; of?: string; count?: number }) => {
     try {
       const f = (answers as Record<string, ((of?: string, count?: number) => unknown) | undefined>)[q.ask];
@@ -189,14 +231,14 @@ export async function serve() {
         let last: unknown = null;
         for await (const rows of got as AsyncIterable<unknown>) {
           last = rows;
-          line({ id: q.id, part: rows });
+          send({ id: q.id, part: rows });
         }
         got = last;
       }
-      line({ id: q.id, answer: got ?? null });
+      send({ id: q.id, answer: got ?? null });
     } catch (e) {
       console.error(q.ask + ":", e);
-      line({ id: q.id, error: e instanceof Say ? e.message : "" });
+      send({ id: q.id, error: e instanceof Say ? e.message : "" });
     }
   };
   let rest = "";

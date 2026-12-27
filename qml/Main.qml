@@ -76,6 +76,7 @@ ApplicationWindow {
 
     function playVideo(video, fromStart) {
         if (video.sound) listenTo(video)
+        else if (video.screen) openVideo(video)
         else player.playVideo(video, fromStart ? 0 : Videos.position(video.key))
     }
     // Radio, a podcast: in the music player, with its own screen.
@@ -90,7 +91,8 @@ ApplicationWindow {
 
     // OK on a video: some have a page of their own first.
     function openVideo(video) {
-        if (video.page) stack.push(videoPage, { video: video })
+        if (video.screen) stack.push(screenPage, { app: video.app, video: video })
+        else if (video.page) stack.push(videoPage, { video: video })
         else playVideo(video, false)
     }
 
@@ -955,6 +957,10 @@ ApplicationWindow {
     Component {
         id: appSettingsPage
         AppSettingsView {}
+    }
+    Component {
+        id: screenPage
+        ScreenView { onSaid: text => toast.show(text) }
     }
     Component {
         id: videoPage

@@ -576,6 +576,9 @@ suite is the safety net — run it before every image build.
   both repos.
 - "reely": 8 (0.49.0): settings in app.json, AppSettingsView, settings() in
   the kit. Radio and Podcasts 1.1.0 choose their country.
+- "reely": 9 (0.50.0): screen cards, screen/key/tick, ScreenView, and apps
+  with "sites": [] (no --allow-net at all). Memory and Clocks are in the store.
+  Colours from apps are #rrggbbaa; OutsideApp turns them into Qt's #aarrggbb.
 - A QML file that doesn't load isn't caught by ctest: always open the changed
   screens on the test TV before a release.
 - Being built, one at a time, each released before the next (the owner said to

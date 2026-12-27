@@ -1,0 +1,11 @@
+{
+  "id": "memory",
+  "name": "Memory",
+  "version": "1.0.0",
+  "reely": 9,
+  "about": "Find the pairs",
+  "more": "The card game: turn over two cards at a time and find all the pairs. Play with the remote or a game controller. It remembers your best game.",
+  "by": "reely",
+  "licence": "MIT",
+  "sites": []
+}

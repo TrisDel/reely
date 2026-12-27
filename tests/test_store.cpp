@@ -88,14 +88,14 @@ class TestStore : public QObject
     QProcess m_site;
     qint64 m_serial = 0;
 
-    struct Made { QString id, version; QStringList sites; };
+    struct Made { QString id, version; QStringList sites; int kit = 1; };
     // Publish these. spoil: change something after the list was made.
     bool publish(const QList<Made> &apps, const QJsonArray &pulled = {}, const std::function<void()> &spoil = {}, qint64 serial = 0)
     {
         QJsonArray list;
         for (const Made &m : apps) {
             const QString path = QStringLiteral("apps/%1/%2").arg(m.id, m.version);
-            const QJsonObject about{{"id", m.id}, {"name", m.id.toUpper()}, {"version", m.version}, {"reely", 1}, {"about", "About it"}, {"by", "Sam"},
+            const QJsonObject about{{"id", m.id}, {"name", m.id.toUpper()}, {"version", m.version}, {"reely", m.kit}, {"about", "About it"}, {"by", "Sam"},
                                     {"licence", "MIT"}, {"sites", QJsonArray::fromStringList(m.sites)}};
             const QHash<QString, QByteArray> files{{"app.json", QJsonDocument(about).toJson()}, {"main.ts", "// " + m.version.toUtf8()}, {"icon.png", "picture of " + m.id.toUtf8()}};
             QJsonObject sums, entry = about;
@@ -224,6 +224,24 @@ private slots:
         QVERIFY(publish({{"harbour", "1.1.1", {"c.example.org"}}}));   // fewer: no question
         QVERIFY(look(b));
         QTRY_COMPARE(b.version("harbour"), QStringLiteral("1.1.1"));
+    }
+
+    // A game without the internet: in the list, added, and kept up to date.
+    void withoutSites()
+    {
+        QVERIFY(publish({{"harbour", "1.1.1", {"c.example.org"}}, {"cards", "1.0.0", {}, 9}}));
+        Box b;
+        QVERIFY(look(b));
+        QVERIFY(!b.card("cards").isEmpty());
+        QVERIFY(b.shelf.setOn("cards", true));
+        QTRY_COMPARE(b.version("cards"), QStringLiteral("1.0.0"));
+        QVERIFY(publish({{"harbour", "1.1.1", {"c.example.org"}}, {"cards", "1.0.1", {}, 9}}));
+        QVERIFY(look(b));
+        QTRY_COMPARE(b.version("cards"), QStringLiteral("1.0.1"));          // nothing more to agree to
+        QVERIFY(publish({{"harbour", "1.1.1", {"c.example.org"}}, {"cards", "1.1.0", {"d.example.org"}, 9}}));
+        QVERIFY(look(b));
+        QCOMPARE(b.version("cards"), QStringLiteral("1.0.1"));              // the internet: that's asked first
+        QCOMPARE(b.card("cards")["update"].toMap()["sites"].toStringList(), QStringList{"d.example.org"});
     }
 
     // NBA was part of reely and is an app of the store now.
