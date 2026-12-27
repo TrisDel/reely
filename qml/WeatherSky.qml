@@ -111,7 +111,7 @@ Item {
             source: "../icons/weather/cloud.png"
             width: sky.width * 1.8; height: sky.height * 0.5
             y: sky.height * (index * 0.22 - 0.05)
-            opacity: 0.45
+            opacity: 0.32
             SequentialAnimation on x {
                 running: sky.running
                 loops: Animation.Infinite
