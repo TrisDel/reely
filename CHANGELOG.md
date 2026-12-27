@@ -5,6 +5,18 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.53.0
+- The Weather page has a sky that moves with the weather: the sun's glow,
+  clouds that drift by, rain or snow that falls, a flash of lightning now and
+  then, fog that moves slowly, and at night the stars and the moon as it is.
+- Under the temperature: today's high and low, and when rain starts or stops
+  in the next two hours.
+- The coming days show how warm each gets, on one scale for the whole week.
+- Press Down for more about today: rain in the next two hours, how warm it
+  feels and why, the wind with its gusts and direction, humidity and the dew
+  point, the UV index, sunrise and sunset, how clean the air is, and the air
+  pressure with what it means. Up goes back.
+
 ## 0.52.0
 - **Moments**, a new app for your own photos and videos, together. It shows
   what's in your Immich: on this day in earlier years, your trips and days

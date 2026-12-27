@@ -7,6 +7,8 @@
 #include <QNetworkReply>
 #include <QSettings>
 #include <QUrlQuery>
+#include <QTimeZone>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -100,9 +102,11 @@ void Weather::refresh()
     QUrl url(site("https://api.open-meteo.com") + QStringLiteral("/v1/forecast"));
     QUrlQuery q{{"latitude", QString::number(place.value(QStringLiteral("lat")).toDouble(), 'f', 4)},
                 {"longitude", QString::number(place.value(QStringLiteral("lon")).toDouble(), 'f', 4)},
-                {"current", "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m"},
-                {"hourly", "temperature_2m,weather_code,is_day,precipitation_probability"},
-                {"daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"},
+                {"current", "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,"
+                            "relative_humidity_2m,dew_point_2m,pressure_msl,uv_index,visibility,precipitation"},
+                {"hourly", "temperature_2m,weather_code,is_day,precipitation_probability,pressure_msl"},
+                {"minutely_15", "precipitation"}, {"forecast_minutely_15", "12"},
+                {"daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max"},
                 {"timezone", "auto"}, {"forecast_days", "7"}};
     if (m_fahrenheit) {
         q.addQueryItem(QStringLiteral("temperature_unit"), QStringLiteral("fahrenheit"));
@@ -126,13 +130,45 @@ void Weather::refresh()
             if (k.at.isValid() && k.at.secsTo(QDateTime::currentDateTimeUtc()) > 3 * 3600)
                 k.data.clear();
         } else {
+            // The air's quality comes from Open-Meteo's other service, and stays until there's new.
+            const QVariant air = k.data.value(QStringLiteral("air"));
             k.data = data;
+            if (air.isValid())
+                k.data.insert(QStringLiteral("air"), air);
             k.at = QDateTime::currentDateTimeUtc();
             k.error.clear();
         }
         if (key == currentKey())
             emit forecastChanged();
     });
+    // How clean the air is (European AQI).
+    QUrl airUrl(site("https://air-quality-api.open-meteo.com") + QStringLiteral("/v1/air-quality"));
+    airUrl.setQuery(QUrlQuery{{"latitude", QString::number(place.value(QStringLiteral("lat")).toDouble(), 'f', 4)},
+                              {"longitude", QString::number(place.value(QStringLiteral("lon")).toDouble(), 'f', 4)},
+                              {"current", "european_aqi,pm2_5"}, {"timezone", "auto"}});
+    QNetworkReply *airReply = get(airUrl);
+    connect(airReply, &QNetworkReply::finished, this, [this, airReply, key] {
+        airReply->deleteLater();
+        const QVariantMap air = airReply->error() == QNetworkReply::NoError ? parseAir(airReply->readAll()) : QVariantMap();
+        if (air.isEmpty())
+            return;
+        m_forecasts[key].data.insert(QStringLiteral("air"), air);
+        if (key == currentKey())
+            emit forecastChanged();
+    });
+}
+
+QVariantMap Weather::parseAir(const QByteArray &json)
+{
+    const QJsonObject now = QJsonDocument::fromJson(json).object().value(QStringLiteral("current")).toObject();
+    if (!now.value(QStringLiteral("european_aqi")).isDouble())
+        return {};
+    const int aqi = whole(now.value(QStringLiteral("european_aqi")));
+    // The European index's own bands.
+    const QString text = aqi <= 20 ? tr("Good") : aqi <= 40 ? tr("Fair") : aqi <= 60 ? tr("Moderate") : aqi <= 80 ? tr("Poor") : aqi <= 100 ? tr("Very poor") : tr("Extremely poor");
+    const QString advice = aqi <= 40 ? tr("Fine for being outside") : aqi <= 60 ? tr("Sensitive people may notice it")
+                         : tr("Better to stay in when you can");
+    return {{"index", aqi}, {"text", text}, {"advice", advice}, {"pm25", whole(now.value(QStringLiteral("pm2_5")))}};
 }
 
 QVariantMap Weather::parse(const QByteArray &json)
@@ -179,7 +215,92 @@ QVariantMap Weather::parse(const QByteArray &json)
                                 {"rain", at(d, "precipitation_probability_max", i).toInt()}});
     }
     out.insert(QStringLiteral("days"), days);
+    if (!days.isEmpty()) {
+        out.insert(QStringLiteral("high"), days.first().toMap().value(QStringLiteral("high")));
+        out.insert(QStringLiteral("low"), days.first().toMap().value(QStringLiteral("low")));
+    }
+
+    // ---- More about today ----
+    out.insert(QStringLiteral("kind"), kindFor(code));
+    out.insert(QStringLiteral("rainNow"), now.value(QStringLiteral("precipitation")).toDouble());
+    out.insert(QStringLiteral("humidity"), whole(now.value(QStringLiteral("relative_humidity_2m"))));
+    out.insert(QStringLiteral("dew"), whole(now.value(QStringLiteral("dew_point_2m"))));
+    const double direction = now.value(QStringLiteral("wind_direction_10m")).toDouble();
+    static const char *const compass[] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+    out.insert(QStringLiteral("windFrom"), direction);
+    out.insert(QStringLiteral("windFromText"), tr("from the %1").arg(QLatin1String(compass[int(std::lround(direction / 45)) % 8])));
+    out.insert(QStringLiteral("gusts"), QStringLiteral("%1 %2").arg(whole(now.value(QStringLiteral("wind_gusts_10m")))).arg(windUnit == QLatin1String("mp/h") ? QStringLiteral("mph") : windUnit));
+    const double uv = now.value(QStringLiteral("uv_index")).toDouble(), uvMax = at(d, "uv_index_max", 0).toDouble();
+    out.insert(QStringLiteral("uv"), whole(QJsonValue(uv)));
+    out.insert(QStringLiteral("uvMax"), whole(QJsonValue(uvMax)));
+    const int u = whole(QJsonValue(qMax(uv, uvMax)));
+    out.insert(QStringLiteral("uvText"), u <= 2 ? tr("Low") : u <= 5 ? tr("Moderate") : u <= 7 ? tr("High") : u <= 10 ? tr("Very high") : tr("Extreme"));
+    out.insert(QStringLiteral("uvAdvice"), u <= 2 ? tr("No need for sun cream today") : u <= 5 ? tr("Sun cream around midday") : tr("Sun cream, and shade around midday"));
+    out.insert(QStringLiteral("pressure"), whole(now.value(QStringLiteral("pressure_msl"))));
+    // Rising or falling: now against three hours from now.
+    for (qsizetype i = 0; i < times.size(); ++i)
+        if (times[i].toString().left(13) == time.left(13) && i + 3 < times.size()) {
+            const double change = at(h, "pressure_msl", i + 3).toDouble() - at(h, "pressure_msl", i).toDouble();
+            out.insert(QStringLiteral("pressureText"), change > 1 ? tr("Rising: drier weather is likely") : change < -1 ? tr("Falling: rain or wind is likely") : tr("Steady"));
+        }
+    if (const double v = now.value(QStringLiteral("visibility")).toDouble(); v > 0)
+        out.insert(QStringLiteral("visibility"), v >= 10000 ? tr("More than 10 km") : tr("%1 km").arg(QString::number(v / 1000, 'f', v < 1000 ? 1 : 0)));
+    // Sunrise and sunset, and where the sun is in between (0 to 1).
+    const QDateTime clock = QDateTime::fromString(time, Qt::ISODate), rise = QDateTime::fromString(at(d, "sunrise", 0).toString(), Qt::ISODate),
+                    set = QDateTime::fromString(at(d, "sunset", 0).toString(), Qt::ISODate);
+    if (rise.isValid() && set.isValid()) {
+        out.insert(QStringLiteral("sunrise"), rise.toString(QStringLiteral("HH:mm")));
+        out.insert(QStringLiteral("sunset"), set.toString(QStringLiteral("HH:mm")));
+        const qint64 light = rise.secsTo(set);
+        out.insert(QStringLiteral("daylight"), tr("%1 hours %2 minutes of daylight").arg(light / 3600).arg((light % 3600) / 60));
+        out.insert(QStringLiteral("sunAt"), light > 0 ? qBound(-0.1, double(rise.secsTo(clock)) / light, 1.1) : 0.5);
+    }
+    // Rain in the next two hours, a quarter at a time, and when it stops or starts.
+    const QJsonObject m = o.value(QStringLiteral("minutely_15")).toObject();
+    const QJsonArray mt = m.value(QStringLiteral("time")).toArray(), mp = m.value(QStringLiteral("precipitation")).toArray();
+    QVariantList soon;
+    QStringList soonAt;
+    const int minute = time.mid(14, 2).toInt();
+    const QString quarter = time.left(14) + QStringLiteral("%1").arg(minute - minute % 15, 2, 10, QLatin1Char('0'));
+    for (qsizetype i = 0; i < mt.size() && soon.size() < 8; ++i) {
+        if (mt[i].toString() < quarter)
+            continue;
+        soon << mp.at(i).toDouble();
+        soonAt << mt[i].toString().mid(11, 5);
+    }
+    if (!soon.isEmpty()) {
+        out.insert(QStringLiteral("soon"), soon);
+        out.insert(QStringLiteral("soonAt"), soonAt);
+        const bool wetNow = soon.first().toDouble() >= 0.1;
+        QString line;
+        for (qsizetype i = 1; i < soon.size(); ++i)
+            if ((soon[i].toDouble() >= 0.1) != wetNow) {
+                line = wetNow ? tr("Rain stops around %1").arg(soonAt[i]) : tr("Rain starts around %1").arg(soonAt[i]);
+                break;
+            }
+        if (line.isEmpty())
+            line = wetNow ? tr("Rain for the next two hours") : tr("No rain in the next two hours");
+        out.insert(QStringLiteral("soonText"), line);
+        out.insert(QStringLiteral("soonWet"), std::any_of(soon.cbegin(), soon.cend(), [](const QVariant &v) { return v.toDouble() >= 0.1; }));
+    }
+    // The moon tonight: 0 new, 0.5 full (a mean month from a known new moon).
+    const double days29 = double(QDateTime(QDate(2000, 1, 6), QTime(18, 14), QTimeZone::UTC).secsTo(clock.isValid() ? clock : QDateTime::currentDateTimeUtc())) / 86400.0;
+    out.insert(QStringLiteral("moon"), std::fmod(days29 / 29.530588853, 1.0));
     return out;
+}
+
+// Which sky to draw: sun, partly, cloud, fog, drizzle, rain, pour, snow, storm.
+QString Weather::kindFor(int code)
+{
+    if (code <= 1) return QStringLiteral("sun");
+    if (code == 2) return QStringLiteral("partly");
+    if (code == 3) return QStringLiteral("cloud");
+    if (code <= 48) return QStringLiteral("fog");
+    if (code <= 57) return QStringLiteral("drizzle");
+    if (code == 65 || code == 67 || code == 82) return QStringLiteral("pour");
+    if ((code >= 71 && code <= 77) || code == 85 || code == 86) return QStringLiteral("snow");
+    if (code >= 95) return QStringLiteral("storm");
+    return QStringLiteral("rain");
 }
 
 // WMO weather codes, as Open-Meteo documents them.

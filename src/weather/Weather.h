@@ -69,6 +69,8 @@ public:
     // What Open-Meteo answered, as `forecast`. {} when it makes no sense.
     static QVariantMap parse(const QByteArray &json);
     static QString iconFor(int code, bool day);
+    static QString kindFor(int code);
+    static QVariantMap parseAir(const QByteArray &json);
     static QString textFor(int code, bool day);
 
 signals:

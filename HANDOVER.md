@@ -587,6 +587,8 @@ suite is the safety net — run it before every image build.
   and on the screensaver. Photos from the folder have no place names yet:
   offline names from GeoNames would be next. Then Weather gets animations and
   more details (asked for), then features 6 to 10 of the kit.
+- Weather (0.53.0): a moving sky (WeatherSky.qml, icons/weather) and "more
+  about today" under Down. The owner asked for it like Apple's weather.
 - Watch out: `QSet(list.split().cbegin(), list.split().cend())` builds from two
   different copies and crashes. Keep the list in a variable first.
 - A QML file that doesn't load isn't caught by ctest: always open the changed
