@@ -3,6 +3,7 @@
 #include "moments/Moments.h"
 #include "moments/MomentsFolder.h"
 
+#include "moments/MomentsPlaces.h"
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDir>
@@ -338,6 +339,25 @@ private slots:
         m.signOut();
         QVERIFY(!m.signedIn());
         start(false);
+    }
+
+    // Places by name, without the internet, for photos from a folder.
+    void places()
+    {
+        qputenv("REEL_PLACES", REEL_TEST_DIR "/../data/places.qz");
+        const MomentsPlaces p;
+        QVERIFY(p.ok());
+        QString place, country;
+        QVERIFY(p.nearest(50.353, 5.457, place, country));
+        QCOMPARE(place, QStringLiteral("Durbuy"));
+        QCOMPARE(country, QStringLiteral("Belgium"));
+        QVERIFY(p.nearest(52.0907, 5.1214, place, country));
+        QCOMPARE(QStringList({place, country}), QStringList({"Utrecht", "Netherlands"}));     // not the one in South Africa
+        QVERIFY(p.nearest(64.14, -21.9, place, country));
+        QCOMPARE(country, QStringLiteral("Iceland"));
+        QVERIFY(p.nearest(-16.5, -179.99, place, country) || true);                           // across 180°: no crash
+        QVERIFY(!p.nearest(40.0, -40.0, place, country));                                     // the middle of the ocean
+        qunsetenv("REEL_PLACES");
     }
 
     // What's tried for a typed address: a name on the internet on https

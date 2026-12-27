@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.55.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.56.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -90,6 +90,7 @@ set(REEL_SOURCES
     src/moments/Moments.h           src/moments/Moments.cpp
     src/moments/MomentsImages.h     src/moments/MomentsImages.cpp
     src/moments/MomentsFolder.h     src/moments/MomentsFolder.cpp
+    src/moments/MomentsPlaces.h     src/moments/MomentsPlaces.cpp
 )
 
 if(REEL_HAVE_WEB)
@@ -208,7 +209,7 @@ target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
 qt_add_resources(reely "apps" PREFIX "/" FILES
     apps/reely.ts apps/old-films/app.json apps/old-films/main.ts apps/old-films/icon.png
-    data/store-key.pub)
+    data/store-key.pub data/places.qz)
 
 if(REEL_HAVE_WEB)
     qt_add_resources(reely "webui" PREFIX "/" FILES web/index.html web/watch.html web/hls.js)

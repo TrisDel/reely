@@ -307,15 +307,6 @@ void AppStore::settle()
 {
     const QStringList on = QSettings().value(QStringLiteral("videos/added")).toStringList();
     for (const Entry &e : std::as_const(m_entries)) {
-        // Its picture first: a card without one isn't shown.
-        if (const QVariantMap c = e.card(); c.value(QStringLiteral("icon")).toString().isEmpty() && !m_here.contains(e.id)) {
-            const QString want = e.files.value(QStringLiteral("icon.png")).toString();
-            get(e.path + QStringLiteral("/icon.png"), 1024 * 1024, [this, want](const QByteArray &png, const QString &) {
-                QDir().mkpath(cache());
-                if (sha(png) == want && put(cache() + QLatin1Char('/') + want + QStringLiteral(".png"), png))
-                    emit changed();
-            });
-        }
         const QStringList yes = accepted(e.id);
         // Agreed to once, also to no sites at all (a game without the internet).
         const bool agreed = QSettings().contains(QStringLiteral("store/sites/") + e.id) && std::all_of(e.sites.cbegin(), e.sites.cend(), [&](const QString &s) { return yes.contains(s); });
@@ -390,9 +381,30 @@ QVariantList AppStore::offers() const
 {
     QVariantList out;
     for (const Entry &e : m_entries)
-        if (const QVariantMap c = e.card(); !m_here.contains(e.id) && !m_pulled.contains(e.id) && !c.value(QStringLiteral("icon")).toString().isEmpty())
+        if (!m_here.contains(e.id) && !m_pulled.contains(e.id)) {
+            QVariantMap c = e.card();
+            c.insert(QStringLiteral("store"), true);
             out << c;
+        }
     return out;
+}
+
+// Its picture, once its card is on the screen: with many apps in the store,
+// only those somebody looks at are fetched. Checked against the signed list.
+void AppStore::wantIcon(const QString &id)
+{
+    const auto e = std::find_if(m_entries.cbegin(), m_entries.cend(), [&](const Entry &x) { return x.id == id; });
+    if (e == m_entries.cend() || m_iconsAsked.contains(id) || !e->card().value(QStringLiteral("icon")).toString().isEmpty())
+        return;
+    m_iconsAsked << id;
+    const QString want = e->files.value(QStringLiteral("icon.png")).toString();
+    get(e->path + QStringLiteral("/icon.png"), 1024 * 1024, [this, id, want](const QByteArray &png, const QString &) {
+        QDir().mkpath(cache());
+        if (sha(png) == want && put(cache() + QLatin1Char('/') + want + QStringLiteral(".png"), png))
+            emit changed();
+        else
+            QTimer::singleShot(60000, this, [this, id] { m_iconsAsked.remove(id); });    // another try later
+    });
 }
 
 QVariantMap AppStore::note(const QString &key) const

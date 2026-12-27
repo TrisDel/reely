@@ -392,7 +392,11 @@ problems, see [Diagnosing video decoding](docs/GUIDE.md#diagnosing-video-decodin
 | 🧰 [Handover](HANDOVER.md) | How it's built, for whoever works on it next |
 
 Playing in the browser uses [hls.js](https://github.com/video-dev/hls.js)
-(Apache License 2.0, [text](web/hls.js.LICENSE)).
+(Apache License 2.0, [text](web/hls.js.LICENSE)). The place names Moments gives
+to photos from a shared folder come from [GeoNames](https://www.geonames.org)
+(CC BY 4.0), built into reely, so no photo's location leaves the box. Maps in
+apps come from [OpenStreetMap](https://www.openstreetmap.org/copyright)
+(© OpenStreetMap contributors).
 
 <details>
 <summary><b>For developers: making a release</b></summary>

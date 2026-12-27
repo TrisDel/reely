@@ -10,7 +10,7 @@ FocusScope {
     id: root
 
     property string server: ""
-    property int stage: 0   // 0 = choose server, 1 = quick connect, 2 = password
+    property int stage: 0   // 0 = choose server, 1 = quick connect, 2 = password, 3 = type an address
     // Adding a server picked on the server list: straight to its sign-in.
     property string presetServer: ""
 
@@ -24,9 +24,10 @@ FocusScope {
     }
 
     function focusStage() {
-        if (stage === 0) (servers.count > 0 ? servers : addressField).forceActiveFocus()
+        if (stage === 0) (servers.count > 0 ? servers : addressButton).forceActiveFocus()
         else if (stage === 1) qcPanel.forceActiveFocus()
-        else userField.forceActiveFocus()
+        else if (stage === 2) passwordForm.open({})
+        else addressForm.open({})
     }
     function goTo(s) { stage = s; Qt.callLater(focusStage) }
     function chooseServer(url) {
@@ -38,6 +39,7 @@ FocusScope {
     Connections {
         target: Library
         function onQuickConnectUnavailable() { if (root.stage === 1) root.goTo(2) }
+        function onErrorOccurred(message) { if (root.stage === 2) { passwordForm.status = ""; passwordForm.error = message } }
         function onDiscoveredServersChanged() { if (root.stage === 0 && !servers.activeFocus) servers.forceActiveFocus() }
     }
 
@@ -107,21 +109,32 @@ FocusScope {
                 if (Theme.isSelect(event.key) && count > 0) {
                     root.chooseServer(model[currentIndex].address); event.accepted = true
                 } else if (event.key === Qt.Key_Down && currentIndex === count - 1) {
-                    addressField.forceActiveFocus(); event.accepted = true
+                    addressButton.forceActiveFocus(); event.accepted = true
                 }
             }
         }
 
-        Text { text: qsTr("Or enter an address"); color: Theme.textDim; font.pixelSize: 24 * Theme.s }
-
-        TextField {
-            id: addressField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: "192.168.1.10:8096"
-            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-            onAccepted: if (text.trim().length > 0) root.chooseServer(text)
-            Keys.onUpPressed: if (servers.count > 0) servers.forceActiveFocus()
+        // Typing goes to its own page with a keyboard: a remote can't use a plain text box.
+        Rectangle {
+            id: addressButton
+            width: label.implicitWidth + 64 * Theme.s
+            height: 72 * Theme.s
+            radius: height / 2
+            color: activeFocus ? Theme.text : Theme.surface
+            Text {
+                id: label
+                anchors.centerIn: parent
+                text: servers.count > 0 ? qsTr("Type an address instead") : qsTr("Type the server's address")
+                color: parent.activeFocus ? Theme.background : Theme.text
+                font.pixelSize: 28 * Theme.s
+                font.weight: Font.DemiBold
+            }
+            Keys.onPressed: event => {
+                if (Theme.isSelect(event.key)) root.goTo(3)
+                else if (event.key === Qt.Key_Up && servers.count > 0) servers.forceActiveFocus()
+                else return
+                event.accepted = true
+            }
         }
     }
 
@@ -170,31 +183,34 @@ FocusScope {
         }
     }
 
-    // ---- Stage 2: username / password -----------------------------------
-    Column {
+    // ---- Stage 2: username and password; 3: an address -----------------
+    TvForm {
+        id: passwordForm
+        anchors.fill: parent
+        z: 2
         visible: root.stage === 2
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 330 * Theme.s
-        width: 760 * Theme.s
-        spacing: 20 * Theme.s
-
-        Text { text: qsTr("Sign in to %1").arg(root.server); color: Theme.textDim; font.pixelSize: 30 * Theme.s }
-        TextField {
-            id: userField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Username")
-            onAccepted: passField.forceActiveFocus()
-            Keys.onEscapePressed: root.goTo(0)
-        }
-        TextField {
-            id: passField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Password")
-            echoMode: TextInput.Password
-            onAccepted: Library.login(root.server, userField.text, text)
-            Keys.onEscapePressed: root.goTo(0)
-        }
+        focus: visible
+        title: qsTr("Sign in to Jellyfin")
+        hint: qsTr("The name and password you use for Jellyfin on %1. Typing is quickest with the phone app's keyboard.").arg(root.server)
+        fields: [
+            { key: "user", label: qsTr("Name"), placeholder: qsTr("your name in Jellyfin") },
+            { key: "password", label: qsTr("Password"), placeholder: qsTr("leave empty when it has none"), secret: true }
+        ]
+        submitLabel: qsTr("Sign in")
+        onSubmitted: v => { error = ""; status = qsTr("Signing in…"); Library.login(root.server, v.user, v.password) }
+        onCancelled: { status = ""; error = ""; root.goTo(0) }
+    }
+    TvForm {
+        id: addressForm
+        anchors.fill: parent
+        z: 2
+        visible: root.stage === 3
+        focus: visible
+        title: qsTr("Your Jellyfin server")
+        hint: qsTr("Its address in your home, as you'd open it in a browser, for example 192.168.1.10:8096. Typing is quickest with the phone app's keyboard.")
+        fields: [{ key: "address", label: qsTr("Address"), placeholder: "192.168.1.10:8096", small: true }]
+        submitLabel: qsTr("Next")
+        onSubmitted: v => { if (v.address.trim().length > 0) root.chooseServer(v.address.trim()); else error = qsTr("Type the address first.") }
+        onCancelled: root.goTo(0)
     }
 }

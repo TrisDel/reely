@@ -219,7 +219,7 @@ target_compile_definitions(test_voice PRIVATE REEL_TEST_DIR="${CMAKE_CURRENT_SOU
 target_link_libraries(test_voice PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
 add_test(NAME voice COMMAND test_voice)
 
-qt_add_executable(test_moments test_moments.cpp ../src/moments/Moments.h ../src/moments/Moments.cpp ../src/moments/MomentsFolder.h ../src/moments/MomentsFolder.cpp)
+qt_add_executable(test_moments test_moments.cpp ../src/moments/Moments.h ../src/moments/Moments.cpp ../src/moments/MomentsFolder.h ../src/moments/MomentsFolder.cpp ../src/moments/MomentsPlaces.h ../src/moments/MomentsPlaces.cpp)
 target_include_directories(test_moments PRIVATE ../src)
 target_compile_definitions(test_moments PRIVATE REEL_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(test_moments PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Test)

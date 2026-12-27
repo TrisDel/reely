@@ -158,9 +158,12 @@ private slots:
         {
             Box b;
             QVERIFY(look(b));
-            QStringList keys = b.shelf.keys();        // whichever picture was there first
+            QStringList keys = b.shelf.keys();
             keys.sort();
             QCOMPARE(keys, (QStringList{"harbour", "trains", "tv"}));
+            QVERIFY(b.card("harbour")["icon"].toString().isEmpty());    // its picture only once its card is seen
+            b.store.wantIcon("harbour");
+            QTRY_VERIFY(!b.card("harbour")["icon"].toString().isEmpty());
             const QVariantMap c = b.card("harbour");
             QCOMPARE(c["on"].toBool(), false);
             QCOMPARE(c["by"].toString(), QStringLiteral("Sam"));
@@ -352,7 +355,9 @@ private slots:
             QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/reely/store").removeRecursively();
             Box b;
             QVERIFY(look(b));
-            QCOMPARE(b.shelf.keys().size(), 1);              // no picture, no card
+            b.store.wantIcon("harbour");
+            QTest::qWait(1000);
+            QCOMPARE(b.card("harbour")["icon"].toString(), QString());   // a wrong picture isn't taken
         }
         // An older list, though rightly signed.
         QVERIFY(publish(apps, {}, {}, 1000));
