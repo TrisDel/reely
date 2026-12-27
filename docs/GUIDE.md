@@ -361,6 +361,14 @@ tiles go through the QML picture cache; `TileFriendlyNam` gives those
 requests reely's User-Agent and prefers the cache. `REEL_MAP_TILES` sets
 another tile server, for testing.
 
+Since 0.55.0 (`"reely": 12`) an app can be spoken to. VoiceWords turns "ask
+Radio to play jazz" into the wish `ask` with the app's key and "play jazz"
+(taken from all the words before "manners" are removed). Main.qml calls
+`Videos.ask`; the app's `voice(words)` answers `{ say, open, play, search }`,
+checked by `OutsideApp::ask` (cards go through `card()`), and
+`onVoiceAnswered` shows `say` with `Voice.tell` and then plays, opens or
+searches.
+
 Since 0.48.0 (`"reely": 7`) an app can give things to listen to: `sound()`
 cards play in the music player (`VideoHub::listen`, then `Music.play`), and
 `album()` cards are square and open a page. Radio stations and podcasts are on

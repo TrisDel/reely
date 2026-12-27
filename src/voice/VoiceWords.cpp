@@ -71,7 +71,7 @@ constexpr Said kSaid[] = {
     {"shutdown", "", 0, "shut down|turn off|switch off|shut down the box|turn off the box|turn it off"},
     {"sleep", "", 0, "sleep timer off|no sleep timer|stop the sleep timer"},
 };
-constexpr const char *kMore = "open|open the|go to|start|launch|show|show me|play|watch|put on|search|search for|find|look for|search on|for|on|sleep timer|"
+constexpr const char *kMore = "ask|tell|open|open the|go to|start|launch|show|show me|play|watch|put on|search|search for|find|look for|search on|for|on|sleep timer|"
     "set a sleep timer for|sleep in|volume|back|go back|forward|skip|second|seconds|minute|minutes|hour|hours|half an hour|an hour|a minute|"
     "an hour and a half|one and a half hours|hundred|oh|"
     "the next episode of|next episode of|the latest episode of|the newest episode of|the last episode of|the first episode of|the latest|the newest|the first|the last|"
@@ -320,6 +320,31 @@ VoiceWords::Wish VoiceWords::understand(const QString &heard, const QString &fre
         if (const int n = number(to); n >= 0 && n <= 100)
             return {QStringLiteral("volumeTo"), {}, {}, n};
 
+    // Speaking to an app ("reely": 12): "ask Radio to play jazz", "tell
+    // Launches to show the next one". The rest is the app's to understand.
+    // Before manners are taken off, which would leave "search for …" of
+    // "ask radio to search for …".
+    if (const QString what = after(w.join(QLatin1Char(' ')), {"ask", "tell"}); !what.isEmpty()) {
+        if (const App *app = appIn(what, apps, false)) {
+            // What comes after the app's name: from all the words when they
+            // have its name too, otherwise from what was listened for.
+            const auto without = [app](const QString &words) -> QString {
+                for (const QString &name : {spoken(app->name), appSpoken(app->name)})
+                    if (words == name || words.startsWith(name + QLatin1Char(' ')))
+                        return words.mid(name.size()).trimmed();
+                return QString();
+            };
+            // Before "manners" are taken off: "ask radio to play jazz" isn't "play jazz".
+            const QString raw = free.isEmpty() ? w.join(QLatin1Char(' ')) : words(free.toLower()).join(QLatin1Char(' '));
+            QString rest = without(after(raw, {"ask", "tell"}));
+            if (rest.isEmpty())
+                rest = without(what);
+            for (const char *lead : {"to ", "for ", "about "})
+                if (rest.startsWith(QLatin1String(lead)))
+                    rest = rest.mid(qsizetype(qstrlen(lead)));
+            return {QStringLiteral("ask"), rest.trimmed(), app->key, 0};
+        }
+    }
     // Searching: the app from what it listened for, the words from all there are.
     if (const QString what = after(said + QLatin1Char(' '), {"search for", "search on", "search", "find", "look for"}); !what.isNull()) {
         const App *app = appIn(what.trimmed(), apps, false);

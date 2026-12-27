@@ -22,8 +22,9 @@ Rectangle {
 
     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 * Theme.s }
     width: Math.min(row.implicitWidth + 120 * Theme.s, parent.width - 200 * Theme.s)
-    height: (more ? 158 : 124) * Theme.s
-    radius: height / 2
+    // An app's answer may take two lines.
+    height: Math.max((more ? 158 : 124) * Theme.s, words.implicitHeight + 56 * Theme.s)
+    radius: Math.min(height / 2, 62 * Theme.s)
     color: "#f2202329"
     border { width: 2 * Theme.s; color: "#34373f" }
     opacity: phase !== "" ? 1 : 0
@@ -52,12 +53,15 @@ Rectangle {
             Rectangle { x: 10 * Theme.s; y: 59 * Theme.s; width: 24 * Theme.s; height: 5 * Theme.s; radius: height / 2; color: parent.tint }
         }
         Column {
+            id: words
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6 * Theme.s
             Text {
                 text: root.title
                 textFormat: Text.PlainText
                 width: Math.min(implicitWidth, root.parent.width - 500 * Theme.s)
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
                 color: Theme.text
                 font.pixelSize: 44 * Theme.s

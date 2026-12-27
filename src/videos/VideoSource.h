@@ -62,6 +62,10 @@ public:
     virtual void watch(Reply reply) { reply({}, {}); }
     // A screen of its own (OutsideApp::screen).
     virtual void screen(const QString &what, const QString &of, PageReply reply) { Q_UNUSED(what) Q_UNUSED(of) reply({}, {}); }
+    // Spoken to ("ask Radio to play jazz", "reely": 12): what it says back,
+    // and something to open, play or search for. Empty: it doesn't listen.
+    virtual bool listens() const { return false; }
+    virtual void ask(const QString &words, PageReply reply) { Q_UNUSED(words) reply({}, {}); }
     // What people can choose for it (OutsideApp::settings).
     virtual QVariantList settings() const { return {}; }
     virtual bool setSetting(const QString &id, const QVariant &value) { Q_UNUSED(id) Q_UNUSED(value) return false; }
