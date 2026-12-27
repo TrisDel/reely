@@ -27,16 +27,23 @@ void AudioLevel::save() const
 void AudioLevel::setVolume(int volume)
 {
     volume = qBound(0, volume, 100);
-    if (volume == m_volume && !m_muted)
+    if (volume == m_volume && !m_muted) {
+        emit shown();       // the same again: still show it
         return;
+    }
     m_volume = volume;
     m_muted = false;
     save();
     emit changed();
+    emit shown();
 }
 
 void AudioLevel::step(int delta)
 {
+    if (qBound(0, m_volume + delta, 100) == m_volume && !m_muted) {
+        emit shown();       // at the end already: still show where it is
+        return;
+    }
     setVolume(m_volume + delta);
 }
 
@@ -47,6 +54,7 @@ void AudioLevel::setMuted(bool muted)
     m_muted = muted;
     save();
     emit changed();
+    emit shown();
 }
 
 void AudioLevel::setHushed(bool hushed)

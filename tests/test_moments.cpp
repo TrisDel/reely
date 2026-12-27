@@ -172,7 +172,12 @@ private slots:
         // A person and an album: Immich says which.
         m.list("person", m.people()[0].toMap()["id"].toString());
         QTRY_COMPARE(ready.size(), 2);
-        QVERIFY(ready[1][2].toMap()["items"].toList().size() > 100);
+        // Emma is in 295 (the stand-in answers 100 at a time): every page is
+        // read, and the newest comes first.
+        const QVariantList emma = ready[1][2].toMap()["items"].toList();
+        QCOMPARE(emma.size(), 295);
+        const QVariantList months = ready[1][2].toMap()["days"].toList();
+        QVERIFY(months.first().toMap()["title"].toString().right(4) > months.last().toMap()["title"].toString().right(4));
         m.list("album", m.albums()[0].toMap()["id"].toString());
         QTRY_COMPARE(ready.size(), 3);
         QCOMPARE(ready[2][2].toMap()["items"].toList().size(), 36);
@@ -322,6 +327,14 @@ private slots:
             QVERIFY(again.signedIn());
             QCOMPARE(again.authHeader(), QStringLiteral("x-api-key: key-for-reely"));
         }
+        // Immich gone: an album says why it's empty.
+        m_immich.kill();
+        m_immich.waitForFinished();
+        QSignalSpy ready(&m, &Moments::listReady);
+        m.list("album", m.albums()[0].toMap()["id"].toString());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 35000);
+        QCOMPARE(ready[0][2].toMap()["title"].toString(), QStringLiteral("Lake Garda"));
+        QVERIFY(ready[0][2].toMap()["sub"].toString().contains("didn't answer"));
         m.signOut();
         QVERIFY(!m.signedIn());
         start(false);

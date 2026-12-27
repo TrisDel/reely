@@ -44,7 +44,8 @@ FocusScope {
     Rectangle { anchors.fill: parent; color: "black" }
     // Two pictures: the new one fades in over the old one.
     property bool flip: false
-    onIndexChanged: { flip = !flip; (flip ? b : a).source = current.big || "" }
+    // items[index], not current: this handler can run before current is worked out again.
+    onIndexChanged: { flip = !flip; (flip ? b : a).source = (items[index] || {}).big || "" }
     Image { id: a; anchors.fill: parent; fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 1920; opacity: !root.flip && status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 400 } } }
     Image { id: b; anchors.fill: parent; fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 1920; opacity: root.flip && status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 400 } } }
     Component.onCompleted: a.source = current.big || ""

@@ -31,8 +31,10 @@ FocusScope {
     property bool typing: false         // the last letters came from a keyboard or the phone
     property bool peek: false           // the last letter of a secret field is shown
     property bool tried: false          // an error shows only after Connect
+    property string notice: ""          // why this form came up, until typing starts
 
-    function open(start) {
+    function open(start, why) {
+        notice = why || ""
         const v = {}
         for (const f of fields) v[f.key] = (start && start[f.key]) || ""
         values = v
@@ -46,6 +48,7 @@ FocusScope {
     function setValue(i, s) { const v = Object.assign({}, values); v[fields[i].key] = s; values = v }
     function type(ch) {
         tried = false
+        notice = ""
         const f = fields[field]
         if (!f) return
         if (f.small) ch = ch.toLowerCase()
@@ -131,7 +134,7 @@ FocusScope {
         Text {
             width: parent.width
             visible: text.length > 0
-            text: root.status || (root.tried ? root.error : "")
+            text: root.status || (root.tried ? root.error : root.notice)
             color: root.status ? Theme.textDim : "#f0b27a"
             font.pixelSize: 25 * Theme.s
             lineHeight: 1.2

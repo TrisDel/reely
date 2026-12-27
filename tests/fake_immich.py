@@ -140,9 +140,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"results": [{"id": a["id"], "action": "reject", "reason": "duplicate", "assetId": uid(1)} if a["checksum"] in KNOWN
                                           else {"id": a["id"], "action": "accept"} for a in self.body().get("assets", [])]})
         if u.path == "/api/search/metadata":
-            person = (self.body().get("personIds") or [""])[0]
+            b = self.body()
+            person = (b.get("personIds") or [""])[0]
             items = [{"id": a["id"]} for a in ASSETS if person in a["people"]]
-            return self.send({"assets": {"items": items, "total": len(items), "nextPage": None}})
+            # Like Immich: a page at a time, nextPage as a string or null.
+            # Small pages here, so the paging is tested.
+            size = min(int(b.get("size", 250)), 100)
+            page = int(b.get("page", 1))
+            these = items[(page - 1) * size:page * size]
+            more = page * size < len(items)
+            return self.send({"assets": {"items": these, "total": len(these), "count": len(these), "nextPage": str(page + 1) if more else None}})
         self.send({"message": "not here"}, code=404)
 
     def do_GET(self):

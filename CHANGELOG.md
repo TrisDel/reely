@@ -5,6 +5,23 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.53.4
+- The volume shows on the TV: a small pill at the top right with a speaker,
+  a bar and the number, for two seconds after a change from the phone, a
+  remote's volume keys or a controller. Muted, it says so in the corner until
+  the sound is back. It shows over films and music too (games take the whole
+  screen, so not there).
+- Moments, from a round of testing on the test TV from a fresh box:
+  - The photo viewer sometimes showed the previous photo after Left or
+    Right, while the counter said the new one. It shows the right one now.
+  - A person's photos start with the newest, like the timeline, and every
+    page Immich gives is read: before, only the first 1000 were shown.
+  - With Immich switched off, a person or an album says why it's empty
+    instead of showing a blank page. What was seen before still shows, from
+    the box's own copy.
+  - When Immich has password sign-in off, the API key form says why it came
+    up.
+
 ## 0.53.3
 - reely no longer runs out of memory after a few hours. The box's log showed
   the kernel stopping it at about 3 GB, on the screensaver and in Moments.
