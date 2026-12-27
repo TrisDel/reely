@@ -23,6 +23,7 @@ namespace {
 
 constexpr int kRows = 20, kCards = 60, kChannel = 300;
 // A page to read: blocks, the longest paragraph, and the text of all of them.
+constexpr int kSettings = 10;
 constexpr int kBlocks = 300, kParagraph = 5000, kReading = 120000;
 const QString kYouTube = QStringLiteral("youtube.com");
 const QString kPeerTube = QStringLiteral("sepiasearch.org");
@@ -101,6 +102,34 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
     }
     if (a->m_sites.isEmpty() || a->m_sites.size() > 10)
         return no(QStringLiteral("app.json: sites has to name one to ten websites"));
+    // Its settings: what it may ask people, each with what's chosen at first.
+    const QJsonValue wanted = o.value(QStringLiteral("settings"));
+    if (!wanted.isUndefined() && !(wanted.isArray() && wanted.toArray().size() <= kSettings))
+        return no(QStringLiteral("app.json: settings is a list of up to %1").arg(kSettings));
+    for (const QJsonValue &v : wanted.toArray()) {
+        const QString id = v[QStringLiteral("id")].toString(), label = text(v[QStringLiteral("label")], 60), kind = v[QStringLiteral("kind")].toString();
+        if (!matches("[a-z][a-z0-9_-]{0,39}", id) || label.isEmpty())
+            return no(QStringLiteral("app.json: a setting needs an id (small letters) and a label"));
+        QJsonObject s{{"id", id}, {"label", label}, {"kind", kind}};
+        if (kind == QLatin1String("switch")) {
+            s.insert(QStringLiteral("default"), v[QStringLiteral("default")].toBool());
+        } else if (kind == QLatin1String("choice")) {
+            QJsonArray choices;
+            for (const QJsonValue &c : v[QStringLiteral("choices")].toArray()) {
+                const QString value = c[QStringLiteral("value")].toString(), shown = text(c[QStringLiteral("label")], 60);
+                if (value.size() <= 100 && !shown.isEmpty() && choices.size() < 40)
+                    choices.append(QJsonObject{{"value", value}, {"label", shown}});
+            }
+            const QString first = v[QStringLiteral("default")].toString();
+            if (choices.size() < 2 || std::none_of(choices.cbegin(), choices.cend(), [&](const QJsonValue &c) { return c[QStringLiteral("value")].toString() == first; }))
+                return no(QStringLiteral("app.json: the setting \"%1\" needs 2 to 40 choices, and one of them as its default").arg(id));
+            s.insert(QStringLiteral("choices"), choices);
+            s.insert(QStringLiteral("default"), first);
+        } else {
+            return no(QStringLiteral("app.json: a setting is a \"choice\" or a \"switch\""));
+        }
+        a->m_settings.append(s);
+    }
     a->m_runner = new AppRunner(a->m_id, code, a->m_sites, a.get());
     a->m_follow = o.value(QStringLiteral("follow")).toBool();
     a->m_runner->setHelper([app = a.get()](const QJsonObject &wish, AppRunner::Reply reply) { app->help(wish, std::move(reply)); });
@@ -148,6 +177,8 @@ void OutsideApp::help(const QJsonObject &wish, std::function<void(const QJsonVal
 {
     const QString what = wish.value(QStringLiteral("what")).toString(), of = wish.value(QStringLiteral("of")).toString();
     const int count = qBound(1, wish.value(QStringLiteral("count")).toInt(30), kChannel);
+    if (what == QLatin1String("settings"))
+        return reply(settingValues(), {});
     if (what == QLatin1String("recall") || what == QLatin1String("remember"))
         return remember(of, what == QLatin1String("recall") ? QJsonValue(QJsonValue::Undefined) : wish.value(QStringLiteral("value")), std::move(reply));
     if (what.startsWith(QLatin1String("radio-")) || what.startsWith(QLatin1String("podcast"))) {
@@ -276,6 +307,69 @@ void OutsideApp::forget()
 {
     m_runner->forget();
     QFile::remove(memoryPath(m_id));
+    QFile::remove(settingsPath(m_id));
+}
+
+namespace {
+// One of a choice's values, or true or false for a switch.
+bool allowed(const QJsonValue &setting, const QJsonValue &v)
+{
+    if (setting[QStringLiteral("kind")].toString() == QLatin1String("switch"))
+        return v.isBool();
+    const QJsonArray choices = setting[QStringLiteral("choices")].toArray();
+    return v.isString() && std::any_of(choices.cbegin(), choices.cend(), [&](const QJsonValue &c) { return c[QStringLiteral("value")].toString() == v.toString(); });
+}
+} // namespace
+
+QString OutsideApp::settingsPath(const QString &id)
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/reely/app-settings/%1.json").arg(id);
+}
+
+QJsonObject OutsideApp::settingValues() const
+{
+    const QJsonObject chosen = QJsonDocument::fromJson(contents(settingsPath(m_id))).object();
+    QJsonObject out;
+    for (const QJsonValue &s : m_settings) {
+        const QString id = s[QStringLiteral("id")].toString();
+        QJsonValue v = chosen.value(id);
+        // Only what may be chosen now: a newer version may have other choices.
+        const bool fine = allowed(s, v);
+        out.insert(id, fine ? v : s[QStringLiteral("default")]);
+    }
+    return out;
+}
+
+QVariantList OutsideApp::settings() const
+{
+    const QJsonObject values = settingValues();
+    QVariantList out;
+    for (const QJsonValue &s : m_settings) {
+        QVariantMap m = s.toObject().toVariantMap();
+        m.insert(QStringLiteral("value"), values.value(s[QStringLiteral("id")].toString()).toVariant());
+        out << m;
+    }
+    return out;
+}
+
+bool OutsideApp::setSetting(const QString &id, const QVariant &value)
+{
+    QJsonObject all = QJsonDocument::fromJson(contents(settingsPath(m_id))).object();
+    for (const QJsonValue &s : m_settings) {
+        if (s[QStringLiteral("id")].toString() != id)
+            continue;
+        const QJsonValue v = QJsonValue::fromVariant(value);
+        const bool fine = allowed(s, v);
+        if (!fine)
+            return false;
+        all.insert(id, v);
+        const QString path = settingsPath(m_id);
+        QDir().mkpath(QFileInfo(path).path());
+        QSaveFile f(path);
+        const QByteArray bytes = QJsonDocument(all).toJson(QJsonDocument::Compact);
+        return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
+    }
+    return false;
 }
 void OutsideApp::setPulled(bool pulled)
 {

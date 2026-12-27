@@ -1,11 +1,137 @@
 {
   "id": "radio",
   "name": "Radio",
-  "version": "1.0.0",
-  "reely": 7,
+  "version": "1.1.0",
+  "reely": 8,
   "about": "Stations from all over",
   "more": "Tens of thousands of radio stations from all over the world, from the list that the volunteers of Radio Browser keep. Search for a station, or listen to what's popular.",
   "by": "reely",
   "licence": "MIT",
-  "sites": ["radio-browser.info"]
+  "sites": [
+    "radio-browser.info"
+  ],
+  "settings": [
+    {
+      "id": "country",
+      "label": "Stations from",
+      "kind": "choice",
+      "default": "",
+      "choices": [
+        {
+          "value": "",
+          "label": "Everywhere"
+        },
+        {
+          "value": "NL",
+          "label": "The Netherlands"
+        },
+        {
+          "value": "BE",
+          "label": "Belgium"
+        },
+        {
+          "value": "DE",
+          "label": "Germany"
+        },
+        {
+          "value": "FR",
+          "label": "France"
+        },
+        {
+          "value": "GB",
+          "label": "The United Kingdom"
+        },
+        {
+          "value": "IE",
+          "label": "Ireland"
+        },
+        {
+          "value": "ES",
+          "label": "Spain"
+        },
+        {
+          "value": "IT",
+          "label": "Italy"
+        },
+        {
+          "value": "PT",
+          "label": "Portugal"
+        },
+        {
+          "value": "AT",
+          "label": "Austria"
+        },
+        {
+          "value": "CH",
+          "label": "Switzerland"
+        },
+        {
+          "value": "DK",
+          "label": "Denmark"
+        },
+        {
+          "value": "SE",
+          "label": "Sweden"
+        },
+        {
+          "value": "NO",
+          "label": "Norway"
+        },
+        {
+          "value": "FI",
+          "label": "Finland"
+        },
+        {
+          "value": "PL",
+          "label": "Poland"
+        },
+        {
+          "value": "GR",
+          "label": "Greece"
+        },
+        {
+          "value": "TR",
+          "label": "Turkey"
+        },
+        {
+          "value": "US",
+          "label": "The United States"
+        },
+        {
+          "value": "CA",
+          "label": "Canada"
+        },
+        {
+          "value": "BR",
+          "label": "Brazil"
+        },
+        {
+          "value": "MX",
+          "label": "Mexico"
+        },
+        {
+          "value": "AU",
+          "label": "Australia"
+        },
+        {
+          "value": "JP",
+          "label": "Japan"
+        },
+        {
+          "value": "IN",
+          "label": "India"
+        },
+        {
+          "value": "ZA",
+          "label": "South Africa"
+        }
+      ]
+    },
+    {
+      "id": "kinds",
+      "label": "Rows by kind of music",
+      "kind": "switch",
+      "default": true
+    }
+  ]
 }

@@ -1,9 +1,12 @@
 // Podcasts. Apple's charts say what's popular, its search finds the rest,
 // and reely reads each podcast's own feed for the episodes. No account, no key.
-import { album, app, type Card, type Page, podcasts, type Row, Say } from "reely";
+import { album, app, type Card, type Page, podcasts, type Row, Say, settings } from "reely";
 
 const CHARTS = "https://rss.marketingtools.apple.com/api/v2";
-const COUNTRIES: [string, string][] = [["Popular in the Netherlands", "nl"], ["Popular in the United States", "us"], ["Popular in the United Kingdom", "gb"]];
+const NAMES: Record<string, string> = {
+  nl: "the Netherlands", be: "Belgium", de: "Germany", fr: "France", gb: "the United Kingdom", ie: "Ireland", es: "Spain", it: "Italy",
+  se: "Sweden", dk: "Denmark", no: "Norway", us: "the United States", ca: "Canada", au: "Australia",
+};
 
 type Chart = { feed?: { results?: { id: string; name: string; artistName?: string; artworkUrl100?: string }[] } };
 async function chart(country: string): Promise<Card[]> {
@@ -21,7 +24,10 @@ const SUBJECTS: [string, string][] = [["News", "daily news"], ["History", "histo
 
 async function home(): Promise<Row[]> {
   const problems: string[] = [];
-  let rows = (await Promise.all(COUNTRIES.map(async ([title, c]) => ({ title, items: await chart(c).catch((e) => { problems.push(String(e)); return []; }) }))))
+  const { charts } = await settings<{ charts: string }>();
+  // What's popular there, and in the United States, where most podcasts are made.
+  const countries = [...new Set([charts, "us"])];
+  let rows = (await Promise.all(countries.map(async (c) => ({ title: `Popular in ${NAMES[c] ?? c}`, items: await chart(c).catch((e) => { problems.push(String(e)); return []; }) }))))
     .filter((r) => r.items.length);
   if (!rows.length) {
     console.log("The charts didn't answer:", problems.join("; "));

@@ -78,7 +78,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':8,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':9,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -343,7 +343,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':8,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':9,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -582,6 +582,49 @@ private slots:
         OutsideApp::setPeerTube(nullptr);
         site.kill();
         site.waitForFinished();
+    }
+
+    // Settings ("reely": 8): what app.json declares, checked; what's chosen,
+    // kept apart from the app's own memory; and the app gets it when it asks.
+    void settings()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        QString why;
+        for (const char *bad : {"[{'id':'A','label':'x','kind':'switch','default':true}]", "[{'id':'a','label':'A','kind':'slider'}]",
+                                "[{'id':'a','label':'A','kind':'choice','default':'x','choices':[{'value':'y','label':'Y'},{'value':'z','label':'Z'}]}]",
+                                "[{'id':'a','label':'A','kind':'choice','default':'y','choices':[{'value':'y','label':'Y'}]}]", "{}"}) {
+            QByteArray about = kGood;
+            about.replace("'reely':1", "'reely':8");
+            about.chop(1);
+            about += ",\"settings\":" + QByteArray(bad).replace('\'', '"') + "}";
+            QVERIFY2(!made(about, "x", &why), bad);
+            QVERIFY(why.contains("setting"));
+        }
+        QByteArray about = kGood;
+        about.replace("'reely':1", "'reely':8");
+        about.chop(1);
+        about += q(",'settings':[{'id':'country','label':'Stations from','kind':'choice','default':'','choices':[{'value':'','label':'Everywhere'},{'value':'NL','label':'The Netherlands'}]},"
+                   "{'id':'kinds','label':'Rows by kind','kind':'switch','default':true}]}");
+        const QByteArray code = "import { app, settings, video } from \"reely\"; app({ home: async () => { const s = await settings(); "
+                                "return [{ title: JSON.stringify(s), items: [video({ id: \"1\", title: \"One\" })] }]; } });";
+        auto app = made(about, code);
+        QVERIFY(app);
+        QFile::remove(OutsideApp::settingsPath("harbour"));
+        QCOMPARE(app->settings().size(), 2);
+        QCOMPARE(app->settings()[0].toMap()["value"].toString(), QString());
+        QVERIFY(app->settings()[1].toMap()["value"].toBool());
+        QVERIFY(!app->setSetting("country", "FR"));                     // not one of its choices
+        QVERIFY(!app->setSetting("kinds", "yes"));
+        QVERIFY(!app->setSetting("other", true));
+        QVERIFY(app->setSetting("country", "NL"));
+        QVERIFY(app->setSetting("kinds", false));
+        QString title;
+        app->home([&](const QVariantMap &page, const QString &) { title = page["rows"].toList().value(0).toMap()["title"].toString(); });
+        QTRY_COMPARE_WITH_TIMEOUT(title, QStringLiteral("{\"country\":\"NL\",\"kinds\":false}"), 30000);
+        QVERIFY(!QFile::exists(OutsideApp::memoryPath("harbour")));       // its own memory is something else
+        app->forget();
+        QVERIFY(!QFile::exists(OutsideApp::settingsPath("harbour")));     // removed completely: gone too
     }
 
     // Radio and podcasts: reely asks the directories, and plays only what they say.

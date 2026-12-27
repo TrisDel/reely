@@ -140,6 +140,12 @@ export const podcasts = {
   podcast: (id: string) => ask("podcast", id) as Promise<Podcast>,
 };
 
+/** What people chose in your app's settings ("reely": 8), by the ids in
+ * "settings" in app.json: { country: "NL", clock: true }. A setting that was
+ * never touched has its default. When somebody changes one, reely asks home()
+ * again. */
+export const settings = <T extends Record<string, string | boolean> = Record<string, string | boolean>>() => ask("settings", "") as Promise<T>;
+
 /** What your app remembers on this box: a text, a number, a list, anything that
  * JSON can hold, up to 64 kB for all of it ("reely": 5). It's gone when somebody
  * removes the app completely. Which channels people follow, Watch later and

@@ -574,8 +574,12 @@ suite is the safety net — run it before every image build.
   src/videos/Listening (Radio Browser, Apple's search, feeds read by reely).
   Radio and Podcasts are in the store. tests/fake_listening.py is the same in
   both repos.
+- "reely": 8 (0.49.0): settings in app.json, AppSettingsView, settings() in
+  the kit. Radio and Podcasts 1.1.0 choose their country.
+- A QML file that doesn't load isn't caught by ctest: always open the changed
+  screens on the test TV before a release.
 - Being built, one at a time, each released before the next (the owner said to
-  go on without waiting for him): settings for each app, apps with their own screen together with the
+  go on without waiting for him): apps with their own screen together with the
   controller, short messages over what plays, maps and charts, voice for apps,
   the phone as a second screen, home devices with permission, and signing in
   (last, without API keys).

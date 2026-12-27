@@ -1,11 +1,81 @@
 {
   "id": "podcasts",
   "name": "Podcasts",
-  "version": "1.0.0",
-  "reely": 7,
+  "version": "1.1.0",
+  "reely": 8,
   "about": "Listen on your TV",
   "more": "Find any podcast and listen to it on your TV, with the newest episode first. What's popular comes from Apple's podcast charts; the episodes come straight from each podcast's own feed.",
   "by": "reely",
   "licence": "MIT",
-  "sites": ["itunes.apple.com", "rss.marketingtools.apple.com", "mzstatic.com"]
+  "sites": [
+    "itunes.apple.com",
+    "rss.marketingtools.apple.com",
+    "mzstatic.com"
+  ],
+  "settings": [
+    {
+      "id": "charts",
+      "label": "What's popular in",
+      "kind": "choice",
+      "default": "us",
+      "choices": [
+        {
+          "value": "nl",
+          "label": "The Netherlands"
+        },
+        {
+          "value": "be",
+          "label": "Belgium"
+        },
+        {
+          "value": "de",
+          "label": "Germany"
+        },
+        {
+          "value": "fr",
+          "label": "France"
+        },
+        {
+          "value": "gb",
+          "label": "The United Kingdom"
+        },
+        {
+          "value": "ie",
+          "label": "Ireland"
+        },
+        {
+          "value": "es",
+          "label": "Spain"
+        },
+        {
+          "value": "it",
+          "label": "Italy"
+        },
+        {
+          "value": "se",
+          "label": "Sweden"
+        },
+        {
+          "value": "dk",
+          "label": "Denmark"
+        },
+        {
+          "value": "no",
+          "label": "Norway"
+        },
+        {
+          "value": "us",
+          "label": "The United States"
+        },
+        {
+          "value": "ca",
+          "label": "Canada"
+        },
+        {
+          "value": "au",
+          "label": "Australia"
+        }
+      ]
+    }
+  ]
 }

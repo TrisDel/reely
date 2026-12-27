@@ -5,6 +5,15 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.49.0
+- Apps from the store can have settings now. They're under **Settings** on
+  the app's first page. Left and right change a choice, OK turns a switch on
+  or off, and what you choose is kept right away.
+- **Radio** asks which country you'd like stations from, and whether you want
+  rows by kind of music. **Podcasts** asks where you'd like to see what's
+  popular.
+- When an app is removed completely, its settings go with it.
+
 ## 0.48.0
 - Apps from the store can play sound without a picture now: radio, podcasts
   and other things to listen to. They play in the music player, with a picture
