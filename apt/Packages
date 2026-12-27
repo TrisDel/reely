@@ -1,32 +1,5 @@
 Package: reely
 Architecture: amd64
-Version: 0.50.0
-Priority: optional
-Section: video
-Maintainer: reely <reely@localhost>
-Installed-Size: 13508
-Depends: libc6 (>= 2.38), libgcc-s1 (>= 4.0), libmpv2 (>= 0.30.0), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.2.0), libqt6httpserver6 (>= 6.8.2), libqt6network6 (>= 6.8.2), libqt6opengl6 (>= 6.1.2), libqt6qml6 (>= 6.6.0), libqt6quick6 (>= 6.6.0), libqt6websockets6 (>= 6.6.0), libstdc++6 (>= 14), libva-drm2 (>= 1.1.0), libva2 (>= 2.2.0), cage, qt6-wayland, qml6-module-qtquick, qml6-module-qtquick-controls,
- qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtquick-effects,
- qml6-module-qtqml-workerscript, qml6-module-qtqml, qml6-module-qtqml-models,
- wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, openssl, passwd, adduser, ethtool, bluez
-Recommends: intel-media-va-driver-non-free | intel-media-va-driver | mesa-va-drivers, vainfo,
- firmware-sof-signed, plymouth, plymouth-label, firmware-realtek, firmware-iwlwifi
-Suggests: retroarch, libretro-nestopia, libretro-snes9x, libretro-genesisplusgx,
- libretro-gambatte, libretro-mgba
-Filename: ./reely_0.50.0_amd64.deb
-Size: 5747496
-MD5sum: fa802e5d989bc1996239fed11b8ec715
-SHA1: 9917cd45acf0b21b303690640153f1e5b0c403f5
-SHA256: d0ffbaf2f5b118d2b73a2a7cdf0217e61313377bef338cd3f7edbcc1e57ee992
-SHA512: 22cfc5f1f1716d347d3fa6d7c65cf3404d4197d3eae0f7d4fcff4b5b2ea8c26e72f90760ca4b03b74bcfaa3dcc96a46364254b562d2a344c8535191f198cf03c
-Description: TV front end for Jellyfin, with NBA/MLB highlights
- Full-screen on the TV at boot (cage), driven by a remote. Plays your
- Jellyfin library with hardware video decoding, NBA and MLB game recaps
- from YouTube, and (with RetroArch) retro games. Managed from a phone
- browser on port 8080.
-
-Package: reely
-Architecture: amd64
 Version: 0.51.0
 Priority: optional
 Section: video
@@ -73,6 +46,33 @@ MD5sum: 333673ba2467527b52cbdaf8937d008c
 SHA1: 7ce42151944c69bbbd64a858b28ab4ea42e0e449
 SHA256: f30062907a330ccfaabff24ba1d5e23785aca2c6e2a8cedeaf4ae6b40288376a
 SHA512: 3fe22c5b8e919f3aa8df719b5744d530e2bdae77db9e6acf7a72767dccd59cea609b196f68e5ae044ae0a3b38a561561b0635d63e110aade1ccf7f9dad39de5b
+Description: TV front end for Jellyfin, with NBA/MLB highlights
+ Full-screen on the TV at boot (cage), driven by a remote. Plays your
+ Jellyfin library with hardware video decoding, NBA and MLB game recaps
+ from YouTube, and (with RetroArch) retro games. Managed from a phone
+ browser on port 8080.
+
+Package: reely
+Architecture: amd64
+Version: 0.53.1
+Priority: optional
+Section: video
+Maintainer: reely <reely@localhost>
+Installed-Size: 14860
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 4.0), libmpv2 (>= 0.30.0), libqt6core6t64 (>= 6.8.2), libqt6dbus6 (>= 6.8.2), libqt6gui6 (>= 6.2.0), libqt6httpserver6 (>= 6.8.2), libqt6network6 (>= 6.8.2), libqt6opengl6 (>= 6.1.2), libqt6qml6 (>= 6.6.0), libqt6quick6 (>= 6.6.0), libqt6websockets6 (>= 6.6.0), libstdc++6 (>= 14), libva-drm2 (>= 1.1.0), libva2 (>= 2.2.0), cage, qt6-wayland, qml6-module-qtquick, qml6-module-qtquick-controls,
+ qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtquick-effects,
+ qml6-module-qtqml-workerscript, qml6-module-qtqml, qml6-module-qtqml-models,
+ wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, openssl, passwd, adduser, ethtool, bluez, cifs-utils
+Recommends: intel-media-va-driver-non-free | intel-media-va-driver | mesa-va-drivers, vainfo,
+ firmware-sof-signed, plymouth, plymouth-label, firmware-realtek, firmware-iwlwifi
+Suggests: retroarch, libretro-nestopia, libretro-snes9x, libretro-genesisplusgx,
+ libretro-gambatte, libretro-mgba
+Filename: ./reely_0.53.1_amd64.deb
+Size: 6173352
+MD5sum: ef1892b2d1d74ff6910d8f7ed2637150
+SHA1: 17dc5118b6f83f6a873179cabcf33b4d6a5b34ce
+SHA256: 2e5bb009575a7a015196d1431855788053d98e2b1c783970995a346a49b18753
+SHA512: 8545d483801be8180c0a140db66b56c50b2ebb29e750b5e47a8a1987ad729f044ac958c85ee5e36a341ec7b89265317056202e2478bf42a51f6e77718a8409bd
 Description: TV front end for Jellyfin, with NBA/MLB highlights
  Full-screen on the TV at boot (cage), driven by a remote. Plays your
  Jellyfin library with hardware video decoding, NBA and MLB game recaps
