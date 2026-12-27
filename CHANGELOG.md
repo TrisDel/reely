@@ -5,6 +5,15 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.47.0
+- Apps from the store can show pages to read now, not only films. A page has a
+  title, a picture, text, headings, quotes, lists and links to other pages. Up
+  and down scroll through it, and when a link is on the screen they go to it
+  first, so OK opens it.
+- The first app for this is **Wiki Reader**: Wikipedia on the TV, with today's
+  article, what most people read, what happened on this day, and a search.
+- An app with only things to read doesn't show Watch later.
+
 ## 0.46.1
 - "Play the next episode of …" goes on where you were on Plex, also when Plex
   has the series off its "On Deck" list. Plex does that when it's been a while

@@ -42,9 +42,30 @@ FocusScope {
         }
     }
     Component.onCompleted: { look(); Videos.openPage(app, video.id) }
-    StackView.onActivated: { look(); if (!activeFocus) bar.forceActiveFocus() }
+    StackView.onActivated: { look(); if (reading && reader.item) reader.item.forceActiveFocus(); else if (!activeFocus) bar.forceActiveFocus() }
 
     Rectangle { anchors.fill: parent; color: Theme.background }
+
+    // A page to read ("reely": 6) instead of a film's page.
+    readonly property bool reading: (root.details.read && root.details.read.length > 0) || (root.loading && !!root.video.read)
+    onReadingChanged: if (reading && reader.item) reader.item.forceActiveFocus()
+    Loader {
+        id: reader
+        anchors.fill: parent
+        z: 2
+        active: root.reading
+        focus: root.reading
+        sourceComponent: ReadView {
+            app: root.app
+            video: root.video
+            details: root.details
+            loading: root.loading
+            problem: root.problem
+            focus: true
+            onChosen: video => root.chosen(video)
+        }
+        onLoaded: item.forceActiveFocus()
+    }
 
     // The top part slides away once the focus is in the rows below.
     Item {
@@ -53,6 +74,7 @@ FocusScope {
         height: parent.height
         y: rows.activeFocus ? -(rows.y - 60 * Theme.s) : 0
         Behavior on y { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        visible: !root.reading
 
         PosterCard {
             id: art

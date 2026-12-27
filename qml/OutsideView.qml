@@ -17,7 +17,9 @@ FocusScope {
     signal laterRequested()
 
     readonly property bool home: page === "home"
-    readonly property var buttons: home ? [{ key: "search", label: qsTr("Search") }, { key: "later", label: qsTr("Watch later") }]
+    // An app with only things to read has nothing to watch later.
+    property bool onlyReading: false
+    readonly property var buttons: home ? [{ key: "search", label: qsTr("Search") }].concat(onlyReading ? [] : [{ key: "later", label: qsTr("Watch later") }])
                                         : []
     property bool loading: false
     property string problem: ""
@@ -26,6 +28,12 @@ FocusScope {
     function reload() {
         loading = home && Videos.homeLoading(app)
         problem = home ? Videos.homeError(app) : ""
+        if (home) {
+            let cards = 0, reading = 0
+            for (const r of Videos.homeRows(app))
+                for (const v of r.videos || []) { cards++; if (v.read) reading++ }
+            onlyReading = cards > 0 && cards === reading
+        }
         rows.show(home ? Videos.homeRows(app)
                        : Videos.laterRows(app).map(r => Object.assign({}, r, { title: Videos.appName(app) })))
         if (rows.count > 0 && activeFocus && (!touched || !home)) rows.forceActiveFocus()

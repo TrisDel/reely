@@ -21,6 +21,8 @@
 namespace {
 
 constexpr int kRows = 20, kCards = 60, kChannel = 300;
+// A page to read: blocks, the longest paragraph, and the text of all of them.
+constexpr int kBlocks = 300, kParagraph = 5000, kReading = 120000;
 const QString kYouTube = QStringLiteral("youtube.com");
 const QString kPeerTube = QStringLiteral("sepiasearch.org");
 constexpr qsizetype kMemory = 64 * 1024;
@@ -311,6 +313,7 @@ QVariantMap OutsideApp::card(const QJsonValue &v) const
             {"thumbUrl", standIn(address(v[QStringLiteral("art")]))}, {"watchUrl", web},
             {"durationSec", int(qBound(0.0, v[QStringLiteral("seconds")].toDouble(), 1e6))}, {"timestamp", qint64(qBound(0.0, v[QStringLiteral("at")].toDouble(), 1e11))}, {"live", v[QStringLiteral("live")].toBool()},
             {"shape", v[QStringLiteral("kind")].toString() == QLatin1String("poster") ? QStringLiteral("poster") : QString()},
+            {"read", v[QStringLiteral("kind")].toString() == QLatin1String("article")},
             {"page", m_runner->can().contains(QStringLiteral("open"))}};
 }
 
@@ -356,8 +359,46 @@ void OutsideApp::page(const QString &id, PageReply reply)
                 facts << t;
         reply({{"title", title}, {"facts", facts.join(QStringLiteral(" · "))}, {"text", a[QStringLiteral("text")].toString().trimmed().left(1200)},
                {"art", standIn(address(a[QStringLiteral("art")]))}, {"from", text(a[QStringLiteral("from")], 80)},
-               {"rows", rows(a[QStringLiteral("rows")])}}, {});
+               {"rows", rows(a[QStringLiteral("rows")])}, {"read", reading(a[QStringLiteral("read")])}}, {});
     });
+}
+
+QVariantList OutsideApp::reading(const QJsonValue &v) const
+{
+    QVariantList out;
+    qsizetype all = 0;
+    for (const QJsonValue &b : v.toArray()) {
+        if (out.size() >= kBlocks || all >= kReading)
+            break;
+        QVariantMap m;
+        if (const QString t = text(b[QStringLiteral("heading")], 200); !t.isEmpty()) {
+            m = {{"kind", "heading"}, {"text", t}};
+        } else if (const QString para = b[QStringLiteral("text")].toString().trimmed(); !para.isEmpty()) {
+            // A paragraph keeps its own line breaks, not much more.
+            QString p = para.left(kParagraph);
+            p.replace(QRegularExpression(QStringLiteral("[ \\t\\r]+")), QStringLiteral(" ")).replace(QRegularExpression(QStringLiteral("\\n{3,}")), QStringLiteral("\n\n"));
+            m = {{"kind", "text"}, {"text", p}};
+        } else if (const QString url = standIn(address(b[QStringLiteral("picture")])); !url.isEmpty()) {
+            m = {{"kind", "picture"}, {"url", url}, {"caption", text(b[QStringLiteral("caption")], 300)}};
+        } else if (const QString q = text(b[QStringLiteral("quote")], 1000); !q.isEmpty()) {
+            m = {{"kind", "quote"}, {"text", q}, {"by", text(b[QStringLiteral("by")], 100)}};
+        } else if (b[QStringLiteral("list")].isArray()) {
+            QStringList items;
+            for (const QJsonValue &i : b[QStringLiteral("list")].toArray())
+                if (const QString item = text(i, 500); !item.isEmpty() && items.size() < 30)
+                    items << item;
+            if (!items.isEmpty())
+                m = {{"kind", "list"}, {"items", items}};
+        } else if (const QString words = text(b[QStringLiteral("link")], 200), id = b[QStringLiteral("id")].toString();
+                   !words.isEmpty() && !id.isEmpty() && id.size() <= 500 && m_runner->can().contains(QStringLiteral("open"))) {
+            m = {{"kind", "link"}, {"text", words}, {"id", id}, {"key", m_id + QLatin1Char(':') + id}, {"app", m_id}};
+        }
+        if (m.isEmpty())
+            continue;
+        all += m.value(QStringLiteral("text")).toString().size() + 50;
+        out << m;
+    }
+    return out;
 }
 
 bool OutsideApp::channelIdOk(const QString &channelId) const

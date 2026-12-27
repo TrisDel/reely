@@ -6,7 +6,8 @@
 
 /** Something to show: a film, a video. */
 export type Card = {
-  kind: "video" | "poster";
+  /** "article": something to read, which opens a page to read ("reely": 6). */
+  kind: "video" | "poster" | "article";
   /** Yours: it comes back in open() and play(). */
   id: string;
   title: string;
@@ -37,7 +38,20 @@ export type Page = {
   /** Who it comes from: "the Internet Archive". */
   from?: string;
   rows?: Row[];
+  /** A page to read instead ("reely": 6): text, headings, pictures, quotes,
+   * lists and links, top to bottom. title is its heading, facts the small line
+   * above it, text the first lines in bigger letters, art the picture under
+   * them, and rows come at the end as links. */
+  read?: Block[];
 };
+/** One part of a page to read. A link opens open(id) of this app. */
+export type Block =
+  | { heading: string }
+  | { text: string }
+  | { picture: string; caption?: string }
+  | { quote: string; by?: string }
+  | { list: string[] }
+  | { link: string; id: string };
 export type App = {
   /** The first page. When it takes a while, give what you have so far with
    * async *home() { yield some; … yield all; }: each time the whole page as it
@@ -60,6 +74,8 @@ type WithoutKind = Omit<Card, "kind">;
 export const video = (card: WithoutKind): Card => ({ kind: "video", ...card });
 /** A tall picture, 2:3. */
 export const poster = (card: WithoutKind): Card => ({ kind: "poster", ...card });
+/** Something to read: a wide picture, and OK opens its page ("reely": 6). */
+export const article = (card: WithoutKind): Card => ({ kind: "article", ...card });
 
 /** Something the person may read: throw new Say("This film isn't there any more"). */
 export class Say extends Error {}

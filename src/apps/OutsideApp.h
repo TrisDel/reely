@@ -51,12 +51,16 @@ public:
     // What apps ask of YouTube goes through this one (main.cpp).
     static void setYouTube(YouTubeSource *youtube);
     static void setPeerTube(PeerTubeSource *peertube);
-    static constexpr int kKit = 5;            // what this reely offers apps: "reely" in app.json, 1 up to this
+    static constexpr int kKit = 6;            // what this reely offers apps: "reely" in app.json, 1 up to this
 
     static bool siteOk(const QString &site);  // a real domain, nothing at home
     QString address(const QJsonValue &url) const;     // of one of its sites, or ""
     QVariantMap card(const QJsonValue &v) const;      // as a video (VideoSource); empty when it can't be
     QVariantList rows(const QJsonValue &v) const;     // [{id, title, videos}]
+    // A page to read ("reely": 6): [{kind: heading | text | picture | quote |
+    // list | link, text, url, caption, by, items, id}]; whatever isn't one of
+    // those, or is too long in all, is left out.
+    QVariantList reading(const QJsonValue &v) const;
 
 private:
     OutsideApp() = default;
