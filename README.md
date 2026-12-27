@@ -96,13 +96,22 @@ find everything you need at
 Plex server on your network. A remote helps (a FLIRC receiver with any
 remote, or just a USB keyboard), but your phone works too.
 
-1. **Make the stick.** On a Debian or Ubuntu computer, in the reely folder:
+1. **Make the stick.** Download `reely-live-….img.xz` from the
+   [newest release](https://github.com/TrisDel/reely/releases/latest) and
+   write it to a USB stick of 8 GB or bigger with
+   [balenaEtcher](https://etcher.balena.io) or
+   [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use
+   custom"). Both work on Windows, a Mac and Linux, and unpack the file
+   themselves. Everything on the stick is erased.
+
+   <details><summary>Or make it yourself, on Debian or Ubuntu</summary>
+
    ```sh
    sudo apt install debootstrap squashfs-tools gdisk dosfstools mtools debian-archive-keyring
    sudo deploy/live/build-live.sh --write /dev/sdX
    ```
-   It takes about 15 minutes the first time. Use an 8 GB stick or bigger;
-   it asks before erasing it.
+   It takes about 15 minutes the first time, and asks before erasing the stick.
+   </details>
 2. **Start the box from the stick.** reely starts by itself. Everything you
    set up is saved on the stick.
 3. **Connect your phone.** On the TV, hold **OK** on the TV tile. Scan the

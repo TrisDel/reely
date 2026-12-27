@@ -6,6 +6,9 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 "reel".
 
 ## 0.56.0
+- The live USB stick is made on GitHub for every release and attached to
+  it as `reely-live-X.Y.Z.img.xz`, with its SHA-256. Write it with
+  balenaEtcher or Raspberry Pi Imager; no Linux computer is needed any more.
 - Signing in to Jellyfin works with the remote: the address, the name and
   the password are typed with the TV keyboard (or the phone's), as in
   Moments. A wrong password says so in plain words.
