@@ -50,7 +50,7 @@ FocusScope {
             id: serverField
             width: parent.width
             font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Address of Immich, for example 192.168.1.20:2283")
+            placeholderText: qsTr("Address of Immich, for example immich.local:2283")
             text: Moments.server
             inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
             onAccepted: emailField.forceActiveFocus()
