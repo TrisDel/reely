@@ -5,7 +5,8 @@ near-copies, people and albums. Its pictures are drawn on the fly.
 
     python3 tests/fake_immich.py [--port N] [--media FILE] [--old] [--known FILE]
 
-Sign in with test@example.org / reely. --old answers as Immich before 1.133
+Sign in with test@example.org / reely, or the API key "key-for-reely".
+--oauth-only answers like an Immich with password sign-in turned off. --old answers as Immich before 1.133
 did: buckets need size=MONTH, and a bucket is a list of assets.
 """
 import datetime
@@ -19,6 +20,8 @@ from urllib.parse import parse_qs, urlparse
 
 MEDIA = sys.argv[sys.argv.index("--media") + 1] if "--media" in sys.argv else None
 OLD = "--old" in sys.argv
+OAUTH_ONLY = "--oauth-only" in sys.argv
+API_KEY = "key-for-reely"
 # SHA-1s (hex) of files Immich has already, one a line: for bulk-upload-check.
 KNOWN = set(open(sys.argv[sys.argv.index("--known") + 1]).read().split()) if "--known" in sys.argv else set()
 TOKEN = "token-for-reely"
@@ -116,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     def signed_in(self):
-        if self.headers.get("Authorization") != "Bearer " + TOKEN:
+        if self.headers.get("Authorization") != "Bearer " + TOKEN and self.headers.get("x-api-key") != API_KEY:
             self.send({"message": "Authentication required"}, code=401)
             return False
         return True
@@ -125,6 +128,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/api/auth/login":
             b = self.body()
+            if OAUTH_ONLY:
+                return self.send({"message": "Password login has been disabled", "error": "Unauthorized", "statusCode": 401}, code=401)
             if b.get("email") == "test@example.org" and b.get("password") == "reely":
                 return self.send({"accessToken": TOKEN, "userId": "u1", "userEmail": b["email"], "name": "Sam"}, code=201)
             return self.send({"message": "Incorrect email or password"}, code=401)
@@ -144,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if not self.signed_in():
             return
+        if u.path == "/api/users/me":
+            return self.send({"id": "u1", "email": "test@example.org", "name": "Sam"})
         if u.path == "/api/timeline/buckets":
             if OLD and q.get("size") != "MONTH":
                 return self.send({"message": ["size must be one of DAY, MONTH"]}, code=400)

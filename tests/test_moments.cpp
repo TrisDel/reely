@@ -23,7 +23,7 @@ class TestMoments : public QObject
     QProcess m_immich;
     QString m_at;
 
-    void start(bool old, const QString &known = {})
+    void start(bool old, const QString &known = {}, bool oauthOnly = false)
     {
         m_immich.kill();
         m_immich.waitForFinished();
@@ -32,6 +32,8 @@ class TestMoments : public QObject
             args << QStringLiteral("--old");
         if (!known.isEmpty())
             args << QStringLiteral("--known") << known;
+        if (oauthOnly)
+            args << QStringLiteral("--oauth-only");
         m_immich.start(QStandardPaths::findExecutable("python3"), args);
         QVERIFY(m_immich.waitForReadyRead(10000));
         m_at = "127.0.0.1:" + QString::fromUtf8(m_immich.readLine().trimmed().split(' ').last());
@@ -290,12 +292,54 @@ private slots:
         qunsetenv("REEL_SHARE_FOLDER");
     }
 
-    // Typed without the port: Immich's own.
+    // An Immich with password sign-in off (OAuth only): Moments says to use
+    // an API key, and one works for everything, the pictures included.
+    void apiKey()
+    {
+        start(false, {}, true);
+        Moments m;
+        m.signOut();
+        QSignalSpy needsKey(&m, &Moments::needsKey), failed(&m, &Moments::signInFailed);
+        m.signIn(m_at, "test@example.org", "reely");
+        QTRY_COMPARE(needsKey.size(), 1);
+        QVERIFY(failed[0][0].toString().contains("API key"));
+        QVERIFY(!m.signedIn());
+
+        m.signInWithKey(m_at, "not-the-key");
+        QTRY_COMPARE(failed.size(), 2);
+        QVERIFY2(failed[1][0].toString().contains("doesn't know that API key"), qPrintable(failed[1][0].toString()));
+        QVERIFY(!m.signedIn());
+
+        m.signInWithKey(m_at, "  key-for-reely ");
+        QTRY_VERIFY(m.signedIn());
+        QCOMPARE(m.userName(), QStringLiteral("Sam"));
+        QCOMPARE(m.authHeader(), QStringLiteral("x-api-key: key-for-reely"));
+        QTRY_VERIFY_WITH_TIMEOUT(!m.busy() && m.count() > 500, 30000);
+        QCOMPARE(m.error(), QString());
+        QCOMPARE(m.people().size(), 2);
+        {
+            Moments again;                   // remembered after a restart
+            QVERIFY(again.signedIn());
+            QCOMPARE(again.authHeader(), QStringLiteral("x-api-key: key-for-reely"));
+        }
+        m.signOut();
+        QVERIFY(!m.signedIn());
+        start(false);
+    }
+
+    // What's tried for a typed address: a name on the internet on https
+    // first, an address at home on Immich's own port first.
     void address()
     {
+        using L = QStringList;
+        QCOMPARE(Moments::addressesFor("pics.example.app"), (L{"https://pics.example.app", "http://pics.example.app:2283"}));
+        QCOMPARE(Moments::addressesFor("10.0.0.5"), (L{"http://10.0.0.5:2283", "https://10.0.0.5"}));
+        QCOMPARE(Moments::addressesFor("immich.local"), (L{"http://immich.local:2283", "https://immich.local"}));
+        QCOMPARE(Moments::addressesFor("nas"), (L{"http://nas:2283", "https://nas"}));
+        QCOMPARE(Moments::addressesFor("10.0.0.5:2283/"), (L{"http://10.0.0.5:2283", "https://10.0.0.5:2283"}));
+        QCOMPARE(Moments::addressesFor("https://photos.example.org/"), (L{"https://photos.example.org"}));
+        QCOMPARE(Moments::addressesFor(" "), L{});
         Moments m;
-        m.signIn("photos.example", "a", "b");
-        QCOMPARE(m.server(), QStringLiteral("http://photos.example:2283"));
         m.signIn("https://photos.example.org/", "a", "b");
         QCOMPARE(m.server(), QStringLiteral("https://photos.example.org"));
     }

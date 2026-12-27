@@ -12,12 +12,14 @@ FocusScope {
     function open(f) {
         form = f
         if (f === "immich") immichForm.open({ server: Moments.server })
+        else if (f === "key") keyForm.open({ server: Moments.server })
         else folderForm.open({ share: Moments.folderShare })
     }
     StackView.onActivated: list.forceActiveFocus()
     Connections {
         target: Moments
-        function onAccountChanged() { if (root.form === "immich" && Moments.signedIn) { root.form = ""; list.forceActiveFocus() } }
+        function onNeedsKey() { if (root.form === "immich") root.open("key") }
+        function onAccountChanged() { if ((root.form === "immich" || root.form === "key") && Moments.signedIn) { root.form = ""; list.forceActiveFocus() } }
         function onFolderChanged() { if (root.form === "folder" && Moments.folderState === "connected") { root.form = ""; list.forceActiveFocus() } }
     }
 
@@ -63,15 +65,36 @@ FocusScope {
         visible: root.form === "immich"
         focus: visible
         title: qsTr("Connect Immich")
-        hint: qsTr("The address of your Immich, and the email address and password you sign in with. Typing is quickest with the phone app's keyboard. reely keeps a sign-in from Immich, not your password.")
+        hint: qsTr("The address is the one you open Immich with in a browser, or, better, its address in your home, like 192.168.1.20:2283: that one works even when the internet is down. Typing is quickest with the phone app's keyboard. reely keeps a sign-in from Immich, not your password.")
         fields: [
-            { key: "server", label: qsTr("Address of Immich"), placeholder: qsTr("for example immich.local:2283"), small: true },
+            { key: "server", label: qsTr("Address of Immich"), placeholder: qsTr("for example photos.example.org or 192.168.1.20:2283"), small: true },
             { key: "email", label: qsTr("Email address"), placeholder: qsTr("the one you sign in to Immich with"), small: true },
             { key: "password", label: qsTr("Password"), placeholder: "", secret: true }
         ]
         status: Moments.busy ? qsTr("Signing in…") : ""
         error: Moments.error
+        otherLabel: qsTr("Use an API key")
         onSubmitted: v => Moments.signIn(v.server, v.email, v.password)
+        onOther: root.open("key")
+        onCancelled: { root.form = ""; list.forceActiveFocus() }
+    }
+    TvForm {
+        id: keyForm
+        anchors.fill: parent
+        z: 2
+        visible: root.form === "key"
+        focus: visible
+        title: qsTr("Connect Immich with an API key")
+        hint: qsTr("For an Immich that signs in through OAuth or with a second step. Make the key in Immich: your picture at the top right, Account Settings, API Keys, New API Key. Name it reely and leave all permissions on (reely only reads; it never changes or deletes anything). Then type or paste it here, best with the phone app's keyboard. You can delete the key in Immich at any time.")
+        fields: [
+            { key: "server", label: qsTr("Address of Immich"), placeholder: qsTr("for example photos.example.org or 192.168.1.20:2283"), small: true },
+            { key: "key", label: qsTr("API key"), placeholder: qsTr("a long row of letters and digits"), secret: true }
+        ]
+        status: Moments.busy ? qsTr("Connecting…") : ""
+        error: Moments.error
+        otherLabel: qsTr("Use a password")
+        onSubmitted: v => Moments.signInWithKey(v.server, v.key)
+        onOther: root.open("immich")
         onCancelled: { root.form = ""; list.forceActiveFocus() }
     }
     TvForm {
