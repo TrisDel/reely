@@ -568,6 +568,32 @@ bool VideoHub::resolve(const QVariantMap &video, bool simple)
     });
 }
 
+void VideoHub::listen(const QVariantMap &video)
+{
+    const QString key = video.value(QStringLiteral("key")).toString(), app = video.value(QStringLiteral("app")).toString();
+    VideoSource *s = source(app);
+    const auto failed = [this, key](const QString &message) { QTimer::singleShot(0, this, [this, key, message] { emit soundFailed(key, message); }); };
+    if (!s)
+        return failed(tr("This app isn't there any more."));
+    const bool asked = s->resolve(video, false, [this, key, video, app, failed](const QVariantMap &streams, const QString &error) {
+        const QString url = streams.value(QStringLiteral("url")).toString();
+        if (!error.isEmpty() || url.isEmpty())
+            return failed(error.isEmpty() ? tr("There's nothing to listen to there.") : error);
+        // What the card says, unless the directory knows better.
+        const QVariantMap found = streams.value(QStringLiteral("sound")).toMap();
+        const auto pick = [&](const char *there, const char *here) {
+            const QString v = found.value(QLatin1String(there)).toString();
+            return v.isEmpty() ? video.value(QLatin1String(here)).toString() : v;
+        };
+        const QVariantMap track{{"kind", "track"}, {"outside", true}, {"key", key}, {"id", key}, {"url", url}, {"title", pick("title", "title")},
+                                {"artist", pick("sub", "channel")}, {"album", appName(app)}, {"artUrl", pick("art", "thumbUrl")},
+                                {"live", found.value(QStringLiteral("live"), video.value(QStringLiteral("live"))).toBool()}};
+        QTimer::singleShot(0, this, [this, key, track] { emit soundReady(key, track); });
+    });
+    if (!asked)
+        failed(tr("This app can't play that."));
+}
+
 // ---------------------------------------------------------------------------
 // Searching
 

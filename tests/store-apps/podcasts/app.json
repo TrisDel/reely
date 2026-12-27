@@ -1,0 +1,11 @@
+{
+  "id": "podcasts",
+  "name": "Podcasts",
+  "version": "1.0.0",
+  "reely": 7,
+  "about": "Listen on your TV",
+  "more": "Find any podcast and listen to it on your TV, with the newest episode first. What's popular comes from Apple's podcast charts; the episodes come straight from each podcast's own feed.",
+  "by": "reely",
+  "licence": "MIT",
+  "sites": ["itunes.apple.com", "rss.marketingtools.apple.com", "mzstatic.com"]
+}

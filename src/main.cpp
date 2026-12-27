@@ -33,6 +33,7 @@
 #include "ui/AppShelf.h"
 #include "search/FinderSources.h"
 #include "games/GameLibrary.h"
+#include "videos/Listening.h"
 #include "videos/PeerTubeSource.h"
 #include "videos/YouTubeSource.h"
 #include "player/TestTone.h"
@@ -191,6 +192,7 @@ int main(int argc, char *argv[])
     // What the apps can ask of reely.
     OutsideApp::setYouTube(new YouTubeSource([highlights] { return highlights->program(); }, videos));
     OutsideApp::setPeerTube(new PeerTubeSource(videos));
+    new Listening(videos);                  // radio and podcasts, for the apps
     // Apps from outside reely's own code: what's here already, and the store.
     auto *store = engine.singletonInstance<AppStore *>("Reely", "Store");
     store->setHub(videos);

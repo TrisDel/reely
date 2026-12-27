@@ -17,6 +17,7 @@ QtObject {
     readonly property real posterHeight: 330 * s
     readonly property real landscapeWidth: 400 * s
     readonly property real landscapeHeight: 225 * s
+    readonly property real squareSize: 260 * s
     readonly property real radius: 12 * s
     readonly property real focusScale: 1.08
 

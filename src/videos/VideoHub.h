@@ -105,6 +105,10 @@ public:
     // A video's streams, when its app finds them itself: streamResolved or
     // streamResolveFailed answers. false: ask yt-dlp (Highlights.resolve).
     Q_INVOKABLE bool resolve(const QVariantMap &video, bool simple = false);
+    // Something to listen to (a card with sound): soundReady with a track for
+    // the music player, {kind: "track", outside: true, url, title, artist,
+    // album, artUrl, live}, or soundFailed.
+    Q_INVOKABLE void listen(const QVariantMap &video);
 
     // For the web page.
     QVariantMap status() const;
@@ -125,6 +129,8 @@ signals:
     void pageLoaded(const QString &app, const QString &videoId, const QVariantMap &page, const QString &error);
     void playRequested(const QVariantMap &video);
     void streamResolved(const QString &watchUrl, const QVariantMap &streams);
+    void soundReady(const QString &key, const QVariantMap &track);
+    void soundFailed(const QString &key, const QString &message);
     void streamResolveFailed(const QString &watchUrl, const QString &message);
 
 private:

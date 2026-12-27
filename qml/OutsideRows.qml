@@ -50,7 +50,9 @@ FocusScope {
             required property var modelData
             readonly property int index: cards.currentIndex
             readonly property bool tall: modelData.videos[0].shape === "poster"
-            readonly property real cardHeight: tall ? Theme.posterHeight + 50 * Theme.s : Theme.landscapeHeight + 84 * Theme.s
+            readonly property bool square: modelData.videos[0].shape === "square"
+            readonly property real cardWidth: tall ? Theme.posterWidth : square ? Theme.squareSize : Theme.landscapeWidth
+            readonly property real cardHeight: tall ? Theme.posterHeight + 50 * Theme.s : square ? Theme.squareSize + 84 * Theme.s : Theme.landscapeHeight + 84 * Theme.s
             function goTo(i) { cards.currentIndex = i; cards.positionViewAtIndex(i, ListView.Beginning) }
             focus: ListView.isCurrentItem
             width: list.width
@@ -76,7 +78,7 @@ FocusScope {
                 keyNavigationEnabled: true
                 highlightRangeMode: ListView.StrictlyEnforceRange
                 preferredHighlightBegin: Theme.margin
-                preferredHighlightEnd: Theme.margin + (shelf.tall ? Theme.posterWidth : Theme.landscapeWidth)
+                preferredHighlightEnd: Theme.margin + shelf.cardWidth
                 highlightMoveDuration: Theme.normal
                 highlightMoveVelocity: -1
                 cacheBuffer: 1600 * Theme.s
@@ -85,7 +87,7 @@ FocusScope {
                     id: cell
                     required property var modelData
                     readonly property bool on: cards.activeFocus && ListView.isCurrentItem
-                    width: shelf.tall ? Theme.posterWidth : Theme.landscapeWidth
+                    width: shelf.cardWidth
                     height: cards.height
                     z: on ? 2 : 0
                     Loader {

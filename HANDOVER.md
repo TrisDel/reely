@@ -570,9 +570,12 @@ suite is the safety net — run it before every image build.
 - "reely": 6 (0.47.0): pages to read. article() cards, Page.read blocks,
   qml/ReadView.qml, and Wiki Reader in the store. The store's check knows an
   app to read needs open and not play.
+- "reely": 7 (0.48.0): sound and album cards, radio.* and podcasts.* through
+  src/videos/Listening (Radio Browser, Apple's search, feeds read by reely).
+  Radio and Podcasts are in the store. tests/fake_listening.py is the same in
+  both repos.
 - Being built, one at a time, each released before the next (the owner said to
-  go on without waiting for him): sound without a picture (radio, podcasts),
-  settings for each app, apps with their own screen together with the
+  go on without waiting for him): settings for each app, apps with their own screen together with the
   controller, short messages over what plays, maps and charts, voice for apps,
   the phone as a second screen, home devices with permission, and signing in
   (last, without API keys).

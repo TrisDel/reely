@@ -75,7 +75,17 @@ ApplicationWindow {
     }
 
     function playVideo(video, fromStart) {
-        player.playVideo(video, fromStart ? 0 : Videos.position(video.key))
+        if (video.sound) listenTo(video)
+        else player.playVideo(video, fromStart ? 0 : Videos.position(video.key))
+    }
+    // Radio, a podcast: in the music player, with its own screen.
+    property string listening: ""
+    property var soundCard: ({})          // what plays, to remember how far it got
+    function listenTo(video) {
+        listening = video.key
+        soundCard = video
+        toast.show(video.live ? qsTr("Tuning in to %1…").arg(video.title) : qsTr("Getting %1…").arg(video.title))
+        Videos.listen(video)
     }
 
     // OK on a video: some have a page of their own first.
@@ -175,6 +185,17 @@ ApplicationWindow {
                 kind: "artist", id: item.artistId, title: item.albumArtist || item.artist } }) })
         if (page.objectName === "musicNow") actions.push({ label: qsTr("Stop the music"), run: () => Music.stop() })
         if (actions.length > 0) actionMenu.open(item.title, actions)
+    }
+    // How far a podcast got, so it goes on there next time.
+    Connections {
+        target: Music
+        property real saved: 0
+        function onPositionChanged() {
+            const t = Music.track
+            if (!t.outside || t.live || t.key !== win.soundCard.key || Math.abs(Music.position - saved) < 10) return
+            saved = Music.position
+            Videos.savePosition(win.soundCard, Music.position, Music.duration)
+        }
     }
     Connections {
         target: Music
@@ -1028,6 +1049,19 @@ ApplicationWindow {
     Connections {
         target: Videos
         function onStreamResolveFailed(watchUrl, message) { toast.show(message) }
+        function onSoundReady(key, track) {
+            if (key !== win.listening) return
+            win.listening = ""
+            const t = Object.assign({}, track)
+            if (!t.live) t.start = Videos.position(key)
+            Music.play([t])
+            win.openMusicNow()
+        }
+        function onSoundFailed(key, message) {
+            if (key !== win.listening) return
+            win.listening = ""
+            toast.show(message)
+        }
         // Play pressed on the phone page: here, now (what plays stops first).
         function onPlayRequested(video) {
             win.lastActivity = Date.now()

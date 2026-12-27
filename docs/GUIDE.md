@@ -351,6 +351,16 @@ at most 300 blocks and 120000 characters, and a link only when the app can
 `open`. `qml/ReadView.qml` shows them; `OutsidePageView` uses it when a page has
 something to read.
 
+Since 0.48.0 (`"reely": 7`) an app can give things to listen to: `sound()`
+cards play in the music player (`VideoHub::listen`, then `Music.play`), and
+`album()` cards are square and open a page. Radio stations and podcasts are on
+too many sites to name, so `src/videos/Listening` asks Radio Browser and
+Apple's podcast search and reads the feeds itself. Play answers `{radio: id}`
+or `{podcast: id}`, and reely looks up the address again, so an app can't make
+it play anything else. Addresses of the home network are refused. Pictures
+that Listening handed out may be shown by the app that asked. A track from an
+app is marked `outside`, so the music server's sign-in isn't sent with it.
+
 reely takes only the fields it knows from an answer, and only `https`
 addresses of the app's own websites. `tests/test_outside.cpp` tries every way
 out that we could think of; a release isn't made without it.
