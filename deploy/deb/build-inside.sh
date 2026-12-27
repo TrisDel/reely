@@ -58,6 +58,7 @@ sed -i -e 's#^BIN=${REEL_BIN:-/usr/local/bin/reely}#BIN=${REEL_BIN:-/usr/bin/ree
        -e 's#^GAMES_HELPER=.*#GAMES_HELPER=${REEL_GAMES_HELPER:-/usr/libexec/reely/reely-games-helper}#' \
        -e 's#^GAMEPAD_HELPER=.*#GAMEPAD_HELPER=${REEL_GAMEPAD_HELPER:-/usr/libexec/reely/reely-gamepad-helper}#' \
        -e 's#^UPDATE_HELPER=.*#UPDATE_HELPER=${REEL_UPDATE_HELPER:-/usr/libexec/reely/reely-update-helper}#' \
+       -e 's#^SHARE_HELPER=.*#SHARE_HELPER=${REEL_SHARE_HELPER:-/usr/libexec/reely/reely-share-helper}#' \
        -e 's#^UPDATE_HINT=.*#UPDATE_HINT=${REEL_UPDATE_HINT:-on the TV (Update tile), the phone or the web page}#' \
        -e 's#^SPLASH_THEME=.*#SPLASH_THEME=${REEL_SPLASH_THEME:-/usr/share/reely/plymouth}#' \
        "$P/usr/sbin/reely-setup"
@@ -74,6 +75,7 @@ done
 install -D -m 0755 "$SRC/deploy/reely-games-helper" "$P/usr/libexec/reely/reely-games-helper"
 install -D -m 0755 "$SRC/deploy/reely-gamepad-helper" "$P/usr/libexec/reely/reely-gamepad-helper"
 install -D -m 0755 "$SRC/deploy/reely-update-helper" "$P/usr/libexec/reely/reely-update-helper"
+install -D -m 0755 "$SRC/deploy/reely-share-helper" "$P/usr/libexec/reely/reely-share-helper"
 install -D -m 0755 "$SRC/deploy/reely-voice" "$P/usr/libexec/reely/reely-voice"
 # Updates: reely's signed repository (its key, and the source apt reads).
 install -D -m 0644 "$SRC/deploy/apt/reely-archive-keyring.gpg" "$P/usr/share/keyrings/reely-archive-keyring.gpg"
@@ -101,7 +103,7 @@ Installed-Size: $(du -sk "$P" | cut -f1)
 Depends: $SHLIBS, cage, qt6-wayland, qml6-module-qtquick, qml6-module-qtquick-controls,
  qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtquick-effects,
  qml6-module-qtqml-workerscript, qml6-module-qtqml, qml6-module-qtqml-models,
- wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, openssl, passwd, adduser, ethtool, bluez
+ wlr-randr, fonts-inter, python3, wget, unzip, ca-certificates, openssl, passwd, adduser, ethtool, bluez, cifs-utils
 Recommends: intel-media-va-driver-non-free | intel-media-va-driver | mesa-va-drivers, vainfo,
  firmware-sof-signed, plymouth, plymouth-label, firmware-realtek, firmware-iwlwifi
 Suggests: retroarch, libretro-nestopia, libretro-snes9x, libretro-genesisplusgx,

@@ -3,7 +3,7 @@
 and videos at home (Utrecht), a trip to Lake Garda, a day at the beach, some
 near-copies, people and albums. Its pictures are drawn on the fly.
 
-    python3 tests/fake_immich.py [--port N] [--media FILE] [--old]
+    python3 tests/fake_immich.py [--port N] [--media FILE] [--old] [--known FILE]
 
 Sign in with test@example.org / reely. --old answers as Immich before 1.133
 did: buckets need size=MONTH, and a bucket is a list of assets.
@@ -19,6 +19,8 @@ from urllib.parse import parse_qs, urlparse
 
 MEDIA = sys.argv[sys.argv.index("--media") + 1] if "--media" in sys.argv else None
 OLD = "--old" in sys.argv
+# SHA-1s (hex) of files Immich has already, one a line: for bulk-upload-check.
+KNOWN = set(open(sys.argv[sys.argv.index("--known") + 1]).read().split()) if "--known" in sys.argv else set()
 TOKEN = "token-for-reely"
 random.seed(7)
 
@@ -128,6 +130,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"message": "Incorrect email or password"}, code=401)
         if not self.signed_in():
             return
+        if u.path == "/api/assets/bulk-upload-check":
+            return self.send({"results": [{"id": a["id"], "action": "reject", "reason": "duplicate", "assetId": uid(1)} if a["checksum"] in KNOWN
+                                          else {"id": a["id"], "action": "accept"} for a in self.body().get("assets", [])]})
         if u.path == "/api/search/metadata":
             person = (self.body().get("personIds") or [""])[0]
             items = [{"id": a["id"]} for a in ASSETS if person in a["people"]]

@@ -18,6 +18,14 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
   under Settings. Archived, hidden, locked and deleted photos are never shown.
 - You sign in to Immich once with your email address and password. reely keeps
   the sign-in that Immich gives back, not your password.
+- Moments can also show the photos and videos in a shared folder on your NAS,
+  with Immich or without it. reely reads when and where each was taken from
+  the file itself, and makes the small pictures once. The same photo twice in
+  the folder, also in another size, is shown once. With Immich connected too,
+  what Immich has already is left out. reely only reads the folder: it never
+  changes or removes anything there.
+- Moments on the screensaver: your own photos instead of Apple's films, with
+  where and when each was taken. Turn it on under Moments' Settings.
 
 ## 0.51.0
 - Apps from the store can show a short message over whatever is on, also over

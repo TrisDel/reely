@@ -1,6 +1,7 @@
 #include "MomentsImages.h"
 
 #include "Moments.h"
+#include "MomentsFolder.h"
 
 #include <QDir>
 #include <QFile>
@@ -17,9 +18,15 @@ class Response : public QQuickImageResponse
 public:
     Response(const QString &id, const QSize &size) : m_size(size)
     {
-        static const QRegularExpression ok(QStringLiteral("^(person:)?[0-9a-fA-F-]{1,64}/(thumbnail|preview)$"));
+        static const QRegularExpression ok(QStringLiteral("^(person:|nas:)?[0-9a-fA-F-]{1,64}/(thumbnail|preview)$"));
         if (!ok.match(id).hasMatch()) {
             QThreadPool::globalInstance()->start([this] { finish({}); });
+            return;
+        }
+        // From the shared folder: made when it was read.
+        if (id.startsWith(QLatin1String("nas:"))) {
+            m_file = MomentsFolder::pictureFile(id.mid(4).section(QLatin1Char('/'), 0, 0), id.endsWith(QLatin1String("/preview")));
+            QThreadPool::globalInstance()->start([this] { finish(read(QFile::encodeName(m_file))); });
             return;
         }
         m_file = MomentsImages::cacheFolder() + QLatin1Char('/') + QString(id).replace(QLatin1Char('/'), QLatin1Char('_')).replace(QLatin1Char(':'), QLatin1Char('-'));

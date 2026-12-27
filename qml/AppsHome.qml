@@ -66,7 +66,7 @@ FocusScope {
              : key === "apps" ? (Shelf.all.some(a => a.on && (a.update || a.pulled)) ? qsTr("One of your apps needs your attention") : qsTr("Add, remove or move apps"))
              : key === "weather" ? (Weather.forecast.temp !== undefined
                    ? Weather.places[Weather.index].name + " · " + Weather.forecast.temp + "°" : qsTr("Now and the coming days"))
-             : key === "moments" ? (Moments.signedIn ? qsTr("%1 photos and videos").arg(Moments.count.toLocaleString(Qt.locale("en_GB"), "f", 0)) : qsTr("Your photos and videos, from Immich"))
+             : key === "moments" ? (Moments.ready ? qsTr("%1 photos and videos").arg(Moments.count.toLocaleString(Qt.locale("en_GB"), "f", 0)) : qsTr("Your own photos and videos"))
              : key === "update" ? updateStatus : key === "games" ? gamesStatus
              : appNote(key) || Videos.about(key).about || qsTr("Search and see what's new")
     }

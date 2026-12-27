@@ -24,9 +24,9 @@ FocusScope {
         }
         return out
     }
-    readonly property var buttons: Moments.signedIn
+    readonly property var buttons: Moments.ready
         ? [{ key: "refresh", label: Moments.busy ? qsTr("Looking for new ones…") : qsTr("Look for new ones") }, { key: "settings", label: qsTr("Settings") }]
-        : [{ key: "settings", label: qsTr("Connect Immich") }]
+        : [{ key: "settings", label: qsTr("Connect your photos") }]
 
     StackView.onActivated: (list.count > 0 ? list : bar).forceActiveFocus()
 
@@ -42,7 +42,7 @@ FocusScope {
     }
     Text {
         anchors { left: heading.right; leftMargin: 30 * Theme.s; baseline: heading.baseline }
-        visible: Moments.signedIn
+        visible: Moments.ready
         text: Moments.error || qsTr("%1 photos and videos").arg(Moments.count.toLocaleString(Qt.locale("en_GB"), "f", 0))
         color: Moments.error ? "#e5534b" : Theme.textDim
         font.pixelSize: 26 * Theme.s
@@ -69,7 +69,7 @@ FocusScope {
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Down && list.count > 0) { list.currentIndex = 0; list.forceActiveFocus() }
             else if (Theme.isSelect(event.key)) {
-                if (root.buttons[currentIndex].key === "refresh") Moments.refresh()
+                if (root.buttons[currentIndex].key === "refresh") { Moments.refresh(); Moments.readFolder() }
                 else root.openSettings()
             } else return
             event.accepted = true
@@ -78,7 +78,7 @@ FocusScope {
 
     // Not connected yet.
     Column {
-        visible: !Moments.signedIn
+        visible: !Moments.ready
         anchors.centerIn: parent
         width: 1100 * Theme.s
         spacing: 20 * Theme.s
@@ -89,14 +89,14 @@ FocusScope {
         }
         Text {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-            text: qsTr("Moments shows what's in your Immich: days, trips, people and albums, with similar photos shown once. Choose Connect Immich to sign in.")
+            text: qsTr("Moments shows the photos and videos in your Immich, in a shared folder on your NAS, or both: days, trips, people and albums, each photo once. Choose Connect your photos to start.")
             color: Theme.textDim; font.pixelSize: 30 * Theme.s; lineHeight: 1.3
         }
     }
     Text {
-        visible: Moments.signedIn && list.count === 0
+        visible: Moments.ready && list.count === 0
         anchors.centerIn: parent
-        text: Moments.busy ? qsTr("Reading your timeline. The first time takes a minute…") : qsTr("Nothing here yet")
+        text: Moments.busy ? qsTr("Reading your timeline. The first time takes a minute…") : Moments.folderProgress || qsTr("Nothing here yet")
         color: Theme.text; font.pixelSize: 34 * Theme.s; font.weight: Font.DemiBold
     }
 

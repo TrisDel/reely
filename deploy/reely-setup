@@ -24,6 +24,8 @@ UNIT_TEMPLATE=${REEL_UNIT_TEMPLATE:-$(dirname "$0")/reely.service}
 GAMES_HELPER=${REEL_GAMES_HELPER:-$(dirname "$0")/reely-games-helper}
 GAMEPAD_HELPER=${REEL_GAMEPAD_HELPER:-$(dirname "$0")/reely-gamepad-helper}
 GAMES_STATE=${REEL_GAMES_STATE:-/var/lib/reely-games}
+SHARE_HELPER=${REEL_SHARE_HELPER:-$(dirname "$0")/reely-share-helper}
+SHARE_STATE=${REEL_SHARE_STATE:-/var/lib/reely-share}
 UPDATE_HELPER=${REEL_UPDATE_HELPER:-$(dirname "$0")/reely-update-helper}
 UPDATE_STATE=${REEL_UPDATE_STATE:-/var/lib/reely-update}
 UPDATE_HINT=${REEL_UPDATE_HINT:-}
@@ -141,6 +143,43 @@ GAMESUNIT
     ok "Games can be set up from the TV or the phone"
 else
     warn "no Games installer ($GAMES_HELPER): Games can't be set up from the TV"
+fi
+
+# The shared folder for Moments: reely asks for one to be connected (or
+# forgotten) in an inbox of its own; the helper mounts it read-only, as root.
+if [ -x "$SHARE_HELPER" ]; then
+    install -d -m 0755 -o root -g root "$SHARE_STATE"
+    install -d -m 0700 -o "$USER_NAME" -g "$USER_NAME" "$SHARE_STATE/inbox"
+    cat > "$UNIT_DIR/reely-share.service" <<SHAREUNIT
+# Written by reely-setup. Connects the shared folder that Moments reads, when
+# reely asks: one folder, read-only.
+[Unit]
+Description=reely: connect a shared folder for Moments
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$SHARE_HELPER
+TimeoutStartSec=3min
+SHAREUNIT
+    cat > "$UNIT_DIR/reely-share.path" <<SHAREUNIT
+# Written by reely-setup: starts reely-share.service when reely asks.
+[Unit]
+Description=reely: wait for shared-folder requests
+
+[Path]
+PathExists=$SHARE_STATE/inbox/request
+Unit=reely-share.service
+
+[Install]
+WantedBy=paths.target
+SHAREUNIT
+    chmod 0644 "$UNIT_DIR/reely-share.service" "$UNIT_DIR/reely-share.path"
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable reely-share.path
+    in_chroot || systemctl start reely-share.path || true
+    ok "Moments can read a shared folder on the NAS"
 fi
 
 # Updates: reely (a plain user) asks the updater to look for updates or
