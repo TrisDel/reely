@@ -375,6 +375,12 @@ app's sites, up to 600, on a sheet of 1920 × 1080) and sends it every key,
 one at a time. `after` in a scene asks `tick` later. An app with no `sites`
 runs without `--allow-net`, so it has no network at all.
 
+Since 0.51.0 (`"reely": 10`) an app with `"watch": N` in `app.json` is
+asked `watch()` every N minutes by `VideoHub::lookForNotes`, but only when
+it's on the home screen and "Short messages over what plays" is on in its
+settings (`videos/notes/ID` in reely.conf). Each message id is shown once
+(`videos/notesSeen/ID`), at most three an hour, in `qml/NoteBanner.qml`.
+
 reely takes only the fields it knows from an answer, and only `https`
 addresses of the app's own websites. `tests/test_outside.cpp` tries every way
 out that we could think of; a release isn't made without it.

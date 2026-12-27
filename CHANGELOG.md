@@ -5,6 +5,16 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.51.0
+- Apps from the store can show a short message over whatever is on, also over
+  a film, for news that's worth an interruption. It sits at the top right for
+  a few seconds. An app only does this once you turn on "Short messages over
+  what plays" under its Settings, and never more than three times an hour.
+  There are no messages over the screensaver.
+- A new app in the store: **Launches**, with the next rocket launches all over
+  the world. With its messages on, it tells you about half an hour before one
+  that's ready lifts off.
+
 ## 0.50.0
 - Apps from the store can have a screen of their own now, for games, clocks
   and boards. The app draws the whole screen and gets every key, from the

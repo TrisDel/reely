@@ -104,6 +104,12 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
     // Without any: a game or a clock, from "reely": 9 on.
     if ((a->m_sites.isEmpty() && o.value(QStringLiteral("reely")).toInt() < 9) || a->m_sites.size() > 10)
         return no(QStringLiteral("app.json: sites has to name one to ten websites"));
+    // Short messages: how often it looks, in minutes.
+    if (const QJsonValue w = o.value(QStringLiteral("watch")); !w.isUndefined()) {
+        if (!w.isDouble() || w.toInt() < 5 || w.toInt() > 1440)
+            return no(QStringLiteral("app.json: watch is how often it looks, in minutes: 5 to 1440"));
+        a->m_watchEvery = w.toInt();
+    }
     // Its settings: what it may ask people, each with what's chosen at first.
     const QJsonValue wanted = o.value(QStringLiteral("settings"));
     if (!wanted.isUndefined() && !(wanted.isArray() && wanted.toArray().size() <= kSettings))
@@ -296,7 +302,7 @@ void OutsideApp::remember(const QString &key, const QJsonValue &value, std::func
 QVariantMap OutsideApp::about() const
 {
     return {{"key", m_id}, {"name", m_name}, {"about", m_about}, {"more", m_more}, {"by", m_by}, {"version", m_version}, {"sites", m_sites}, {"follow", m_follow},
-            {"search", m_runner && m_runner->can().contains(QStringLiteral("search"))},
+            {"search", m_runner && m_runner->can().contains(QStringLiteral("search"))}, {"watch", m_watchEvery},
             {"icon", m_folder.startsWith(QLatin1Char(':')) ? QStringLiteral("qrc") + m_folder + QStringLiteral("/icon.png")
                                                           : QUrl::fromLocalFile(m_folder + QStringLiteral("/icon.png")).toString()}};
 }
@@ -550,6 +556,26 @@ QVariantMap OutsideApp::scene(const QJsonValue &v) const
     return {{"background", colour(v[QStringLiteral("background")], QStringLiteral("#0b0c0f"))}, {"shapes", shapes},
             {"after", v[QStringLiteral("after")].isDouble() ? int(number(v[QStringLiteral("after")], 100, 600000)) : 0},
             {"say", text(v[QStringLiteral("say")], 200)}, {"done", v[QStringLiteral("done")].toBool()}};
+}
+
+QVariantList OutsideApp::notes(const QJsonValue &v) const
+{
+    QVariantList out;
+    for (const QJsonValue &n : v.toArray()) {
+        const QString id = n[QStringLiteral("id")].toString(), words = text(n[QStringLiteral("text")], 140);
+        if (id.isEmpty() || id.size() > 200 || words.isEmpty() || out.size() >= 5)
+            continue;
+        out << QVariantMap{{"id", id}, {"text", words}, {"sub", text(n[QStringLiteral("sub")], 140)}, {"art", standIn(address(n[QStringLiteral("art")]))}};
+    }
+    return out;
+}
+
+void OutsideApp::watch(Reply reply)
+{
+    // Asked also before it ran once: what it can is only known after that.
+    if (!m_watchEvery)
+        return reply({}, {});
+    m_runner->ask(QStringLiteral("watch"), {}, [this, reply](const QJsonValue &a, const QString &error) { reply(notes(a), silent(error)); });
 }
 
 void OutsideApp::screen(const QString &what, const QString &of, PageReply reply)

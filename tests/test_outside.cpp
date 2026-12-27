@@ -78,7 +78,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':10,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':11,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -343,7 +343,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':10,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':11,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -643,6 +643,50 @@ private slots:
         QVERIFY(!made(none, "x", &why));
         none.replace("\"reely\":1", "\"reely\":9");
         QVERIFY2(made(none, "x", &why), qPrintable(why));
+    }
+
+    // Short messages ("reely": 10): only when allowed, each once, 3 an hour.
+    void notes()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        QByteArray about = kGood;
+        about.replace("\"reely\":1", "\"reely\":10");
+        about.chop(1);
+        about += ",\"watch\":5}";
+        const QByteArray code = "import { app } from \"reely\"; let n = 0; app({ home: () => [], watch: () => { n++; return ["
+                                "{ id: \"same\", text: \"Lifts off in 10 minutes\", sub: \"Flight \" + n, art: \"https://archive.org/1.jpg\" },"
+                                "{ id: \"x\" + n, text: \"New \" + n }, { id: \"y\" + n, text: \"Other \" + n }, { text: \"no id\" }, { id: \"z\", text: \"\" }]; } });";
+        auto made1 = made(about, code);
+        QVERIFY(made1);
+        OutsideApp *a = made1.release();
+        QCOMPARE(a->watchEvery(), 5);
+        VideoHub hub;
+        hub.addSource(a);
+        hub.setAppOn("harbour", true);
+        QSettings().remove("videos/notesSeen/harbour");
+        QSignalSpy note(&hub, &VideoHub::note);
+        hub.setNotesAllowed("harbour", false);
+        hub.lookForNotes();
+        QTest::qWait(3000);
+        QCOMPARE(note.size(), 0);                                   // not allowed: not even asked
+        hub.setNotesAllowed("harbour", true);
+        hub.lookForNotes();
+        QTRY_COMPARE_WITH_TIMEOUT(note.size(), 3, 30000);
+        const QVariantMap first = note[0][1].toMap();
+        QCOMPARE(first["text"].toString(), QStringLiteral("Lifts off in 10 minutes"));
+        QCOMPARE(first["name"].toString(), QStringLiteral("Harbour TV"));
+        QCOMPARE(first["art"].toString(), QStringLiteral("https://archive.org/1.jpg"));
+        hub.lookForNotes();                                         // not again so soon
+        QTest::qWait(1000);
+        QCOMPARE(note.size(), 3);
+        QByteArray quick = about;
+        quick.replace("\"watch\":5", "\"watch\":1");
+        QString why;
+        QVERIFY(!made(quick, code, &why));
+        QVERIFY(why.contains("watch"));
+        hub.forget("harbour");
+        QVERIFY(!hub.notesAllowed("harbour"));
     }
 
     // Settings ("reely": 8): what app.json declares, checked; what's chosen,

@@ -69,6 +69,10 @@ VideoHub::VideoHub(QObject *parent)
     m_added = QSettings().value(QStringLiteral("videos/added")).toStringList();
     load();
     loadFeeds();
+    m_watch = new QTimer(this);
+    m_watch->setInterval(60 * 1000);
+    connect(m_watch, &QTimer::timeout, this, &VideoHub::lookForNotes);
+    m_watch->start();
 #ifdef REEL_WEB
     WebServer::setVideos(this);
     connect(this, &QObject::destroyed, [] { WebServer::setVideos(nullptr); });
@@ -197,6 +201,51 @@ bool VideoHub::setSetting(const QString &app, const QString &id, const QVariant 
     return true;
 }
 
+bool VideoHub::notesAllowed(const QString &app) const
+{
+    return QSettings().value(QStringLiteral("videos/notes/") + app, false).toBool();
+}
+
+void VideoHub::setNotesAllowed(const QString &app, bool on)
+{
+    QSettings().setValue(QStringLiteral("videos/notes/") + app, on);
+    emit settingsChanged(app);
+}
+
+void VideoHub::lookForNotes()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (const QString &app : std::as_const(m_added)) {
+        VideoSource *s = source(app);
+        if (!s || s->watchEvery() <= 0 || !notesAllowed(app) || now - m_looked.value(app, 0) < s->watchEvery() * 60000LL - 5000)
+            continue;
+        m_looked.insert(app, now);
+        s->watch([this, app](const QVariantList &notes, const QString &) {
+            QSettings settings;
+            const QString seenKey = QStringLiteral("videos/notesSeen/") + app;
+            QStringList seen = settings.value(seenKey).toStringList();
+            QList<qint64> &shown = m_shown[app];
+            const qint64 at = QDateTime::currentMSecsSinceEpoch();
+            shown.removeIf([at](qint64 t) { return at - t > 3600 * 1000; });
+            for (const QVariant &v : notes) {
+                QVariantMap n = v.toMap();
+                const QString id = n.value(QStringLiteral("id")).toString();
+                if (seen.contains(id) || shown.size() >= 3 || !m_added.contains(app))
+                    continue;
+                seen.append(id);
+                shown.append(at);
+                const QVariantMap about = this->about(app);
+                n.insert(QStringLiteral("name"), about.value(QStringLiteral("name")));
+                n.insert(QStringLiteral("icon"), about.value(QStringLiteral("icon")));
+                emit note(app, n);
+            }
+            while (seen.size() > 200)
+                seen.removeFirst();
+            settings.setValue(seenKey, seen);
+        });
+    }
+}
+
 QVariantMap VideoHub::kept(const QString &app) const
 {
     const auto mine = [&](const QVariant &v) { return v.toMap().value(QStringLiteral("app")) == app; };
@@ -217,6 +266,8 @@ void VideoHub::forget(const QString &app)
     m_known.removeIf([&](const auto &it) { return mine(it.value()); });
     m_feeds.removeIf([&](const auto &it) { return it.key().startsWith(app + QLatin1Char(':')); });
     m_homes.remove(app);
+    QSettings().remove(QStringLiteral("videos/notes/") + app);
+    QSettings().remove(QStringLiteral("videos/notesSeen/") + app);
     if (std::any_of(m_results.cbegin(), m_results.cend(), mine)) {
         m_results.clear();
         m_searchText.clear();
