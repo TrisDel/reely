@@ -1,6 +1,8 @@
 #include "Moments.h"
 
 #include <QHostAddress>
+#include <functional>
+#include <memory>
 #include "MomentsFolder.h"
 
 #include <QThread>
@@ -746,9 +748,14 @@ void Moments::rebuild()
 // ---------------------------------------------------------------------------
 // A set of them
 
-QVariantMap Moments::grouped(const QString &title, const QString &sub, QList<QJsonObject> items, bool byMonth) const
+QVariantMap Moments::grouped(const QString &title, const QString &sub, QList<QJsonObject> items, bool byMonth, bool newestFirst) const
 {
-    std::sort(items.begin(), items.end(), [](const QJsonObject &a, const QJsonObject &b) { return a.value(QStringLiteral("at")).toDouble() < b.value(QStringLiteral("at")).toDouble(); });
+    // A day, a trip or an album reads as a story, from the start; a person's
+    // photos start with the newest, like the timeline.
+    std::sort(items.begin(), items.end(), [newestFirst](const QJsonObject &a, const QJsonObject &b) {
+        const double x = a.value(QStringLiteral("at")).toDouble(), y = b.value(QStringLiteral("at")).toDouble();
+        return newestFirst ? x > y : x < y;
+    });
     QVariantList days, all;
     QDate current;
     QList<QJsonObject> day;
@@ -816,10 +823,16 @@ void Moments::list(const QString &kind, const QString &key)
         for (const QJsonObject &a : std::as_const(m_all))
             if (want.contains(a.value(QStringLiteral("id")).toString()) && shown(a))
                 found << a;
-        emit listReady(kind, key, grouped(title, {}, found, true));
+        emit listReady(kind, key, grouped(title, {}, found, true, kind == QLatin1String("person")));
     };
     if (kind == QLatin1String("album")) {
-        json(QStringLiteral("GET"), QStringLiteral("/api/albums/") + key, {}, [fromIds](const QJsonValue &v, int) {
+        QString name;
+        for (const QVariant &a : std::as_const(m_albums))
+            if (a.toMap().value(QStringLiteral("id")) == key)
+                name = a.toMap().value(QStringLiteral("title")).toString();
+        json(QStringLiteral("GET"), QStringLiteral("/api/albums/") + key, {}, [this, kind, key, fromIds, name](const QJsonValue &v, int status) {
+            if (status != 200)
+                return emit listReady(kind, key, unreachable(name, status));
             QStringList ids;
             for (const QJsonValue &a : v[QStringLiteral("assets")].toArray())
                 ids << a[QStringLiteral("id")].toString();
@@ -830,13 +843,38 @@ void Moments::list(const QString &kind, const QString &key)
         for (const QVariant &p : std::as_const(m_people))
             if (p.toMap().value(QStringLiteral("id")) == key)
                 name = p.toMap().value(QStringLiteral("title")).toString();
-        json(QStringLiteral("POST"), QStringLiteral("/api/search/metadata"), {{"personIds", QJsonArray{key}}, {"size", 1000}}, [fromIds, name](const QJsonValue &v, int) {
-            QStringList ids;
-            for (const QJsonValue &a : v[QStringLiteral("assets")][QStringLiteral("items")].toArray())
-                ids << a[QStringLiteral("id")].toString();
-            fromIds(ids, name);
-        });
+        // Immich answers a page at a time: all pages, up to 20,000 photos.
+        auto ids = std::make_shared<QStringList>();
+        auto page = std::make_shared<std::function<void(int)>>();
+        *page = [this, kind, ids, page, fromIds, name, key](int n) {
+            json(QStringLiteral("POST"), QStringLiteral("/api/search/metadata"), {{"personIds", QJsonArray{key}}, {"size", 1000}, {"page", n}},
+                 [this, kind, key, ids, page, fromIds, name, n](const QJsonValue &v, int status) {
+                if (status != 200) {
+                    *page = nullptr;
+                    return emit listReady(kind, key, unreachable(name, status));
+                }
+                const QJsonValue found = v[QStringLiteral("assets")];
+                for (const QJsonValue &a : found[QStringLiteral("items")].toArray())
+                    *ids << a[QStringLiteral("id")].toString();
+                const QJsonValue next = found[QStringLiteral("nextPage")];
+                if (!next.isNull() && !next.isUndefined() && n < 20) {
+                    (*page)(n + 1);
+                } else {
+                    fromIds(*ids, name);
+                    *page = nullptr;        // lets go of itself
+                }
+            });
+        };
+        (*page)(1);
     }
+}
+
+// A person or an album when Immich can't be asked: say so, instead of an empty page.
+QVariantMap Moments::unreachable(const QString &title, int status) const
+{
+    const QString why = status < 0 ? tr("Immich didn't answer, so these can't be shown now. They will be when it's back.")
+                                   : tr("Immich didn't give these (%1). Try again in a moment.").arg(status);
+    return {{"title", title}, {"sub", why}, {"days", QVariantList()}, {"items", QVariantList()}};
 }
 
 void Moments::details(const QString &id)

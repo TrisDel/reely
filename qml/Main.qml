@@ -1234,6 +1234,7 @@ ApplicationWindow {
     }
 
     VoicePill { id: voicePill; z: 210 }
+    VolumeBadge { z: 212 }
 
     // Short messages from apps, over whatever is on (not over the screensaver).
     NoteBanner { id: noteBanner }

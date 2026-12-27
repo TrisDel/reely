@@ -28,7 +28,7 @@ FocusScope {
         return out
     }
     property int column: 0
-    readonly property var buttons: [{ key: "show", label: qsTr("Play as a slideshow") }]
+    readonly property var buttons: (set.items || []).length === 0 ? [] : [{ key: "show", label: qsTr("Play as a slideshow") }]
         .concat((set.items || []).some(a => a.video) ? [{ key: "videos", label: qsTr("Only the videos") }] : [])
 
     Component.onCompleted: Moments.list(kind, key)

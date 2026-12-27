@@ -18,7 +18,11 @@ FocusScope {
     StackView.onActivated: list.forceActiveFocus()
     Connections {
         target: Moments
-        function onNeedsKey() { if (root.form === "immich") root.open("key") }
+        function onNeedsKey() {
+            if (root.form !== "immich") return
+            root.form = "key"
+            keyForm.open({ server: Moments.server }, Moments.error)
+        }
         function onAccountChanged() { if ((root.form === "immich" || root.form === "key") && Moments.signedIn) { root.form = ""; list.forceActiveFocus() } }
         function onFolderChanged() { if (root.form === "folder" && Moments.folderState === "connected") { root.form = ""; list.forceActiveFocus() } }
     }

@@ -146,7 +146,8 @@ private:
     void fetchNextBucket();
     void fetchExtras();
     void rebuild();
-    QVariantMap grouped(const QString &title, const QString &sub, QList<QJsonObject> items, bool byMonth = false) const;
+    QVariantMap unreachable(const QString &title, int status) const;
+    QVariantMap grouped(const QString &title, const QString &sub, QList<QJsonObject> items, bool byMonth = false, bool newestFirst = false) const;
     void setBusy(bool on, const QString &error = {});
 
     QNetworkAccessManager m_net;
