@@ -284,8 +284,13 @@ void LibraryClient::login(const QString &serverInput, const QString &user, const
     QNetworkReply *reply = jellyfinSignInRequest(server, "POST", "/Users/AuthenticateByName", {}, body);
     connect(reply, &QNetworkReply::finished, this, [this, reply, server] {
         reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 401 || status == 403) {
+            emit errorOccurred(tr("That name or password isn't right."));
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
-            emit errorOccurred(reply->errorString());
+            emit errorOccurred(status ? tr("Jellyfin said no (%1).").arg(status) : tr("Can't reach Jellyfin at %1. Is the address right?").arg(server));
             return;
         }
         applyAuthResult(server, QJsonDocument::fromJson(reply->readAll()));

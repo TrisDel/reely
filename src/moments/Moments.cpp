@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include "MomentsFolder.h"
+#include "MomentsPlaces.h"
 
 #include <QThread>
 
@@ -885,7 +886,9 @@ void Moments::details(const QString &id)
                 const QString path = a.value(QStringLiteral("path")).toString();
                 QTimer::singleShot(0, this, [this, id, a, path] {
                     emit detailsReady(id, {{"camera", a.value(QStringLiteral("camera")).toString()}, {"name", path.section(QLatin1Char('/'), -1)},
-                                           {"from", tr("the shared folder")}, {"place", QString()}, {"people", QString()}});
+                                           {"from", tr("the shared folder")}, {"people", QString()},
+                                           {"place", QStringList({a.value(QStringLiteral("city")).toString(), a.value(QStringLiteral("country")).toString()})
+                                                         .filter(QRegularExpression(QStringLiteral("."))).join(QStringLiteral(", "))}});
                 });
             }
         return;
@@ -982,10 +985,18 @@ void Moments::readFolder()
         QList<MomentsFolder::Found> copies;
         const QList<MomentsFolder::Found> kept = MomentsFolder::withoutCopies(MomentsFolder::scan(MomentsFolder::root(), progress, *stop), &copies);
         QVariantList found;
-        for (const MomentsFolder::Found &f : kept)
-            found << QVariantMap{{"id", QStringLiteral("nas:") + f.sha1}, {"sha1", f.sha1}, {"path", f.path}, {"at", f.at}, {"video", f.video},
-                                 {"seconds", f.seconds}, {"lat", f.lat}, {"lon", f.lon}, {"located", f.located}, {"ratio", f.ratio},
-                                 {"camera", f.camera}, {"copies", int(copies.size())}};
+        // Their places by name, from the list built into reely, only when some have a spot.
+        std::unique_ptr<MomentsPlaces> places;
+        if (std::any_of(kept.cbegin(), kept.cend(), [](const MomentsFolder::Found &f) { return f.located; }))
+            places = std::make_unique<MomentsPlaces>();
+        for (const MomentsFolder::Found &f : kept) {
+            QVariantMap m{{"id", QStringLiteral("nas:") + f.sha1}, {"sha1", f.sha1}, {"path", f.path}, {"at", f.at}, {"video", f.video},
+                          {"seconds", f.seconds}, {"lat", f.lat}, {"lon", f.lon}, {"located", f.located}, {"ratio", f.ratio},
+                          {"camera", f.camera}, {"copies", int(copies.size())}};
+            if (QString city, country; f.located && places && places->nearest(f.lat, f.lon, city, country))
+                m.insert(QStringLiteral("city"), city), m.insert(QStringLiteral("country"), country);
+            found << m;
+        }
         if (!*stop)
             QMetaObject::invokeMethod(self, [self, found] { if (self) self->folderRead(found); }, Qt::QueuedConnection);
     });
@@ -1009,6 +1020,9 @@ void Moments::folderRead(const QVariantList &found)
             a.insert(QStringLiteral("lat"), m.value("lat").toDouble());
             a.insert(QStringLiteral("lon"), m.value("lon").toDouble());
         }
+        for (const char *k : {"city", "country"})
+            if (const QString name = m.value(QLatin1String(k)).toString(); !name.isEmpty())
+                a.insert(QLatin1String(k), name);
         if (m.value("ratio").toDouble() > 0)
             a.insert(QStringLiteral("ratio"), m.value("ratio").toDouble());
         if (!m.value("camera").toString().isEmpty())

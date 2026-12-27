@@ -603,6 +603,11 @@ suite is the safety net — run it before every image build.
 - 0.55.0, kit 12: "ask/tell <app> …" (VoiceWords, before manners are taken
   off) → Videos.ask → the app's voice(words) → {say, open, play, search};
   Main.qml's onVoiceAnswered, Voice.tell() shows the answer. Next free: 13.
+- 0.56.0: LoginView uses TvForm (no TextFields left). MomentsPlaces: data/places.qz
+  (tools/make-places.py, GeoNames cities1000 via the reverse_geocoder
+  package), nearest within 25 km, for folder photos. Store icons on demand
+  (AppStore::wantIcon from AppsView when a card is on screen). Still to do:
+  kinds of apps and a search in the store, once it has about 20 apps.
 - 0.53.3: the owner's box was killed by the kernel (out of memory, ~3 GB)
   every few hours. glibc kept freed memory of big decoded pictures; main.cpp
   sets M_MMAP_THRESHOLD and M_ARENA_MAX. Measure with VmRSS in

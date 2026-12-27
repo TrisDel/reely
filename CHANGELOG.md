@@ -5,6 +5,24 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.56.0
+- The live USB stick is made on GitHub for every release and attached to
+  it as `reely-live-X.Y.Z.img.xz`, with its SHA-256. Write it with
+  balenaEtcher or Raspberry Pi Imager; no Linux computer is needed any more.
+- Signing in to Jellyfin works with the remote: the address, the name and
+  the password are typed with the TV keyboard (or the phone's), as in
+  Moments. A wrong password says so in plain words.
+- Photos from a shared folder get place names, without the internet: reely
+  has GeoNames' list of every place with 1000 or more people built in
+  (CC BY 4.0). A trip from the folder is called "Manhay" or "Durbuy" instead
+  of "A trip in October 2026", and a photo's details say where it was.
+- The store fetches an app's picture only once its card is on the screen,
+  so a store with many apps stays quick. Until then the card shows the
+  app's first letter.
+- In the store: Wiki Reader 1.1.0 ("ask Wiki Reader about the Eiffel
+  Tower"), Launches 1.2.0 ("ask Launches when the next one is") and Podcasts
+  1.3.0 ("ask Podcasts to play The Daily") can be spoken to.
+
 ## 0.55.0
 - Apps can be spoken to (`"reely": 12`). "Okay Nabu, ask Radio to play
   jazz" or "tell Earthquakes to show the map" goes to the app with what came

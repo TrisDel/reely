@@ -27,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
+      stick: ${{ steps.v.outputs.stick }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -39,11 +40,15 @@ jobs:
             echo "tag $GITHUB_REF_NAME, but CMakeLists.txt says $version"; exit 1
           fi
           grep -q "^## $version\$" CHANGELOG.md || { echo "CHANGELOG.md has no '## $version'"; exit 1; }
+          stick=true
           if gh release view "v$version" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "reely $version is out already: building and testing only"; publish=false
+            # Its USB stick, when the release doesn't have one yet.
+            gh release view "v$version" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -q '^reely-live-.*\.img\.xz$' && stick=false
           else
             echo "reely $version: a new release"; publish=true
           fi
+          echo "stick=$stick" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
@@ -130,3 +135,13 @@ jobs:
           PY
           # Makes the tag too (on this commit) when it isn't there yet.
           gh release create "v$version" out/reely_*.deb --target "$GITHUB_SHA" --title "reely $version" --notes-file notes.md
+
+  # The live USB stick of this version, attached to the same release.
+  stick:
+    needs: [plan, publish]
+    if: always() && needs.plan.outputs.stick == 'true' && (needs.publish.result == 'success' || needs.plan.outputs.publish == 'false')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/stick.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}

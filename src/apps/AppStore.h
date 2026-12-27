@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSet>
 #include <QDateTime>
 #include <QHash>
 #include <QNetworkAccessManager>
@@ -63,6 +64,7 @@ public:
     Q_INVOKABLE bool add(const QString &key);
     // Yes to an update that connects to more websites.
     Q_INVOKABLE bool allow(const QString &key);
+    Q_INVOKABLE void wantIcon(const QString &id);   // when its card is on the screen
     // Removed completely: its files go too.
     void forget(const QString &key);
 
@@ -103,4 +105,5 @@ private:
     QDateTime m_checkedAt, m_triedAt;
     bool m_checking = false;
     QString m_problem;
+    QSet<QString> m_iconsAsked;
 };

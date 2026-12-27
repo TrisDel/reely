@@ -151,6 +151,10 @@ FocusScope {
                     readonly property var app: (atOn >= 0 ? root.on : root.off)[at] || ({ name: "", about: "" })
                     readonly property bool focused: cards.activeFocus && !!root.current && root.current.key === modelData
                     readonly property bool held: focused && root.moving
+                    // A store app's picture is fetched once its card is on the screen.
+                    readonly property bool onScreen: y - root.scroll < root.height && y + height - root.scroll > 0
+                    onOnScreenChanged: if (onScreen && app.store && !app.icon) Store.wantIcon(modelData)
+                    Component.onCompleted: if (onScreen && app.store && !app.icon) Store.wantIcon(modelData)
                     readonly property color ink: focused ? Theme.background : Theme.text
                     x: Theme.margin + (at % root.columns) * root.stepX
                     y: (atOn >= 0 ? root.top1 : root.top2) + Math.floor(at / root.columns) * root.stepY
@@ -172,6 +176,7 @@ FocusScope {
                         width: 130 * Theme.s; height: 80 * Theme.s
                         kind: card.modelData
                         own: card.app.icon || ""
+                        name: card.app.name || ""
                         opacity: card.app.pulled ? 0.4 : 1
                         wide: true
                     }
