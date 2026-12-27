@@ -2,6 +2,7 @@
 
 #include "videos/VideoSource.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
 
@@ -45,13 +46,20 @@ public:
     QString channelFromText(const QString &text) const override { return channelIdOk(text.simplified()) ? text.simplified() : QString(); }
     bool channelIdOk(const QString &channelId) const override;
     static QString memoryPath(const QString &id);        // what it remembers (memory in apps/reely.ts)
+    static QString settingsPath(const QString &id);      // what people chose in its settings
+
+    // Its settings ("reely": 8), as app.json declares them, with what was
+    // chosen: [{id, label, kind: choice | switch, choices: [{value, label}], value}].
+    QVariantList settings() const override;
+    bool setSetting(const QString &id, const QVariant &value) override;
+    QJsonObject settingValues() const;                   // {id: value}, as the app gets them
 
     AppRunner *runner() const { return m_runner; }
 
     // What apps ask of YouTube goes through this one (main.cpp).
     static void setYouTube(YouTubeSource *youtube);
     static void setPeerTube(PeerTubeSource *peertube);
-    static constexpr int kKit = 7;            // what this reely offers apps: "reely" in app.json, 1 up to this
+    static constexpr int kKit = 8;            // what this reely offers apps: "reely" in app.json, 1 up to this
 
     static bool siteOk(const QString &site);  // a real domain, nothing at home
     QString address(const QJsonValue &url) const;     // of one of its sites, or ""
@@ -79,5 +87,6 @@ private:
     std::function<void(const QJsonValue &, const QString &)> m_searchReply;
     int m_searchGen = 0;
     QStringList m_sites;
+    QJsonArray m_settings;                               // as app.json says, checked
     AppRunner *m_runner = nullptr;
 };

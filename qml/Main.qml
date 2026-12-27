@@ -949,7 +949,12 @@ ApplicationWindow {
             onActionsRequested: video => win.showVideoActions(video)
             onSearchRequested: stack.push(videoSearchPage, { app: app })
             onLaterRequested: stack.push(outsidePage, { app: app, page: "later" })
+            onSettingsRequested: stack.push(appSettingsPage, { app: app })
         }
+    }
+    Component {
+        id: appSettingsPage
+        AppSettingsView {}
     }
     Component {
         id: videoPage

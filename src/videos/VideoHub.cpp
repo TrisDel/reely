@@ -180,6 +180,23 @@ QVariantMap VideoHub::about(const QString &app) const
     return s ? s->about() : QVariantMap();
 }
 
+QVariantList VideoHub::settings(const QString &app) const
+{
+    const VideoSource *s = source(app);
+    return s ? s->settings() : QVariantList();
+}
+
+bool VideoHub::setSetting(const QString &app, const QString &id, const QVariant &value)
+{
+    VideoSource *s = source(app);
+    if (!s || !s->setSetting(id, value))
+        return false;
+    // Its first page may be another one now.
+    emit settingsChanged(app);
+    refresh(app, true);
+    return true;
+}
+
 QVariantMap VideoHub::kept(const QString &app) const
 {
     const auto mine = [&](const QVariant &v) { return v.toMap().value(QStringLiteral("app")) == app; };

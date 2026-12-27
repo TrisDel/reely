@@ -53,6 +53,9 @@ public:
     // An app from outside reely: {key, name, about, more, version, sites,
     // icon}; empty for one of reely's own.
     Q_INVOKABLE QVariantMap about(const QString &app) const;
+    // What people can choose for an app, and choosing (its first page is asked again).
+    Q_INVOKABLE QVariantList settings(const QString &app) const;
+    Q_INVOKABLE bool setSetting(const QString &app, const QString &id, const QVariant &value);
     // What the box keeps for an app: {channels, later, started}, how many of
     // each. forget: all of it goes, for good.
     QVariantMap kept(const QString &app) const;
@@ -129,6 +132,7 @@ signals:
     void pageLoaded(const QString &app, const QString &videoId, const QVariantMap &page, const QString &error);
     void playRequested(const QVariantMap &video);
     void streamResolved(const QString &watchUrl, const QVariantMap &streams);
+    void settingsChanged(const QString &app);
     void soundReady(const QString &key, const QVariantMap &track);
     void soundFailed(const QString &key, const QString &message);
     void streamResolveFailed(const QString &watchUrl, const QString &message);

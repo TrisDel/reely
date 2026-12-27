@@ -361,6 +361,13 @@ it play anything else. Addresses of the home network are refused. Pictures
 that Listening handed out may be shown by the app that asked. A track from an
 app is marked `outside`, so the music server's sign-in isn't sent with it.
 
+Since 0.49.0 (`"reely": 8`) an app can declare `settings` in `app.json`:
+choices and switches, each with a default. `OutsideApp::load` checks them,
+`qml/AppSettingsView.qml` shows them, and what's chosen is kept in
+`~/.local/share/reely/app-settings/ID.json`, apart from the app's own memory.
+The app asks for them with `settings()`, and gets only values that are still
+allowed. A change asks the app's first page again.
+
 reely takes only the fields it knows from an answer, and only `https`
 addresses of the app's own websites. `tests/test_outside.cpp` tries every way
 out that we could think of; a release isn't made without it.

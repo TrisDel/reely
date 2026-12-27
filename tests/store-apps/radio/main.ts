@@ -2,25 +2,25 @@
 // volunteers keep up to date; reely asks it, because the stations themselves
 // are on thousands of sites. Every card is a station: OK plays it in reely's
 // music player, which also shows the song that's on, when a station says so.
-import { app, radio, type Row, Say } from "reely";
+import { app, radio, type Row, Say, settings } from "reely";
 
-const ROWS: [string, () => ReturnType<typeof radio.top>][] = [
-  ["Most listened to", () => radio.top("", 30)],
-  ["In the Netherlands", () => radio.top("NL", 30)],
-  ["In Belgium", () => radio.top("BE", 20)],
-  ["In the United Kingdom", () => radio.top("GB", 20)],
-  ["News and talk", () => radio.tag("news", 20)],
-  ["Jazz", () => radio.tag("jazz", 20)],
-  ["Classical", () => radio.tag("classical", 20)],
-  ["Chill", () => radio.tag("chillout", 20)],
-  ["Rock", () => radio.tag("rock", 20)],
-  ["Pop", () => radio.tag("pop", 20)],
-];
+// The names of the countries in "Stations from", as app.json has them.
+const NAMES: Record<string, string> = {
+  NL: "the Netherlands", BE: "Belgium", DE: "Germany", FR: "France", GB: "the United Kingdom", IE: "Ireland", ES: "Spain", IT: "Italy",
+  PT: "Portugal", AT: "Austria", CH: "Switzerland", DK: "Denmark", SE: "Sweden", NO: "Norway", FI: "Finland", PL: "Poland", GR: "Greece",
+  TR: "Turkey", US: "the United States", CA: "Canada", BR: "Brazil", MX: "Mexico", AU: "Australia", JP: "Japan", IN: "India", ZA: "South Africa",
+};
+const KINDS: [string, string][] = [["News and talk", "news"], ["Jazz", "jazz"], ["Classical", "classical"], ["Chill", "chillout"], ["Rock", "rock"], ["Pop", "pop"]];
 
 async function* home(): AsyncGenerator<Row[]> {
-  const rows: (Row | null)[] = ROWS.map(() => null);
+  const { country, kinds } = await settings<{ country: string; kinds: boolean }>();
+  const wanted: [string, () => ReturnType<typeof radio.top>][] = [];
+  if (country) wanted.push([`Most listened to in ${NAMES[country] ?? country}`, () => radio.top(country, 40)]);
+  wanted.push([country ? "Most listened to everywhere" : "Most listened to", () => radio.top("", 30)]);
+  if (kinds) for (const [title, tag] of KINDS) wanted.push([title, () => radio.tag(tag, 20)]);
+  const rows: (Row | null)[] = wanted.map(() => null);
   // Each row as soon as it's there, in its own place.
-  const asked = ROWS.map(([title, get], i) =>
+  const asked = wanted.map(([title, get], i) =>
     get().then((items) => { if (items.length) rows[i] = { title, items }; }).catch(() => {})
   );
   for (const one of asked) {

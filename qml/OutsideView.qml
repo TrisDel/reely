@@ -15,11 +15,14 @@ FocusScope {
     signal actionsRequested(var video)
     signal searchRequested()
     signal laterRequested()
+    signal settingsRequested()
 
     readonly property bool home: page === "home"
     // An app with only things to read or to listen to has nothing to watch later.
     property bool onlyReading: false
+    property bool hasSettings: false
     readonly property var buttons: home ? [{ key: "search", label: qsTr("Search") }].concat(onlyReading ? [] : [{ key: "later", label: qsTr("Watch later") }])
+                                              .concat(hasSettings ? [{ key: "settings", label: qsTr("Settings") }] : [])
                                         : []
     property bool loading: false
     property string problem: ""
@@ -29,6 +32,7 @@ FocusScope {
         loading = home && Videos.homeLoading(app)
         problem = home ? Videos.homeError(app) : ""
         if (home) {
+            hasSettings = Videos.settings(app).length > 0
             let watch = 0
             for (const r of Videos.homeRows(app))
                 for (const v of r.videos || []) if (!v.read && !v.sound && v.shape !== "square") watch++
@@ -87,7 +91,9 @@ FocusScope {
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Down && rows.count > 0) rows.forceActiveFocus()
             else if (Theme.isSelect(event.key) && count > 0) {
-                if (root.buttons[currentIndex].key === "search") root.searchRequested()
+                const key = root.buttons[currentIndex].key
+                if (key === "search") root.searchRequested()
+                else if (key === "settings") root.settingsRequested()
                 else root.laterRequested()
             } else if (Theme.isSelect(event.key) && root.problem) Videos.refresh(root.app, true)
             else return
