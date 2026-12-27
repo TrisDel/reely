@@ -161,7 +161,8 @@ FocusScope {
                     readonly property bool on: root.current === index && root.activeFocus
                     width: col.width
                     sourceComponent: block.kind === "heading" ? heading : block.kind === "text" ? paragraph : block.kind === "picture" ? picture
-                                   : block.kind === "quote" ? quote : block.kind === "list" ? list : block.kind === "link" ? link : card
+                                   : block.kind === "quote" ? quote : block.kind === "list" ? list : block.kind === "link" ? link
+                                   : block.kind === "chart" ? chart : block.kind === "map" ? map : card
                 }
             }
             Text {
@@ -370,6 +371,213 @@ FocusScope {
                     Text { width: parent.width; text: v.title || ""; color: Theme.text; font.pixelSize: 32 * Theme.s; font.weight: Font.DemiBold; elide: Text.ElideRight; textFormat: Text.PlainText }
                     Text { width: parent.width; visible: text.length > 0; text: v.channel || ""; color: Theme.textDim; font.pixelSize: 24 * Theme.s; elide: Text.ElideRight; textFormat: Text.PlainText }
                 }
+            }
+        }
+    }
+
+    // ---- A chart ("reely": 11): lines or bars, up to four series ----------
+    readonly property var chartColors: ["#f2a93b", "#5ab0f0", "#7ed69b", "#e07bd8"]
+    function niceNumber(v) {
+        const a = Math.abs(v)
+        const s = a >= 1e6 ? (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + "M" : a >= 1e4 ? (v / 1e3).toFixed(0) + "k"
+                : a >= 100 || Number.isInteger(v) ? Math.round(v).toString() : v.toFixed(a >= 10 ? 1 : 2)
+        return s.replace(/(\.\d*?)0+(?=[Mk]?$)/, "$1").replace(/\.(?=[Mk]?$)/, "")
+    }
+    Component {
+        id: chart
+        Column {
+            id: chartBlock
+            readonly property var b: parent ? parent.block : ({})
+            width: parent ? parent.width : 0
+            topPadding: 46 * Theme.s
+            spacing: 18 * Theme.s
+            Text {
+                visible: text.length > 0
+                width: parent.width
+                text: b.title || ""
+                color: Theme.text
+                font.pixelSize: 32 * Theme.s
+                font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+            }
+            Row {   // which colour is which, for more than one series
+                visible: (b.series || []).length > 1
+                spacing: 34 * Theme.s
+                Repeater {
+                    model: b.series || []
+                    Row {
+                        required property var modelData
+                        required property int index
+                        spacing: 12 * Theme.s
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 26 * Theme.s; height: 8 * Theme.s; radius: 4 * Theme.s; color: root.chartColors[index] }
+                        Text { text: modelData.name || ""; color: Theme.textDim; font.pixelSize: 24 * Theme.s; textFormat: Text.PlainText }
+                    }
+                }
+            }
+            Canvas {
+                id: plot
+                width: parent.width
+                height: 520 * Theme.s
+                renderStrategy: Canvas.Cooperative
+                onWidthChanged: requestPaint()
+                Component.onCompleted: requestPaint()
+                onPaint: {
+                    const c = getContext("2d"), s = Theme.s, b = chartBlock.b
+                    c.reset()
+                    const labels = b.labels || [], series = b.series || [], n = labels.length
+                    if (n < 2 || !series.length) return
+                    const left = 120 * s, right = 20 * s, top = 16 * s, bottom = 64 * s
+                    const w = width - left - right, h = height - top - bottom
+                    // Round steps for the lines across: 1, 2, 2.5 or 5 times a power of ten.
+                    const raw = (b.high - b.low) / 4, power = Math.pow(10, Math.floor(Math.log10(raw)))
+                    const stepY = [1, 2, 2.5, 5, 10].map(m => m * power).find(v => v >= raw * 0.999)
+                    const low = Math.floor(b.low / stepY + 1e-9) * stepY, high = Math.ceil(b.high / stepY - 1e-9) * stepY
+                    const lines = Math.round((high - low) / stepY), unit = b.unit ? " " + b.unit : ""
+                    const yOf = v => top + h - (v - low) / (high - low) * h
+                    c.font = Math.round(22 * s) + "px sans-serif"
+                    c.textAlign = "right"; c.textBaseline = "middle"
+                    for (let i = 0; i <= lines; ++i) {
+                        const v = low + stepY * i, y = yOf(v)
+                        c.strokeStyle = Math.abs(v) < stepY / 1000 || i === 0 ? "#4a4e58" : "#2a2d35"; c.lineWidth = 2 * s
+                        c.beginPath(); c.moveTo(left, y); c.lineTo(left + w, y); c.stroke()
+                        c.fillStyle = "#9a9ea8"; c.fillText(root.niceNumber(Math.round(v / stepY) * stepY) + (i === lines ? unit : ""), left - 16 * s, y)
+                    }
+                    // The labels under it, as many as fit.
+                    const step = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(w / (130 * s)))))
+                    const bar = b.type === "bar"
+                    const edge = 44 * s      // room for the first and last label of a line
+                    const xOf = i => bar ? left + (i + 0.5) * w / n : left + edge + i * (w - 2 * edge) / (n - 1)
+                    c.textAlign = "center"; c.textBaseline = "top"
+                    for (let i = 0; i < n; i += step) { c.fillStyle = "#9a9ea8"; c.fillText(labels[i], xOf(i), top + h + 18 * s) }
+                    if (bar) {
+                        const group = w / n * 0.72, one = group / series.length
+                        const zero = yOf(Math.max(low, Math.min(high, 0)))
+                        series.forEach((sr, k) => {
+                            c.fillStyle = root.chartColors[k]
+                            sr.values.forEach((v, i) => {
+                                if (v === null || v === undefined) return
+                                const x = xOf(i) - group / 2 + k * one, y = yOf(v)
+                                c.fillRect(x + one * 0.08, Math.min(y, zero), one * 0.84, Math.max(2 * s, Math.abs(zero - y)))
+                            })
+                        })
+                    } else {
+                        series.forEach((sr, k) => {
+                            c.strokeStyle = root.chartColors[k]; c.lineWidth = 5 * s; c.lineJoin = "round"; c.lineCap = "round"
+                            c.beginPath()
+                            let drawing = false
+                            sr.values.forEach((v, i) => {
+                                if (v === null || v === undefined) { drawing = false; return }
+                                if (drawing) c.lineTo(xOf(i), yOf(v)); else c.moveTo(xOf(i), yOf(v))
+                                drawing = true
+                            })
+                            c.stroke()
+                            if (n <= 24) {      // dots, when there's room
+                                c.fillStyle = root.chartColors[k]
+                                sr.values.forEach((v, i) => { if (v !== null && v !== undefined) { c.beginPath(); c.arc(xOf(i), yOf(v), 7 * s, 0, Math.PI * 2); c.fill() } })
+                            }
+                        })
+                    }
+                }
+            }
+            Text {
+                visible: text.length > 0
+                width: parent.width
+                text: b.caption || ""
+                color: Theme.textDim
+                font.pixelSize: 26 * Theme.s
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+            }
+        }
+    }
+
+    // ---- A map ("reely": 11): OpenStreetMap's pictures, with pins ---------
+    Component {
+        id: map
+        Column {
+            id: mapBlock
+            readonly property var b: parent ? parent.block : ({})
+            width: parent ? parent.width : 0
+            topPadding: 46 * Theme.s
+            spacing: 14 * Theme.s
+            Rectangle {
+                id: frame
+                width: parent.width
+                height: 620 * Theme.s
+                radius: 18 * Theme.s
+                color: "#aad3df"          // the sea, until the pictures come
+                clip: true
+                // Web Mercator: the world is tile × 2^zoom across.
+                readonly property int zoom: mapBlock.b.zoom || 10
+                readonly property real tile: 256 * 1.5 * Theme.s
+                readonly property real world: tile * Math.pow(2, zoom)
+                function px(lon) { return (lon + 180) / 360 * world }
+                function py(lat) { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * world }
+                readonly property real cx: px(mapBlock.b.lon || 0)
+                readonly property real cy: py(mapBlock.b.lat || 0)
+                readonly property real ox: cx - width / 2   // where the frame starts on the world
+                readonly property real oy: cy - height / 2
+                readonly property var tiles: {
+                    const out = [], n = Math.pow(2, zoom)
+                    const x0 = Math.floor(ox / tile), x1 = Math.floor((ox + width) / tile)
+                    const y0 = Math.max(0, Math.floor(oy / tile)), y1 = Math.min(n - 1, Math.floor((oy + height) / tile))
+                    for (let ty = y0; ty <= y1; ++ty)
+                        for (let tx = x0; tx <= x1; ++tx)
+                            out.push({ x: tx * tile - ox, y: ty * tile - oy,
+                                       url: (mapBlock.b.tiles || "https://tile.openstreetmap.org") + "/" + zoom + "/" + (((tx % n) + n) % n) + "/" + ty + ".png" })
+                    return out
+                }
+                Repeater {
+                    model: frame.tiles
+                    Image {
+                        required property var modelData
+                        x: modelData.x; y: modelData.y
+                        width: frame.tile; height: frame.tile
+                        source: modelData.url
+                        asynchronous: true
+                        smooth: true
+                    }
+                }
+                Repeater {
+                    model: mapBlock.b.pins || []
+                    Item {
+                        required property var modelData
+                        x: frame.px(modelData.lon) - frame.ox
+                        y: frame.py(modelData.lat) - frame.oy
+                        visible: x > -40 && x < frame.width + 40 && y > -40 && y < frame.height + 40
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 30 * Theme.s; height: width; radius: width / 2
+                            color: Theme.accent
+                            border { width: 5 * Theme.s; color: "white" }
+                        }
+                        Rectangle {
+                            visible: !!modelData.label
+                            x: 24 * Theme.s; y: -height / 2
+                            width: pinName.implicitWidth + 24 * Theme.s; height: pinName.implicitHeight + 10 * Theme.s
+                            radius: 10 * Theme.s
+                            color: "#e6101218"
+                            Text { id: pinName; anchors.centerIn: parent; text: modelData.label || ""; color: "white"; font.pixelSize: 22 * Theme.s; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                        }
+                    }
+                }
+                // OpenStreetMap asks to be named on every map of theirs.
+                Rectangle {
+                    anchors { right: parent.right; bottom: parent.bottom }
+                    width: credit.implicitWidth + 24 * Theme.s; height: credit.implicitHeight + 10 * Theme.s
+                    color: "#ccffffff"
+                    Text { id: credit; anchors.centerIn: parent; text: qsTr("© OpenStreetMap contributors"); color: "#333"; font.pixelSize: 18 * Theme.s }
+                }
+            }
+            Text {
+                visible: text.length > 0
+                width: parent.width
+                text: mapBlock.b.caption || ""
+                color: Theme.textDim
+                font.pixelSize: 26 * Theme.s
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
             }
         }
     }

@@ -595,6 +595,11 @@ suite is the safety net — run it before every image build.
 - 0.53.2: the owner's Immich has password sign-in off and OAuth on (with
   2FA there), so Moments connects with an API key. Addresses: internet names
   on https first, home addresses on :2283 first.
+- 0.54.0, kit 11: charts and maps in `read` (OutsideApp::chart, ::map;
+  ReadView.qml draws them). Map tiles from tile.openstreetmap.org with a
+  reely User-Agent and PreferCache (DiskCacheNamFactory.h). REEL_MAP_TILES
+  points at stand-in tiles for testing (/tmp/tiles.py draws z/x/y and real
+  places as squares). Next free kit number: 12.
 - 0.53.3: the owner's box was killed by the kernel (out of memory, ~3 GB)
   every few hours. glibc kept freed memory of big decoded pictures; main.cpp
   sets M_MMAP_THRESHOLD and M_ARENA_MAX. Measure with VmRSS in

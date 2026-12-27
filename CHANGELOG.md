@@ -5,6 +5,21 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.54.0
+- Apps can show charts and maps on a page to read (`"reely": 11`). A chart is
+  lines or bars over up to 60 labels, with up to four series, a legend and a
+  scale in round steps. A map is around a place, from the whole world to a
+  street, with up to 50 pins. reely draws both itself, so they look the
+  same in every app.
+- Maps come from OpenStreetMap's tile server. reely says who it is when it
+  asks for map pictures, keeps them in its picture cache, and names
+  OpenStreetMap on every map, as their rules ask.
+- A card without a picture, such as a page to read, shows its title on a
+  calm colour of its own instead of an empty grey box.
+- New in the store: Earthquakes, with the world's earthquakes of the past
+  week on a map and in charts, from the US Geological Survey. Launches 1.1.0
+  shows the launch pad on a map.
+
 ## 0.53.4
 - The volume shows on the TV: a small pill at the top right with a speaker,
   a bar and the number, for two seconds after a change from the phone, a
