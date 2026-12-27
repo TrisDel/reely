@@ -5,6 +5,19 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.53.1
+- Connecting Immich or a shared folder in Moments works with the remote or a
+  controller. There's now a keyboard on the screen, as when searching, and
+  the field being typed in has a coloured border and a blinking cursor, with
+  its name under the keyboard. Before, the fields couldn't be picked and no
+  keyboard appeared.
+- The phone app's keyboard and a USB keyboard type into the same fields;
+  Enter goes to the next field, and after the last one it connects.
+- A password shows as dots, with the last letter readable for a moment so a
+  typing mistake can be seen.
+- The sign-in form is a new part, `qml/TvForm.qml`, so other screens can use
+  it too.
+
 ## 0.53.0
 - The Weather page has a sky that moves with the weather: the sun's glow,
   clouds that drift by, rain or snow that falls, a flash of lightning now and
