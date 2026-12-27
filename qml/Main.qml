@@ -869,6 +869,7 @@ ApplicationWindow {
             }
             onOpenMusic: stack.push(musicPage)
             onOpenWeather: stack.push(weatherPage)
+            onOpenMoments: stack.push(momentsPage)
         }
     }
     Component {
@@ -958,6 +959,11 @@ ApplicationWindow {
         id: appSettingsPage
         AppSettingsView {}
     }
+    Component { id: momentsPage; MomentsView { onOpenList: (kind, key) => stack.push(momentsListPage, { kind: kind, key: key })
+                                                onOpenSettings: stack.push(momentsSettingsPage) } }
+    Component { id: momentsListPage; MomentsList { onShow: (items, index) => stack.push(momentsViewerPage, { items: items, index: index }) } }
+    Component { id: momentsViewerPage; MomentsViewer { onPlayVideo: (url, title) => player.playMoment(url, Moments.authHeader(), title) } }
+    Component { id: momentsSettingsPage; MomentsSettings {} }
     Component {
         id: screenPage
         ScreenView { onSaid: text => toast.show(text) }

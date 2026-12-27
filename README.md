@@ -57,6 +57,7 @@ more. Keep the apps you like on your home screen and take the others off.
 | **Music** | The music on the same servers |
 | **Games** | Retro consoles: put your own games on the box from your phone |
 | **Weather** | Now, the next hours and the coming days |
+| **Moments** | Your own photos and videos from Immich: on this day, trips, people and albums |
 | **YouTube** (store) | Search and follow channels, no account needed |
 | **PeerTube** (store) | Videos from independent sites, no ads |
 | **NBA**, **NFL** and **MLB** | Highlights of every game, without the score. You can add them from the store |
