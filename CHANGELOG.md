@@ -5,6 +5,25 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.53.3
+- reely no longer runs out of memory after a few hours. The box's log showed
+  the kernel stopping it at about 3 GB, on the screensaver and in Moments.
+  The cause: big pictures are decoded on several threads, and the C library
+  kept the freed memory of each one instead of giving it back. reely now
+  sets a fixed limit above which memory always goes back (`mallopt` in
+  main.cpp). On the test TV, the screensaver grew by about 25 MB a minute
+  before, and stays level now.
+- Moments shows Immich's thumbnails. Immich makes them as WebP pictures, and
+  the box couldn't read those, so the rows stayed empty while a photo opened
+  fine (its bigger picture is a JPEG). The update installs Qt's reader for
+  WebP and other formats (qt6-image-formats-plugins).
+- Pictures load more carefully: a thumbnail that's scrolled past before it
+  arrives is no longer fetched, which helps a slow box with a big library.
+  Only real pictures are kept in the cache, and a cached file that can't be
+  read is fetched again.
+- The stand-in Immich sends WebP thumbnails, like the real one, and can be
+  slow (`--slow`).
+
 ## 0.53.2
 - Moments can connect to Immich with an API key, made in Immich under
   Account Settings → API Keys. That's the way in for an Immich that signs in
