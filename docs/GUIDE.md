@@ -351,6 +351,16 @@ at most 300 blocks and 120000 characters, and a link only when the app can
 `open`. `qml/ReadView.qml` shows them; `OutsidePageView` uses it when a page has
 something to read.
 
+Since 0.54.0 (`"reely": 11`) `read` may also hold `{ chart }` and `{ map }`.
+`OutsideApp::chart` keeps 2 to 60 labels, up to 4 series (a value that isn't
+a number is a gap) and works out `low` and `high`; `OutsideApp::map` keeps a
+place, zoom 2 to 17 and up to 50 pins. ReadView draws a chart on a Canvas
+with round steps on its scale, and a map from OpenStreetMap tiles in Web
+Mercator, with the pins on top and OpenStreetMap named in the corner. The
+tiles go through the QML picture cache; `TileFriendlyNam` gives those
+requests reely's User-Agent and prefers the cache. `REEL_MAP_TILES` sets
+another tile server, for testing.
+
 Since 0.48.0 (`"reely": 7`) an app can give things to listen to: `sound()`
 cards play in the music player (`VideoHub::listen`, then `Music.play`), and
 `album()` cards are square and open a page. Radio stations and podcasts are on

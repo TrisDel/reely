@@ -24,8 +24,30 @@ Item {
         width: parent.width
         height: card.pictureHeight
         radius: 14 * Theme.s
-        color: Theme.surface
+        // Without a picture (a page to read, an earthquake): the title itself,
+        // on a calm colour of its own, so that cards don't look empty.
+        readonly property bool bare: !card.video || !card.video.thumbUrl
+        readonly property real hue: {
+            const t = card.video ? card.video.title || "" : ""
+            let h = 0
+            for (let i = 0; i < t.length; ++i) h = (h * 31 + t.charCodeAt(i)) % 360
+            return h / 360
+        }
+        color: bare ? Qt.hsla(hue, 0.32, 0.24, 1) : Theme.surface
         clip: true
+        Text {
+            visible: art.bare
+            anchors { fill: parent; margins: 24 * Theme.s }
+            text: card.video ? card.video.title : ""
+            color: "#f2f3f5"
+            font.pixelSize: 34 * Theme.s
+            font.weight: Font.Bold
+            wrapMode: Text.WordWrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+        }
         Image {
             anchors.fill: parent
             source: card.video ? card.video.thumbUrl : ""
@@ -70,6 +92,7 @@ Item {
         anchors { top: art.bottom; topMargin: 14 * Theme.s; left: art.left; right: art.right }
         spacing: 2 * Theme.s
         Text {
+            visible: !art.bare        // already in the box
             width: parent.width
             text: card.video ? card.video.title : ""
             color: card.focused ? Theme.text : "#d3d5da"

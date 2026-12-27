@@ -1,5 +1,7 @@
 #include "OutsideApp.h"
 
+#include <limits>
+
 #include "AppRunner.h"
 #include "videos/Listening.h"
 #include "videos/PeerTubeSource.h"
@@ -26,6 +28,7 @@ constexpr int kRows = 20, kCards = 60, kChannel = 300;
 // A page to read: blocks, the longest paragraph, and the text of all of them.
 constexpr int kSettings = 10, kShapes = 600;
 constexpr int kBlocks = 300, kParagraph = 5000, kReading = 120000;
+constexpr int kChartPoints = 60;   // labels on a chart
 const QString kYouTube = QStringLiteral("youtube.com");
 const QString kPeerTube = QStringLiteral("sepiasearch.org");
 const QString kRadio = QStringLiteral("radio-browser.info");
@@ -96,6 +99,7 @@ OutsideApp *OutsideApp::load(const QString &folder, QString *error)
         return no(QStringLiteral("app.json: name is missing"));
     if (const int kit = o.value(QStringLiteral("reely")).toInt(); kit < 1 || kit > kKit)
         return no(QStringLiteral("app.json: made for another reely (\"reely\": 1 to %1 is this one)").arg(kKit));
+    a->m_kit = o.value(QStringLiteral("reely")).toInt();
     for (const QJsonValue &v : o.value(QStringLiteral("sites")).toArray()) {
         if (!siteOk(v.toString()))
             return no(QStringLiteral("app.json: \"%1\" is no website's name").arg(v.toString()));
@@ -621,6 +625,10 @@ QVariantList OutsideApp::reading(const QJsonValue &v) const
         } else if (const QString words = text(b[QStringLiteral("link")], 200), id = b[QStringLiteral("id")].toString();
                    !words.isEmpty() && !id.isEmpty() && id.size() <= 500 && m_runner->can().contains(QStringLiteral("open"))) {
             m = {{"kind", "link"}, {"text", words}, {"id", id}, {"key", m_id + QLatin1Char(':') + id}, {"app", m_id}};
+        } else if (m_kit >= 11 && b[QStringLiteral("chart")].isObject()) {
+            m = chart(b[QStringLiteral("chart")]);
+        } else if (m_kit >= 11 && b[QStringLiteral("map")].isObject()) {
+            m = map(b[QStringLiteral("map")]);
         }
         if (m.isEmpty())
             continue;
@@ -628,6 +636,81 @@ QVariantList OutsideApp::reading(const QJsonValue &v) const
         out << m;
     }
     return out;
+}
+
+// A chart: lines or bars over a few labels, up to four series. Numbers only;
+// a value that isn't a number is a gap. The scale goes from the lowest to the
+// highest value (from 0 for bars, unless values go below it).
+QVariantMap OutsideApp::chart(const QJsonValue &c) const
+{
+    const QString kind = c[QStringLiteral("kind")].toString();
+    if (kind != QLatin1String("line") && kind != QLatin1String("bar"))
+        return {};
+    QStringList labels;
+    for (const QJsonValue &l : c[QStringLiteral("labels")].toArray())
+        if (labels.size() < kChartPoints)
+            labels << text(l, 40);
+    if (labels.size() < 2)
+        return {};
+    QVariantList series;
+    double low = std::numeric_limits<double>::max(), high = std::numeric_limits<double>::lowest();
+    for (const QJsonValue &one : c[QStringLiteral("series")].toArray()) {
+        if (series.size() >= 4)
+            break;
+        QVariantList values;
+        bool any = false;
+        const QJsonArray given = one[QStringLiteral("values")].toArray();
+        for (int i = 0; i < labels.size(); ++i) {
+            const QJsonValue v = given.at(i);
+            if (v.isDouble() && std::isfinite(v.toDouble())) {
+                values << v.toDouble();
+                low = std::min(low, v.toDouble());
+                high = std::max(high, v.toDouble());
+                any = true;
+            } else {
+                values << QVariant();       // a gap
+            }
+        }
+        if (any)
+            series << QVariantMap{{"name", text(one[QStringLiteral("name")], 40)}, {"values", values}};
+    }
+    if (series.isEmpty())
+        return {};
+    if (kind == QLatin1String("bar"))
+        low = std::min(low, 0.0), high = std::max(high, 0.0);
+    if (high - low < 1e-9)
+        high = low + 1;
+    return {{"kind", "chart"}, {"type", kind}, {"title", text(c[QStringLiteral("title")], 120)}, {"unit", text(c[QStringLiteral("unit")], 20)},
+            {"labels", labels}, {"series", series}, {"low", low}, {"high", high}, {"caption", text(c[QStringLiteral("caption")], 300)}};
+}
+
+// A map: a place and how near (zoom 2, the world, to 17, a street), with up
+// to 50 pins. reely draws it from OpenStreetMap's pictures itself, so the app
+// needs no site for it.
+QVariantMap OutsideApp::map(const QJsonValue &m) const
+{
+    const auto place = [](const QJsonValue &v, double &lat, double &lon) {
+        lat = v[QStringLiteral("lat")].toDouble(qQNaN());
+        lon = v[QStringLiteral("lon")].toDouble(qQNaN());
+        return std::isfinite(lat) && std::isfinite(lon) && std::abs(lat) <= 85 && std::abs(lon) <= 180;
+    };
+    double lat = 0, lon = 0;
+    QVariantList pins;
+    for (const QJsonValue &p : m[QStringLiteral("pins")].toArray()) {
+        double a = 0, b = 0;
+        if (pins.size() < 50 && place(p, a, b))
+            pins << QVariantMap{{"lat", a}, {"lon", b}, {"label", text(p[QStringLiteral("label")], 60)}};
+    }
+    if (!place(m, lat, lon)) {
+        if (pins.isEmpty())
+            return {};
+        lat = pins.first().toMap().value(QStringLiteral("lat")).toDouble();      // around the first pin
+        lon = pins.first().toMap().value(QStringLiteral("lon")).toDouble();
+    }
+    const int zoom = qBound(2, m[QStringLiteral("zoom")].toInt(10), 17);
+    // REEL_MAP_TILES: a stand-in for the tiles, for testing.
+    static const QString tiles = qEnvironmentVariable("REEL_MAP_TILES", QStringLiteral("https://tile.openstreetmap.org"));
+    return {{"kind", "map"}, {"lat", lat}, {"lon", lon}, {"zoom", zoom}, {"pins", pins}, {"caption", text(m[QStringLiteral("caption")], 300)}, {"tiles", tiles}};
 }
 
 bool OutsideApp::channelIdOk(const QString &channelId) const

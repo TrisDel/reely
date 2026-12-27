@@ -55,7 +55,29 @@ export type Block =
   | { picture: string; caption?: string }
   | { quote: string; by?: string }
   | { list: string[] }
-  | { link: string; id: string };
+  | { link: string; id: string }
+  /** A chart ("reely": 11): lines or bars over 2 to 60 labels, up to four
+   * series of numbers (null for a gap). */
+  | { chart: Chart }
+  /** A map ("reely": 11): around lat and lon, zoom 2 (the world) to 17 (a
+   * street), with up to 50 pins. reely draws it from OpenStreetMap. */
+  | { map: Map };
+export type Chart = {
+  kind: "line" | "bar";
+  title?: string;
+  /** After the highest value on the side: "°C", "mm". */
+  unit?: string;
+  labels: string[];
+  series: { name?: string; values: (number | null)[] }[];
+  caption?: string;
+};
+export type Map = {
+  lat?: number;
+  lon?: number;
+  zoom?: number;
+  pins?: { lat: number; lon: number; label?: string }[];
+  caption?: string;
+};
 export type App = {
   /** The first page. When it takes a while, give what you have so far with
    * async *home() { yield some; … yield all; }: each time the whole page as it

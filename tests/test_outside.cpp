@@ -78,7 +78,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':11,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':12,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -343,7 +343,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':11,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':12,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -646,6 +646,63 @@ private slots:
     }
 
     // Short messages ("reely": 10): only when allowed, each once, 3 an hour.
+    // Charts and maps on a page ("reely": 11): what's good comes through,
+    // tidied; what isn't is left out; an older app gets neither.
+    void chartsAndMaps()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        const QByteArray code =
+            "import { app } from \"reely\"; app({ home: () => [], open: () => ({ title: \"Rain\", read: ["
+            "{ chart: { kind: \"bar\", title: \"Rain\", unit: \"mm\", labels: [\"Mon\", \"Tue\", \"Wed\"], series: [{ name: \"Rain\", values: [3, null, 7.5] }] } },"
+            "{ chart: { kind: \"line\", labels: [\"a\", \"b\"], series: [{ values: [5, 5] }, { name: \"x\", values: [\"no\", 1] }, {}, {}, { values: [9, 9] }] } },"
+            "{ chart: { kind: \"pie\", labels: [\"a\", \"b\"], series: [{ values: [1, 2] }] } },"
+            "{ chart: { kind: \"line\", labels: [\"only one\"], series: [{ values: [1] }] } },"
+            "{ map: { lat: 52.37, lon: 4.9, zoom: 30, pins: [{ lat: 52.37, lon: 4.9, label: \"Amsterdam\" }, { lat: 200, lon: 0 }] } },"
+            "{ map: { pins: [{ lat: 48.2, lon: 16.37 }] } },"
+            "{ map: { lat: 99, lon: 0 } },"
+            "{ text: \"end\" } ] }) });";
+        for (int kit : {11, 10}) {
+            QByteArray about = kGood;
+            about.replace("\"reely\":1", "\"reely\":" + QByteArray::number(kit));
+            auto app = made(about, code);
+            VideoHub hub;
+            hub.addSource(app.get());
+            QVERIFY(hub.setAppOn("harbour", true));
+            QSignalSpy page(&hub, &VideoHub::pageLoaded);
+            hub.openPage("harbour", "x");
+            QTRY_COMPARE_WITH_TIMEOUT(page.size(), 1, 30000);
+            const QVariantList blocks = page[0][2].toMap()["read"].toList();
+            QStringList kinds;
+            for (const QVariant &b : blocks)
+                kinds << b.toMap()["kind"].toString();
+            if (kit == 10) {
+                QCOMPARE(kinds, QStringList({"text"}));
+                (void)app.release();
+                continue;
+            }
+            QCOMPARE(kinds, QStringList({"chart", "chart", "map", "map", "text"}));
+            const QVariantMap bars = blocks[0].toMap();
+            QCOMPARE(bars["type"].toString(), QStringLiteral("bar"));
+            QCOMPARE(bars["unit"].toString(), QStringLiteral("mm"));
+            QCOMPARE(bars["low"].toDouble(), 0.0);                   // bars stand on 0
+            QCOMPARE(bars["high"].toDouble(), 7.5);
+            const QVariantList rain = bars["series"].toList()[0].toMap()["values"].toList();
+            QCOMPARE(rain.size(), 3);
+            QVERIFY(rain[1].isNull());                                // a gap
+            const QVariantMap lines = blocks[1].toMap();
+            QCOMPARE(lines["series"].toList().size(), 3);             // the empty ones gone, at most four tried
+            QVERIFY(lines["high"].toDouble() > lines["low"].toDouble());
+            const QVariantMap here = blocks[2].toMap();
+            QCOMPARE(here["zoom"].toInt(), 17);
+            QCOMPARE(here["pins"].toList().size(), 1);
+            QCOMPARE(here["pins"].toList()[0].toMap()["label"].toString(), QStringLiteral("Amsterdam"));
+            QCOMPARE(blocks[3].toMap()["lat"].toDouble(), 48.2);      // around its pin
+            QCOMPARE(blocks[3].toMap()["zoom"].toInt(), 10);
+            (void)app.release();
+        }
+    }
+
     void notes()
     {
         if (AppRunner::deno().isEmpty())
