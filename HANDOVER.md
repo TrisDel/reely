@@ -582,6 +582,15 @@ suite is the safety net — run it before every image build.
 - "reely": 10 (0.51.0): watch in app.json and main.ts, NoteBanner, the
   permission as reely's own switch at the top of the app's Settings. Launches
   is in the store (Launch Library 2, about 15 questions an hour without a key).
+- Moments (0.52.0): reely's own app for photos and videos from Immich and/or a
+  shared folder (reely-share-helper mounts it; cifs-utils is a dependency now),
+  and on the screensaver. Photos from the folder have no place names yet:
+  offline names from GeoNames would be next. Then Weather gets animations and
+  more details (asked for), then features 6 to 10 of the kit.
+- Weather (0.53.0): a moving sky (WeatherSky.qml, icons/weather) and "more
+  about today" under Down. The owner asked for it like Apple's weather.
+- Watch out: `QSet(list.split().cbegin(), list.split().cend())` builds from two
+  different copies and crashes. Keep the list in a variable first.
 - A QML file that doesn't load isn't caught by ctest: always open the changed
   screens on the test TV before a release.
 - Being built, one at a time, each released before the next (the owner said to

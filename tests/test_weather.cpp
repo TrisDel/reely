@@ -69,6 +69,25 @@ private slots:
             QCOMPARE(hours[1].toMap().value("label").toString(), QStringLiteral("15:00"));
             QCOMPARE(days.size(), 7);
             QCOMPARE(days[0].toMap().value("label").toString(), QStringLiteral("Today"));
+            // More about today.
+            QCOMPARE(f.value("kind").toString(), QStringLiteral("partly"));
+            QCOMPARE(f.value("humidity").toInt(), 87);
+            QCOMPARE(f.value("dew").toInt(), 9);
+            QCOMPARE(f.value("windFromText").toString(), QStringLiteral("from the south-west"));
+            QCOMPARE(f.value("gusts").toString(), QStringLiteral("42 km/h"));
+            QCOMPARE(f.value("uvText").toString(), QStringLiteral("Low"));
+            QCOMPARE(f.value("pressure").toInt(), 1009);
+            QCOMPARE(f.value("pressureText").toString(), QStringLiteral("Falling: rain or wind is likely"));
+            QCOMPARE(f.value("visibility").toString(), QStringLiteral("More than 10 km"));
+            QCOMPARE(f.value("sunrise").toString(), QStringLiteral("08:49"));
+            QCOMPARE(f.value("daylight").toString(), QStringLiteral("7 hours 47 minutes of daylight"));
+            QVERIFY(f.value("sunAt").toDouble() > 0.65 && f.value("sunAt").toDouble() < 0.75);
+            QCOMPARE(f.value("soon").toList().size(), 8);
+            QCOMPARE(f.value("soonText").toString(), QStringLiteral("Rain starts around 15:15"));
+            QCOMPARE(f.value("high").toInt(), 14);
+            const double moon = f.value("moon").toDouble();
+            QVERIFY(moon >= 0 && moon < 1);
+            QTRY_COMPARE(w.forecast().value("air").toMap().value("text").toString(), QStringLiteral("Good"));
             QCOMPARE(days[1].toMap().value("label").toString(), QLocale().dayName(6, QLocale::ShortFormat));
             w.refresh();
             QTest::qWait(150);

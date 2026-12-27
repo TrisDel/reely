@@ -21,6 +21,7 @@ FocusScope {
     signal openVideos(string app)  // YouTube, ...
     signal openMusic()
     signal openWeather()
+    signal openMoments()
     signal searchRequested(string text)   // everything at once
     signal menuRequested(string key, string name)   // hold OK on a tile
 
@@ -65,6 +66,7 @@ FocusScope {
              : key === "apps" ? (Shelf.all.some(a => a.on && (a.update || a.pulled)) ? qsTr("One of your apps needs your attention") : qsTr("Add, remove or move apps"))
              : key === "weather" ? (Weather.forecast.temp !== undefined
                    ? Weather.places[Weather.index].name + " · " + Weather.forecast.temp + "°" : qsTr("Now and the coming days"))
+             : key === "moments" ? (Moments.ready ? qsTr("%1 photos and videos").arg(Moments.count.toLocaleString(Qt.locale("en_GB"), "f", 0)) : qsTr("Your own photos and videos"))
              : key === "update" ? updateStatus : key === "games" ? gamesStatus
              : appNote(key) || Videos.about(key).about || qsTr("Search and see what's new")
     }
@@ -73,7 +75,7 @@ FocusScope {
         return app && app.pulled ? qsTr("No longer available") : ""
     }
     function enabledFor(key) {
-        return key === "tv" || key === "apps" || key === "settings" || key === "music" || key === "weather" || key === "install" || key === "update" ? true
+        return key === "tv" || key === "apps" || key === "settings" || key === "music" || key === "weather" || key === "moments" || key === "install" || key === "update" ? true
              : key !== "games" || Games.available || Games.canSetUp || gamesWorking
     }
 
@@ -170,6 +172,7 @@ FocusScope {
         else if (app.key === "tv") openTv()
         else if (app.key === "music") openMusic()
         else if (app.key === "weather") openWeather()
+        else if (app.key === "moments") openMoments()
         else if (app.key === "apps") openApps()
         else if (app.key === "settings") openSettings()
         else if (app.key === "install") openInstall()

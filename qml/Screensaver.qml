@@ -62,6 +62,16 @@ FocusScope {
         localClips = ScreensaverClips.clips()
         videosFailed = false
         videosTimedOut = !Library.loggedIn
+        // Your own photos from Moments, when chosen: those and nothing else.
+        if (Moments.onScreensaver) {
+            const own = Moments.screensaverItems()
+            if (own.length > 0) {
+                photos = { count: own.length, loading: false, get: i => own[i] }
+                videos = null
+                localClips = []
+                videosTimedOut = true
+            }
+        }
         decideTimer.restart()
         a.shown = false // nothing left over from last time
         b.shown = false

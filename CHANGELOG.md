@@ -5,6 +5,40 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.53.0
+- The Weather page has a sky that moves with the weather: the sun's glow,
+  clouds that drift by, rain or snow that falls, a flash of lightning now and
+  then, fog that moves slowly, and at night the stars and the moon as it is.
+- Under the temperature: today's high and low, and when rain starts or stops
+  in the next two hours.
+- The coming days show how warm each gets, on one scale for the whole week.
+- Press Down for more about today: rain in the next two hours, how warm it
+  feels and why, the wind with its gusts and direction, humidity and the dew
+  point, the UV index, sunrise and sunset, how clean the air is, and the air
+  pressure with what it means. Up goes back.
+
+## 0.52.0
+- **Moments**, a new app for your own photos and videos, together. It shows
+  what's in your Immich: on this day in earlier years, your trips and days
+  out (reely finds them by itself from where the photos were taken), people,
+  albums, and every month.
+- A trip shows day by day where you were. A photo opens full screen, left and
+  right go to the next one, and OK shows when and where it was taken, who's
+  in it, and with which camera. Videos play from there. Any set can play as a
+  slideshow.
+- Near-copies that Immich found are shown once, unless you turn that off
+  under Settings. Archived, hidden, locked and deleted photos are never shown.
+- You sign in to Immich once with your email address and password. reely keeps
+  the sign-in that Immich gives back, not your password.
+- Moments can also show the photos and videos in a shared folder on your NAS,
+  with Immich or without it. reely reads when and where each was taken from
+  the file itself, and makes the small pictures once. The same photo twice in
+  the folder, also in another size, is shown once. With Immich connected too,
+  what Immich has already is left out. reely only reads the folder: it never
+  changes or removes anything there.
+- Moments on the screensaver: your own photos instead of Apple's films, with
+  where and when each was taken. Turn it on under Moments' Settings.
+
 ## 0.51.0
 - Apps from the store can show a short message over whatever is on, also over
   a film, for news that's worth an interruption. It sits at the top right for

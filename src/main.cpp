@@ -26,6 +26,8 @@
 #include "highlights/HighlightsProvider.h"
 #include "music/MusicPlayer.h"
 #include "weather/Weather.h"
+#include "moments/Moments.h"
+#include "moments/MomentsImages.h"
 #include "apps/AppStore.h"
 #include "apps/OutsideApp.h"
 #include "videos/VideoHub.h"
@@ -88,9 +90,10 @@ int main(int argc, char *argv[])
     const QStringList off = QSettings().value(QStringLiteral("videos/off")).toStringList();
     for (const auto &[moved, site] : {std::pair{"youtube", "youtube.com"}, std::pair{"peertube", "sepiasearch.org"}})
         AppStore::moveOut(QString::fromLatin1(moved), {QString::fromLatin1(site)}, !newBox && !off.contains(QLatin1String(moved)),
-                          {QStringLiteral("tv"), QStringLiteral("games"), QStringLiteral("youtube"), QStringLiteral("peertube"), QStringLiteral("music"), QStringLiteral("weather")});
+                          {QStringLiteral("tv"), QStringLiteral("games"), QStringLiteral("youtube"), QStringLiteral("peertube"), QStringLiteral("music"), QStringLiteral("weather"), QStringLiteral("moments")});
     QQmlApplicationEngine engine;
     engine.setNetworkAccessManagerFactory(&namFactory);
+    engine.addImageProvider(QStringLiteral("moments"), new MomentsImages);
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
                      &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
@@ -219,6 +222,10 @@ int main(int argc, char *argv[])
     }
     shelf->addApp(QStringLiteral("music"), tr("Music"), tr("Albums and playlists"));
     shelf->addApp(QStringLiteral("weather"), tr("Weather"), tr("Today and this week"));
+    shelf->addApp(QStringLiteral("moments"), tr("Moments"), tr("Your photos and videos"));
+    // Moments' singleton, made now: its pictures are asked for from the first page.
+    if (auto *moments = engine.singletonInstance<Moments *>("Reely", "Moments"); moments && moments->signedIn())
+        QTimer::singleShot(20000, moments, &Moments::refresh);
     followVideos();
     QObject::connect(videos, &VideoHub::appsChanged, shelf, followVideos);
     QObject::connect(shelf, &AppShelf::switched, videos, [videos, music](const QString &key, bool on) {

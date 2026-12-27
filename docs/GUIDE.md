@@ -394,6 +394,42 @@ apps are in `~/.local/share/reely/apps/ID/VERSION`. The websites you agreed to
 are kept in `reely.conf` (`[store] sites`); a new version that needs more waits
 until you allow it.
 
+## Weather
+
+`src/weather/Weather` asks Open-Meteo for the forecast (now, every hour, a
+quarter of an hour for the next two hours, and every day) and its air-quality
+service for the European air index. `qml/WeatherSky.qml` draws the moving sky
+from the weather code (`kind`: sun, partly, cloud, fog, drizzle, rain, pour,
+snow, storm), day or night, and the moon's phase (worked out from a known new
+moon). `tests/fake_weather.py` answers both services.
+
+## Moments
+
+Your own photos and videos, from Immich (`src/moments/Moments`, the QML
+singleton `Moments`). It signs in with `POST /api/auth/login` and keeps the
+token in reely.conf, `[moments]`. Every photo's date, place and kind come from
+the timeline (`/api/timeline/buckets` and `/bucket`; before Immich 1.133 those
+need `size=MONTH` and answer a list, after it a column per field) and are kept
+in `~/.cache/reely/moments/index.json`, so the first page is there at once.
+Trips are worked out from that: days whose photos were mostly taken more than
+40 km from home (where most days are spent), with one day at home in between
+allowed. Near-copies are Immich's `/api/duplicates`. Pictures go through the
+image provider `image://moments/…` (`MomentsImages`), which sends the sign-in
+and keeps them in `~/.cache/reely/moments/pictures`. `tests/fake_immich.py` is
+a stand-in Immich with two years of photos, a trip and a day at the beach.
+
+A shared folder (SMB) is connected by `deploy/reely-share-helper`, as root,
+when reely drops a request in `/var/lib/reely-share/inbox` (the path unit
+`reely-share.path` starts it). It writes the password to
+`/etc/reely/share-credentials` (root only) and a read-only cifs mount with an
+automount at `/var/lib/reely-share/folder`. `MomentsFolder` reads every photo
+and video there once: EXIF (date, GPS, camera), a video's `mvhd` and `©xyz`,
+the SHA-1 and a 64-bit picture hash, and makes the pictures in the cache.
+Copies inside the folder are the same SHA-1, or the same second with nearly
+the same picture hash. Against Immich: `POST /api/assets/bulk-upload-check`
+with the SHA-1s, and the same second as an Immich photo. `REEL_SHARE_FOLDER`
+points it at any folder, for tests.
+
 ## Build
 
 Needs Qt ≥ 6.5 (Debian 13 ships 6.8) and libmpv.

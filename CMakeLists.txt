@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.51.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.53.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -87,6 +87,9 @@ set(REEL_SOURCES
     src/music/CoverArt.h            src/music/CoverArt.cpp
     src/music/Spectrum.h            src/music/Spectrum.cpp
     src/weather/Weather.h           src/weather/Weather.cpp
+    src/moments/Moments.h           src/moments/Moments.cpp
+    src/moments/MomentsImages.h     src/moments/MomentsImages.cpp
+    src/moments/MomentsFolder.h     src/moments/MomentsFolder.cpp
 )
 
 if(REEL_HAVE_WEB)
@@ -162,6 +165,11 @@ qt_add_qml_module(reely
     qml/AppSettingsView.qml
     qml/ScreenView.qml
     qml/NoteBanner.qml
+    qml/MomentsView.qml
+    qml/MomentsList.qml
+    qml/MomentsViewer.qml
+    qml/MomentsSettings.qml
+    qml/WeatherSky.qml
         qml/PeopleRow.qml
         qml/TrackPanel.qml
         qml/Screensaver.qml
@@ -174,6 +182,9 @@ qt_add_qml_module(reely
         icons/wide/games.png
         icons/wide/music.png
         icons/wide/weather.png
+        icons/wide/moments.png
+        icons/weather/cloud.png
+        icons/weather/glow.png
         icons/wide/apps.png
         icons/wide/settings.png
         icons/wide/install.png
@@ -190,7 +201,7 @@ qt_add_qml_module(reely
 )
 
 # The generated QML type registrations include headers by bare name.
-target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/apps src/music src/weather src/web src/games src/ui src/search src/voice)
+target_include_directories(reely PRIVATE src src/library src/player src/input src/core src/highlights src/videos src/apps src/music src/weather src/moments src/web src/games src/ui src/search src/voice)
 target_compile_definitions(reely PRIVATE REEL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(reely PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::OpenGL Qt6::DBus PkgConfig::MPV PkgConfig::VA)
 qt_add_resources(reely "apps" PREFIX "/" FILES

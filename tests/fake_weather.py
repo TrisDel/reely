@@ -27,15 +27,24 @@ def forecast(q):
     base = 14.4 if float(q["latitude"]) > 50 else 9.0
     return {"current_units": {"wind_speed_10m": "mp/h" if f else "km/h"},
             "current": {"time": "2026-12-25T14:15", "temperature_2m": deg(base), "apparent_temperature": deg(base - 2),
-                        "weather_code": CODE, "is_day": DAY, "wind_speed_10m": 18.4},
+                        "weather_code": CODE, "is_day": DAY, "wind_speed_10m": 18.4, "wind_direction_10m": 225, "wind_gusts_10m": 41.6,
+                        "relative_humidity_2m": 87, "dew_point_2m": 9.2, "pressure_msl": 1009.4, "uv_index": 0.6, "visibility": 24140,
+                        "precipitation": 0.4 if CODE in (61, 63, 65, 80, 81, 82, 95) else 0.0},
+            "minutely_15": {"time": [(start + timedelta(hours=14, minutes=15 * i)).strftime("%Y-%m-%dT%H:%M") for i in range(12)],
+                            "precipitation": [0.4, 0.5, 0.3, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] if CODE in (61, 63, 65, 80, 81, 82, 95)
+                                             else [0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.4, 0.3, 0.0, 0.0, 0.0, 0.0]},
             "hourly": {"time": [h.strftime("%Y-%m-%dT%H:%M") for h in hours],
                        "temperature_2m": [deg(base - abs(h.hour - 14) * 0.5) for h in hours],
                        "weather_code": [codes[i % 9] for i in range(168)], "is_day": [int(8 <= h.hour < 17) for h in hours],
-                       "precipitation_probability": [(i * 7) % 90 for i in range(168)]},
+                       "precipitation_probability": [(i * 7) % 90 for i in range(168)],
+                       "pressure_msl": [1012 - i * 0.6 for i in range(168)]},
             "daily": {"time": [(start + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)],
                       "weather_code": [2, 0, 61, 80, 3, 71, 95], "temperature_2m_max": [deg(base + i % 4) for i in range(7)],
                       "temperature_2m_min": [deg(base - 6 - i % 3) for i in range(7)],
-                      "precipitation_probability_max": [10, 0, 75, 60, 20, 45, 90]}}
+                      "precipitation_probability_max": [10, 0, 75, 60, 20, 45, 90],
+                      "sunrise": [(start + timedelta(days=i, hours=8, minutes=49)).strftime("%Y-%m-%dT%H:%M") for i in range(7)],
+                      "sunset": [(start + timedelta(days=i, hours=16, minutes=36)).strftime("%Y-%m-%dT%H:%M") for i in range(7)],
+                      "uv_index_max": [1.2, 1.4, 0.8, 0.9, 1.1, 0.7, 0.6]}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -51,6 +60,8 @@ class Handler(BaseHTTPRequestHandler):
             body, code = ({"results": found} if found else {}), 200
         elif url.path == "/v1/forecast" and float(q["latitude"]) != 0:
             body, code = forecast(q), 200
+        elif url.path == "/v1/air-quality":
+            body, code = {"current": {"time": "2026-12-25T14:00", "european_aqi": 18, "pm2_5": 7.6}}, 200
         else:
             body, code = {"error": True}, 400
         data = json.dumps(body).encode()
