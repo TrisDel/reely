@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 MEDIA = sys.argv[sys.argv.index("--media") + 1] if "--media" in sys.argv else None
 OLD = "--old" in sys.argv
 OAUTH_ONLY = "--oauth-only" in sys.argv
+SLOW = float(sys.argv[sys.argv.index("--slow") + 1]) if "--slow" in sys.argv else 0   # seconds per picture
 API_KEY = "key-for-reely"
 # SHA-1s (hex) of files Immich has already, one a line: for bulk-upload-check.
 KNOWN = set(open(sys.argv[sys.argv.index("--known") + 1]).read().split()) if "--known" in sys.argv else set()
@@ -84,7 +85,7 @@ def utc(a):
     return (a["at"] - datetime.timedelta(hours=2 if a["country"] == "Italy" else 1)).isoformat()
 
 
-def picture(hue, w, h, words=""):
+def picture(hue, w, h, words="", kind="JPEG"):
     from PIL import Image, ImageDraw
     im = Image.new("RGB", (w, h))
     d = ImageDraw.Draw(im)
@@ -98,7 +99,7 @@ def picture(hue, w, h, words=""):
     if words:
         d.text((w * 0.05, h * 0.06), words, fill=(255, 255, 255))
     out = io.BytesIO()
-    im.save(out, "JPEG", quality=80)
+    im.save(out, kind, quality=80)
     return out.getvalue()
 
 
@@ -196,10 +197,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"message": "Not found"}, code=404)
             if len(parts) == 5 and parts[4] == "thumbnail":
                 big = q.get("size") == "preview"
+                if SLOW:
+                    import time
+                    time.sleep(SLOW)
                 w, h = (1440, 960) if big else (360, 240)
                 if a["ratio"] < 1:
                     w, h = h, w
-                return self.send(picture(a["hue"], w, h, a["at"].strftime("%d %b %Y %H:%M") + "  " + a["city"]), "image/jpeg")
+                # Like Immich: small thumbnails are WebP, previews JPEG.
+                kind = "JPEG" if big else "WEBP"
+                return self.send(picture(a["hue"], w, h, a["at"].strftime("%d %b %Y %H:%M") + "  " + a["city"], kind), "image/" + kind.lower())
             if len(parts) == 6 and parts[4] == "video":
                 return self.send(open(MEDIA, "rb").read() if MEDIA else b"", "video/mp4")
             return self.send({"id": a["id"], "originalFileName": f"IMG_{int(hashlib.md5(a['id'].encode()).hexdigest()[:4], 16)}.jpg",

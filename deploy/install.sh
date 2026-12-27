@@ -124,6 +124,8 @@ PKGS=(
     python3 unzip
     qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates
     qml6-module-qtquick-window qml6-module-qtquick-effects qml6-module-qtqml-workerscript
+    # Moments: Immich's thumbnails are WebP
+    qt6-image-formats-plugins
 )
 # The Games app (--games): the emulator and one core per system (a system
 # without its core simply doesn't show; some cores are in Debian's non-free).
