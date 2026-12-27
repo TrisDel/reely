@@ -5,6 +5,20 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.52.0
+- **Moments**, a new app for your own photos and videos, together. It shows
+  what's in your Immich: on this day in earlier years, your trips and days
+  out (reely finds them by itself from where the photos were taken), people,
+  albums, and every month.
+- A trip shows day by day where you were. A photo opens full screen, left and
+  right go to the next one, and OK shows when and where it was taken, who's
+  in it, and with which camera. Videos play from there. Any set can play as a
+  slideshow.
+- Near-copies that Immich found are shown once, unless you turn that off
+  under Settings. Archived, hidden, locked and deleted photos are never shown.
+- You sign in to Immich once with your email address and password. reely keeps
+  the sign-in that Immich gives back, not your password.
+
 ## 0.51.0
 - Apps from the store can show a short message over whatever is on, also over
   a film, for news that's worth an interruption. It sits at the top right for

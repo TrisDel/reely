@@ -82,6 +82,28 @@ FocusScope {
         if (!(video && Videos.resolve(video, simple))) Highlights.resolve(highlightUrl, simple)
     }
 
+    // A video of your own, from Moments: straight from Immich, with its sign-in.
+    function playMoment(url, headers, title) {
+        item = null
+        video = null
+        highlight = true
+        highlightTitle = title
+        highlightThumb = ""
+        highlightUrl = url
+        streamsPage = ""
+        part = { from: 0, to: 0 }
+        mpv.memoryKey = ""
+        loading = true
+        goHomeAfter = false
+        opened = false
+        retried = false
+        mpv.mpvFailed = false
+        method = "Moments"
+        osd.flash()
+        forceActiveFocus()
+        mpv.play(url, headers, 0, [], "", 0, 0, 0)
+    }
+
     // A video app's video: the same way, from where it was left.
     function playVideo(v, startAt) {
         startVideoAt = startAt

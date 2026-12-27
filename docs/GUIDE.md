@@ -394,6 +394,21 @@ apps are in `~/.local/share/reely/apps/ID/VERSION`. The websites you agreed to
 are kept in `reely.conf` (`[store] sites`); a new version that needs more waits
 until you allow it.
 
+## Moments
+
+Your own photos and videos, from Immich (`src/moments/Moments`, the QML
+singleton `Moments`). It signs in with `POST /api/auth/login` and keeps the
+token in reely.conf, `[moments]`. Every photo's date, place and kind come from
+the timeline (`/api/timeline/buckets` and `/bucket`; before Immich 1.133 those
+need `size=MONTH` and answer a list, after it a column per field) and are kept
+in `~/.cache/reely/moments/index.json`, so the first page is there at once.
+Trips are worked out from that: days whose photos were mostly taken more than
+40 km from home (where most days are spent), with one day at home in between
+allowed. Near-copies are Immich's `/api/duplicates`. Pictures go through the
+image provider `image://moments/…` (`MomentsImages`), which sends the sign-in
+and keeps them in `~/.cache/reely/moments/pictures`. `tests/fake_immich.py` is
+a stand-in Immich with two years of photos, a trip and a day at the beach.
+
 ## Build
 
 Needs Qt ≥ 6.5 (Debian 13 ships 6.8) and libmpv.
