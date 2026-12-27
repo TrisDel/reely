@@ -34,6 +34,7 @@ class Voice : public QObject
     Q_PROPERTY(int took READ took NOTIFY changed)            // ms after the last word; -1: not used yet
 
 public:
+    Q_INVOKABLE void tell(const QString &did, bool ok = true);
     using Reply = std::function<void(const QJsonObject &)>;
     explicit Voice(QObject *parent = nullptr);
     ~Voice() override;

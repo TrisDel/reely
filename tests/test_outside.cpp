@@ -78,7 +78,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':12,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':13,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -343,7 +343,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':12,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':13,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -699,6 +699,50 @@ private slots:
             QCOMPARE(here["pins"].toList()[0].toMap()["label"].toString(), QStringLiteral("Amsterdam"));
             QCOMPARE(blocks[3].toMap()["lat"].toDouble(), 48.2);      // around its pin
             QCOMPARE(blocks[3].toMap()["zoom"].toInt(), 10);
+            (void)app.release();
+        }
+    }
+
+    // Spoken to ("reely": 12): what it says, and a card to open or play, or
+    // words to search for. An older app doesn't listen.
+    void voice()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        const QByteArray code =
+            "import { app, article } from \"reely\"; app({ home: () => [], voice: (w) =>"
+            " w === \"play jazz\" ? { say: \"Jazz FM\", play: { id: \"jazz\", title: \"Jazz FM\", art: \"https://archive.org/j.jpg\" } }"
+            " : w === \"open it\" ? { open: article({ id: \"page\", title: \"A page\" }) }"
+            " : w === \"look\" ? { search: \"night trains\" } : w === \"odd\" ? { play: { title: \"no id\" } } : {} });";
+        for (int kit : {12, 11}) {
+            QByteArray about = kGood;
+            about.replace("\"reely\":1", "\"reely\":" + QByteArray::number(kit));
+            auto app = made(about, code);
+            VideoHub hub;
+            hub.addSource(app.get());
+            QVERIFY(hub.setAppOn("harbour", true));
+            QSignalSpy said(&hub, &VideoHub::voiceAnswered);
+            hub.ask("harbour", "play jazz");
+            QTRY_COMPARE_WITH_TIMEOUT(said.size(), 1, 30000);
+            if (kit == 11) {
+                QVERIFY(said[0][1].toMap().isEmpty());
+                QCOMPARE(said[0][2].toString(), QString());
+                QVERIFY(!hub.listens("harbour"));
+                (void)app.release();
+                continue;
+            }
+            QVERIFY(hub.listens("harbour"));
+            const QVariantMap jazz = said[0][1].toMap();
+            QCOMPARE(jazz["say"].toString(), QStringLiteral("Jazz FM"));
+            QCOMPARE(jazz["play"].toMap()["key"].toString(), QStringLiteral("harbour:jazz"));
+            for (const char *w : {"open it", "look", "odd", "what"})
+                hub.ask("harbour", w);
+            QTRY_COMPARE_WITH_TIMEOUT(said.size(), 5, 30000);
+            QCOMPARE(said[1][1].toMap()["open"].toMap()["title"].toString(), QStringLiteral("A page"));
+            QCOMPARE(said[2][1].toMap()["search"].toString(), QStringLiteral("night trains"));
+            QVERIFY(said[3][1].toMap().isEmpty());                  // a card without an id isn't one
+            QCOMPARE(said[3][2].toString(), QStringLiteral("nothing"));
+            QCOMPARE(said[4][2].toString(), QStringLiteral("nothing"));
             (void)app.release();
         }
     }

@@ -120,6 +120,9 @@ public:
     // An app's own screen: what is "start" (of: the card's id), "key" or
     // "tick"; sceneReady answers with what to draw, or sceneFailed.
     Q_INVOKABLE void screen(const QString &app, const QString &what, const QString &of);
+    // Spoken to an app: voiceAnswered with { say, open, play, search }.
+    Q_INVOKABLE bool listens(const QString &app) const;
+    Q_INVOKABLE void ask(const QString &app, const QString &words);
 
     // For the web page.
     QVariantMap status() const;
@@ -138,6 +141,7 @@ signals:
     void searchSubmitted();              // the search key on the phone's keyboard: on to the results
     void channelLoaded(const QString &app, const QString &channelId, const QVariantList &videos, const QString &error);
     void pageLoaded(const QString &app, const QString &videoId, const QVariantMap &page, const QString &error);
+    void voiceAnswered(const QString &app, const QVariantMap &answer, const QString &error);
     void playRequested(const QVariantMap &video);
     void streamResolved(const QString &watchUrl, const QVariantMap &streams);
     void settingsChanged(const QString &app);

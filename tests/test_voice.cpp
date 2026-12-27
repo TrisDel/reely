@@ -11,7 +11,7 @@ using namespace VoiceWords;
 class TestVoice : public QObject
 {
     Q_OBJECT
-    const QList<App> apps{{"tv", "TV"}, {"youtube", "YouTube"}, {"nba", "NBA"}, {"music", "Music"}, {"weather", "Weather"}, {"old-films", "Old Films"}};
+    const QList<App> apps{{"tv", "TV"}, {"youtube", "YouTube"}, {"nba", "NBA"}, {"music", "Music"}, {"weather", "Weather"}, {"old-films", "Old Films"}, {"radio", "Radio"}, {"earthquakes", "Earthquakes"}};
     const QList<Title> titles{{"1", "Blade Runner", "Movie"}, {"2", "Blade Runner 2049", "Movie"}, {"3", "The Lord of the Rings: The Two Towers", "Movie"},
                               {"4", "The Lord of the Rings: The Fellowship of the Ring", "Movie"}, {"5", "Breaking Bad", "Series"}, {"6", "Amélie", "Movie"},
                               {"7", "Up", "Movie"}, {"8", "Ocean's Eleven", "Movie"}, {"9", "Rocky II", "Movie"}, {"10", "WALL·E", "Movie"}, {"11", "Se7en", "Movie"},
@@ -107,6 +107,13 @@ private slots:
         row("search you tube", "search you two", "search||youtube|0");
         row("find [unk]", "find dogs", "search|dogs||0");
         row("play [unk]", "play dogs", "play|dogs||0");
+        // Speaking to an app ("reely": 12): the rest is the app's.
+        row("ask radio to play [unk]", "ask radio to play jazz", "ask|play jazz|radio|0");
+        row("ask earthquakes [unk] [unk]", "ask earthquakes where was the last one", "ask|where was the last one|earthquakes|0");
+        row("tell radio [unk]", "tell radio to play something calm", "ask|play something calm|radio|0");
+        row("ask radio [unk]", "ask ready oh for jazz", "ask||radio|0");
+        row("ask radio", "", "ask||radio|0");
+        row("ask radio to search for [unk] [unk]", "ask radio to search for dutch news", "ask|search for dutch news|radio|0");
         row("the [unk] [unk]", "the don't walk to the shop yesterday", "|||0");
         row("", "", "|||0");
         row("[unk] you tube [unk]", "he has a you tube thing", "|||0");      // the TV talking

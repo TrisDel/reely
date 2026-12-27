@@ -415,6 +415,16 @@ void Voice::understood(const QString &text, const QString &free, int took)
             : tr("%1, season %2, episode %3").arg(t.name).arg(season).arg(episode));
         return;
     }
+    if (k == QLatin1String("ask")) {
+        if (w.arg.isEmpty()) {
+            answer(false, tr("Say what to ask %1, for example \"ask %1 to …\".").arg(appName(w.app)));
+            return;
+        }
+        emit wished(k, w.arg, w.app, 0);
+        // The app's own answer comes a little later: tell().
+        answer(true, tr("Asking %1…").arg(appName(w.app)));
+        return;
+    }
     if (k == QLatin1String("search")) {
         if (w.arg.isEmpty() && w.app.isEmpty()) {
             answer(false, tr("Say what you want to search for."));
@@ -446,6 +456,16 @@ void Voice::understood(const QString &text, const QString &free, int took)
         : k == QLatin1String("standby") ? tr("Good night") : k == QLatin1String("shutdown") ? tr("Shut down")
         : k == QLatin1String("sleep") ? (w.number > 0 ? tr("Sleep timer: %1").arg(length(w.number)) : tr("Sleep timer off"))
         : w.arg == QLatin1String("ok") ? tr("OK") : w.arg.left(1).toUpper() + w.arg.mid(1));
+}
+
+// What an app answered when it was spoken to, in the same place as reely's
+// own answer.
+void Voice::tell(const QString &did, bool ok)
+{
+    m_did = did;
+    setPhase(QString());
+    setPhase(ok ? QStringLiteral("done") : QStringLiteral("lost"));
+    m_hide.start(ok ? 4000 : 6000);
 }
 
 void Voice::answer(bool ok, const QString &did)

@@ -102,7 +102,15 @@ export type App = {
    * the app's Settings. Give only what's new and worth an interruption: reely
    * shows each id once, and at most 3 messages an hour. */
   watch?: () => Note[] | Promise<Note[]>;
+  /** Spoken to ("reely": 12): "Okay Nabu, ask Radio to play jazz" gives
+   * voice("play jazz"). Say something back, and open, play or search for
+   * something if that's what was asked. */
+  voice?: (words: string) => Answer | Promise<Answer>;
 };
+/** What an app answers when it's spoken to: say is shown where reely shows
+ * what it heard; open opens a card's page, play plays a card, search shows
+ * the app's search for those words. */
+export type Answer = { say?: string; open?: Card; play?: Card; search?: string };
 /** A short message: "Starship lifts off in 10 minutes". */
 export type Note = { id: string; text: string; sub?: string; art?: string };
 /** The keys of the remote, and of a game controller: its arrows, the lower
@@ -250,7 +258,7 @@ addEventListener("unhandledrejection", (e) => { console.error(e.reason); e.preve
 
 export async function serve() {
   if (!answers || typeof answers.home !== "function") throw new Error("main.ts has to call app({ home: ... })");
-  send({ can: ["home", "search", "open", "play", "channel", "screen", "key", "tick", "watch"].filter((k) => typeof (answers as Record<string, unknown>)[k] === "function") });
+  send({ can: ["home", "search", "open", "play", "channel", "screen", "key", "tick", "watch", "voice"].filter((k) => typeof (answers as Record<string, unknown>)[k] === "function") });
   const answer = async (q: { id: number; ask: string; of?: string; count?: number }) => {
     try {
       const f = (answers as Record<string, ((of?: string, count?: number) => unknown) | undefined>)[q.ask];

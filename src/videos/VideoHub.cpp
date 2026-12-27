@@ -651,6 +651,22 @@ void VideoHub::screen(const QString &app, const QString &what, const QString &of
     });
 }
 
+bool VideoHub::listens(const QString &app) const
+{
+    VideoSource *s = source(app);
+    return s && s->listens();
+}
+
+void VideoHub::ask(const QString &app, const QString &words)
+{
+    VideoSource *s = source(app);
+    if (!s)
+        return;
+    s->ask(words, [this, app](const QVariantMap &answer, const QString &error) {
+        QTimer::singleShot(0, this, [this, app, answer, error] { emit voiceAnswered(app, answer, error); });
+    });
+}
+
 void VideoHub::listen(const QVariantMap &video)
 {
     const QString key = video.value(QStringLiteral("key")).toString(), app = video.value(QStringLiteral("app")).toString();

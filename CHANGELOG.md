@@ -5,6 +5,18 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.55.0
+- Apps can be spoken to (`"reely": 12`). "Okay Nabu, ask Radio to play
+  jazz" or "tell Earthquakes to show the map" goes to the app with what came
+  after its name. The app answers in a short sentence, shown where reely
+  shows what it heard, and can play something, open a page or show its
+  search. An app that doesn't listen yet says so, and how to search it
+  instead.
+- The voice pill takes two lines for a longer answer.
+- In the store: Radio 1.3.0 plays a station of the kind or name asked for,
+  and Earthquakes answers for the last one, the strongest, the map and the
+  chart.
+
 ## 0.54.0
 - Apps can show charts and maps on a page to read (`"reely": 11`). A chart is
   lines or bars over up to 60 labels, with up to four series, a legend and a

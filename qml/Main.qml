@@ -328,6 +328,7 @@ ApplicationWindow {
         else if (what === "previous") { if (music) Music.previous() }
         else if (what === "seek") { if (music) Music.seek(number); else if (player.showing) player.seek(number) }
         else if (what === "open") openFromPhone(arg)
+        else if (what === "ask") Videos.ask(app, arg)
         else if (what === "show") { if (goingThere({ show: arg })) win.showDetails(arg, null) }
         else if (what === "search") {
             if (app) openFromPhoneSearch({ app: app, text: arg })
@@ -339,6 +340,26 @@ ApplicationWindow {
         }
         else if (what === "shutdown") askShutDown()
         else if (what === "sleep") { if (number > 0) Power.setSleepMinutes(number); else Power.clearSleep() }
+    }
+    // An app's answer when it was spoken to ("reely": 12): what it says goes
+    // where reely's own answer was; then what it opens, plays or searches.
+    Connections {
+        target: Videos
+        function onVoiceAnswered(app, a, error) {
+            const name = Videos.appName(app)
+            if (!a || !(a.say || a.open || a.play || a.search)) {
+                Voice.tell(error === "" ? qsTr("%1 doesn't listen yet. Say \"search %1 for\" and what you want.").arg(name)
+                         : error === "nothing" ? qsTr("%1 didn't know what to do with that.").arg(name) : error, false)
+                return
+            }
+            Voice.tell(a.say || (a.play ? a.play.title : a.open ? a.open.title : qsTr("Searching %1 for \"%2\"").arg(name).arg(a.search)))
+            if ((a.play || a.open || a.search) && goingThere({ app: app, answer: a })) win.followAnswer(app, a)
+        }
+    }
+    function followAnswer(app, a) {
+        if (a.play) playVideo(a.play, false)
+        else if (a.open) openVideo(a.open)
+        else if (a.search) searchIn(app, a.search)
     }
     // Off to another page: what plays stops first (its place is saved), and
     // then this comes again.
@@ -1163,6 +1184,7 @@ ApplicationWindow {
                 if (next.found) { win.openFromPhoneSearch(next.found); return }
                 if (next.voice) {
                     if (next.voice.show) win.doVoice("show", next.voice.show, "", 0)
+                    else if (next.voice.answer) win.followAnswer(next.voice.app, next.voice.answer)
                     else win.doVoice("search", next.voice.search, "", 0)
                     return
                 }

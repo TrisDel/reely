@@ -596,6 +596,31 @@ void OutsideApp::screen(const QString &what, const QString &of, PageReply reply)
     });
 }
 
+// Spoken to: from "reely": 12 on, when its main.ts has voice.
+bool OutsideApp::listens() const
+{
+    return m_kit >= 12 && m_runner->can().contains(QStringLiteral("voice"));
+}
+
+void OutsideApp::ask(const QString &words, PageReply reply)
+{
+    if (m_kit < 12)
+        return reply({}, {});
+    m_runner->ask(QStringLiteral("voice"), words.left(300), [this, reply](const QJsonValue &a, const QString &error) {
+        if (!a.isObject())
+            return reply({}, silent(error));
+        QVariantMap out;
+        if (const QString say = text(a[QStringLiteral("say")], 200); !say.isEmpty())
+            out.insert(QStringLiteral("say"), say);
+        if (const QString look = text(a[QStringLiteral("search")], 100); !look.isEmpty())
+            out.insert(QStringLiteral("search"), look);
+        for (const char *what : {"open", "play"})
+            if (const QVariantMap c = card(a[QLatin1String(what)]); !c.isEmpty())
+                out.insert(QLatin1String(what), c);
+        reply(out, out.isEmpty() ? QStringLiteral("nothing") : QString());
+    });
+}
+
 QVariantList OutsideApp::reading(const QJsonValue &v) const
 {
     QVariantList out;

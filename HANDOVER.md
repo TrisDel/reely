@@ -600,6 +600,9 @@ suite is the safety net — run it before every image build.
   reely User-Agent and PreferCache (DiskCacheNamFactory.h). REEL_MAP_TILES
   points at stand-in tiles for testing (/tmp/tiles.py draws z/x/y and real
   places as squares). Next free kit number: 12.
+- 0.55.0, kit 12: "ask/tell <app> …" (VoiceWords, before manners are taken
+  off) → Videos.ask → the app's voice(words) → {say, open, play, search};
+  Main.qml's onVoiceAnswered, Voice.tell() shows the answer. Next free: 13.
 - 0.53.3: the owner's box was killed by the kernel (out of memory, ~3 GB)
   every few hours. glibc kept freed memory of big decoded pictures; main.cpp
   sets M_MMAP_THRESHOLD and M_ARENA_MAX. Measure with VmRSS in

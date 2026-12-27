@@ -59,7 +59,7 @@ public:
     // What apps ask of YouTube goes through this one (main.cpp).
     static void setYouTube(YouTubeSource *youtube);
     static void setPeerTube(PeerTubeSource *peertube);
-    static constexpr int kKit = 11;            // what this reely offers apps: "reely" in app.json, 1 up to this
+    static constexpr int kKit = 12;            // what this reely offers apps: "reely" in app.json, 1 up to this
 
     static bool siteOk(const QString &site);  // a real domain, nothing at home
     QString address(const QJsonValue &url) const;     // of one of its sites, or ""
@@ -70,12 +70,15 @@ public:
     // those, or is too long in all, is left out.
     QVariantList reading(const QJsonValue &v) const;
     QVariantMap chart(const QJsonValue &c) const;      // "reely": 11
+
     QVariantMap map(const QJsonValue &m) const;
     // A screen of its own ("reely": 9): {background, shapes: [{kind: box |
     // circle | line | text | picture, …}], after (ms until tick), say, done}.
     QVariantMap scene(const QJsonValue &v) const;
     // what: "start" (of: the card's id), "key" (of: up, down, left, right,
     // ok, menu, play, previous, next) or "tick".
+    bool listens() const override;                    // "reely": 12, with voice
+    void ask(const QString &words, PageReply reply) override;
     void screen(const QString &what, const QString &of, PageReply reply) override;
     // "watch" in app.json ("reely": 10): every so many minutes reely asks
     // watch(), which answers up to 5 short messages: [{id, text, sub, art}].
