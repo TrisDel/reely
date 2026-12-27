@@ -589,6 +589,12 @@ suite is the safety net — run it before every image build.
   more details (asked for), then features 6 to 10 of the kit.
 - Weather (0.53.0): a moving sky (WeatherSky.qml, icons/weather) and "more
   about today" under Down. The owner asked for it like Apple's weather.
+- 0.53.1: Moments' sign-in had plain TextFields, which a remote can't type
+  into (no keyboard appears). Typed screens use TvForm.qml or LetterKeys.
+  LoginView.qml (Jellyfin) still has TextFields: the same problem.
+- Releases go out as a pull request: this chat may push branches but not
+  main. Push a branch, open a PR with `gh api repos/TrisDel/reely/pulls`, and
+  the owner merges it.
 - Watch out: `QSet(list.split().cbegin(), list.split().cend())` builds from two
   different copies and crashes. Keep the list in a variable first.
 - A QML file that doesn't load isn't caught by ctest: always open the changed

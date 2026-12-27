@@ -418,6 +418,12 @@ image provider `image://moments/…` (`MomentsImages`), which sends the sign-in
 and keeps them in `~/.cache/reely/moments/pictures`. `tests/fake_immich.py` is
 a stand-in Immich with two years of photos, a trip and a day at the beach.
 
+Signing in to Immich or a shared folder uses `qml/TvForm.qml`: fields on
+the left, a keyboard on the right (letters, digits and `. @ : / - _`; `#+=`
+for more signs). The field being typed in has a coloured border. Letters
+from the phone or a USB keyboard arrive as key presses (`takesText`, see
+RemoteInput); Enter then goes to the next field.
+
 A shared folder (SMB) is connected by `deploy/reely-share-helper`, as root,
 when reely drops a request in `/var/lib/reely-share/inbox` (the path unit
 `reely-share.path` starts it). It writes the password to

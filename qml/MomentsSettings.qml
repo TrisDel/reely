@@ -9,15 +9,16 @@ FocusScope {
     id: root
     // "" the list; "immich" or "folder": signing in to one.
     property string form: ""
-    function open(f) { form = f; Qt.callLater(() => (f === "immich" ? serverField : shareField).forceActiveFocus()) }
+    function open(f) {
+        form = f
+        if (f === "immich") immichForm.open({ server: Moments.server })
+        else folderForm.open({ share: Moments.folderShare })
+    }
     StackView.onActivated: list.forceActiveFocus()
     Connections {
         target: Moments
         function onAccountChanged() { if (root.form === "immich" && Moments.signedIn) { root.form = ""; list.forceActiveFocus() } }
         function onFolderChanged() { if (root.form === "folder" && Moments.folderState === "connected") { root.form = ""; list.forceActiveFocus() } }
-    }
-    Keys.onPressed: event => {
-        if (root.form && Theme.isBack(event.key)) { root.form = ""; list.forceActiveFocus(); event.accepted = true }
     }
 
     readonly property var items: [
@@ -54,92 +55,43 @@ FocusScope {
         font.pixelSize: 26 * Theme.s
     }
 
-    // ---- Signing in to Immich ----
-    Column {
+    // ---- Signing in: typed with the TV's keyboard, a USB one or the phone's ----
+    TvForm {
+        id: immichForm
+        anchors.fill: parent
+        z: 2
         visible: root.form === "immich"
-        anchors { left: heading.left; top: hint.bottom; topMargin: 40 * Theme.s }
-        width: 900 * Theme.s
-        spacing: 20 * Theme.s
-        TextField {
-            id: serverField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Address of Immich, for example immich.local:2283")
-            text: Moments.server
-            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-            onAccepted: emailField.forceActiveFocus()
-            KeyNavigation.down: emailField
-        }
-        TextField {
-            id: emailField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Email address")
-            inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
-            onAccepted: passField.forceActiveFocus()
-            KeyNavigation.up: serverField
-            KeyNavigation.down: passField
-        }
-        TextField {
-            id: passField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Password")
-            echoMode: TextInput.Password
-            onAccepted: Moments.signIn(serverField.text, emailField.text, text)
-            KeyNavigation.up: emailField
-        }
-        Text {
-            width: parent.width
-            wrapMode: Text.WordWrap
-            text: Moments.busy ? qsTr("Signing in…") : Moments.error
-            color: Moments.busy ? Theme.textDim : "#e5534b"
-            font.pixelSize: 26 * Theme.s
-        }
+        focus: visible
+        title: qsTr("Connect Immich")
+        hint: qsTr("The address of your Immich, and the email address and password you sign in with. Typing is quickest with the phone app's keyboard. reely keeps a sign-in from Immich, not your password.")
+        fields: [
+            { key: "server", label: qsTr("Address of Immich"), placeholder: qsTr("for example immich.local:2283"), small: true },
+            { key: "email", label: qsTr("Email address"), placeholder: qsTr("the one you sign in to Immich with"), small: true },
+            { key: "password", label: qsTr("Password"), placeholder: "", secret: true }
+        ]
+        status: Moments.busy ? qsTr("Signing in…") : ""
+        error: Moments.error
+        onSubmitted: v => Moments.signIn(v.server, v.email, v.password)
+        onCancelled: { root.form = ""; list.forceActiveFocus() }
     }
-
-    // ---- Connecting a shared folder ----
-    Column {
+    TvForm {
+        id: folderForm
+        anchors.fill: parent
+        z: 2
         visible: root.form === "folder"
-        anchors { left: heading.left; top: hint.bottom; topMargin: 40 * Theme.s }
-        width: 900 * Theme.s
-        spacing: 20 * Theme.s
-        TextField {
-            id: shareField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Folder, for example //nas/Family")
-            text: Moments.folderShare
-            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
-            onAccepted: userField.forceActiveFocus()
-            KeyNavigation.down: userField
-        }
-        TextField {
-            id: userField
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Name on the NAS (empty when it needs none)")
-            inputMethodHints: Qt.ImhNoAutoUppercase
-            onAccepted: sharePass.forceActiveFocus()
-            KeyNavigation.up: shareField
-            KeyNavigation.down: sharePass
-        }
-        TextField {
-            id: sharePass
-            width: parent.width
-            font.pixelSize: 28 * Theme.s
-            placeholderText: qsTr("Password")
-            echoMode: TextInput.Password
-            onAccepted: Moments.connectFolder(shareField.text, userField.text, text)
-            KeyNavigation.up: userField
-        }
-        Text {
-            width: parent.width
-            wrapMode: Text.WordWrap
-            text: Moments.folderState === "connecting" ? qsTr("Connecting…") : Moments.folderState === "failed" ? Moments.folderMessage : ""
-            color: Moments.folderState === "connecting" ? Theme.textDim : "#e5534b"
-            font.pixelSize: 26 * Theme.s
-        }
+        focus: visible
+        title: qsTr("Connect a shared folder")
+        hint: qsTr("The folder's address as on a computer, for example //nas/Family, and the name and password for it. reely only reads the folder: it never changes or removes anything there.")
+        fields: [
+            { key: "share", label: qsTr("Folder"), placeholder: qsTr("for example //nas/Family") },
+            { key: "user", label: qsTr("Name on the NAS"), placeholder: qsTr("leave empty when it needs none") },
+            { key: "password", label: qsTr("Password"), placeholder: "", secret: true }
+        ]
+        submitLabel: qsTr("Connect")
+        status: Moments.folderState === "connecting" ? qsTr("Connecting…") : ""
+        error: Moments.folderState === "failed" ? Moments.folderMessage : ""
+        onSubmitted: v => Moments.connectFolder(v.share, v.user, v.password)
+        onCancelled: { root.form = ""; list.forceActiveFocus() }
     }
 
     // ---- The list ----
