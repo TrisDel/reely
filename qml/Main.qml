@@ -1229,6 +1229,13 @@ ApplicationWindow {
 
     VoicePill { id: voicePill; z: 210 }
 
+    // Short messages from apps, over whatever is on (not over the screensaver).
+    NoteBanner { id: noteBanner }
+    Connections {
+        target: Videos
+        function onNote(app, note) { if (!screensaver.active) noteBanner.show(note) }
+    }
+
     // Small, unobtrusive error toast.
     Rectangle {
         id: toast

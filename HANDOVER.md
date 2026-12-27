@@ -579,6 +579,9 @@ suite is the safety net — run it before every image build.
 - "reely": 9 (0.50.0): screen cards, screen/key/tick, ScreenView, and apps
   with "sites": [] (no --allow-net at all). Memory and Clocks are in the store.
   Colours from apps are #rrggbbaa; OutsideApp turns them into Qt's #aarrggbb.
+- "reely": 10 (0.51.0): watch in app.json and main.ts, NoteBanner, the
+  permission as reely's own switch at the top of the app's Settings. Launches
+  is in the store (Launch Library 2, about 15 questions an hour without a key).
 - A QML file that doesn't load isn't caught by ctest: always open the changed
   screens on the test TV before a release.
 - Being built, one at a time, each released before the next (the owner said to

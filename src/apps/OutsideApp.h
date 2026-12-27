@@ -59,7 +59,7 @@ public:
     // What apps ask of YouTube goes through this one (main.cpp).
     static void setYouTube(YouTubeSource *youtube);
     static void setPeerTube(PeerTubeSource *peertube);
-    static constexpr int kKit = 9;            // what this reely offers apps: "reely" in app.json, 1 up to this
+    static constexpr int kKit = 10;            // what this reely offers apps: "reely" in app.json, 1 up to this
 
     static bool siteOk(const QString &site);  // a real domain, nothing at home
     QString address(const QJsonValue &url) const;     // of one of its sites, or ""
@@ -75,6 +75,11 @@ public:
     // what: "start" (of: the card's id), "key" (of: up, down, left, right,
     // ok, menu, play, previous, next) or "tick".
     void screen(const QString &what, const QString &of, PageReply reply) override;
+    // "watch" in app.json ("reely": 10): every so many minutes reely asks
+    // watch(), which answers up to 5 short messages: [{id, text, sub, art}].
+    int watchEvery() const override { return m_watchEvery; }
+    void watch(Reply reply) override;
+    QVariantList notes(const QJsonValue &v) const;
 
 private:
     OutsideApp() = default;
@@ -87,6 +92,7 @@ private:
 
     QString m_id, m_name, m_about, m_more, m_by, m_version, m_folder;
     bool m_pulled = false, m_follow = false;
+    int m_watchEvery = 0;
     // The search it asked YouTube for: one at a time, since each is a program
     // that keeps a small box busy.
     QPointer<QObject> m_search;

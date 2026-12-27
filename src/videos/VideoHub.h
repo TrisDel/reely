@@ -55,6 +55,11 @@ public:
     Q_INVOKABLE QVariantMap about(const QString &app) const;
     // What people can choose for an app, and choosing (its first page is asked again).
     Q_INVOKABLE QVariantList settings(const QString &app) const;
+    // Short messages over what plays: only from an app on the home screen
+    // that was allowed to, at most 3 an hour, each once.
+    Q_INVOKABLE bool notesAllowed(const QString &app) const;
+    Q_INVOKABLE void setNotesAllowed(const QString &app, bool on);
+    Q_INVOKABLE void lookForNotes();                       // every minute by itself; now, for tests
     Q_INVOKABLE bool setSetting(const QString &app, const QString &id, const QVariant &value);
     // What the box keeps for an app: {channels, later, started}, how many of
     // each. forget: all of it goes, for good.
@@ -136,6 +141,7 @@ signals:
     void playRequested(const QVariantMap &video);
     void streamResolved(const QString &watchUrl, const QVariantMap &streams);
     void settingsChanged(const QString &app);
+    void note(const QString &app, const QVariantMap &note);   // {id, text, sub, art, name, icon}
     void sceneReady(const QString &app, const QVariantMap &scene);
     void sceneFailed(const QString &app, const QString &message);
     void soundReady(const QString &key, const QVariantMap &track);
@@ -143,6 +149,9 @@ signals:
     void streamResolveFailed(const QString &watchUrl, const QString &message);
 
 private:
+    QHash<QString, qint64> m_looked;                         // when each app last looked for messages
+    QHash<QString, QList<qint64>> m_shown;                   // when its messages were shown, this last hour
+    class QTimer *m_watch = nullptr;
     struct Feed { QDateTime at; QVariantList videos; };
     struct Home { QDateTime at; QVariantList rows; bool loading = false, partly = false; QString error; };
     struct Watched { double position = 0, duration = 0; qint64 at = 0; QVariantMap video; };

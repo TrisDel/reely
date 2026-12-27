@@ -12,7 +12,12 @@ FocusScope {
     property string app: ""
     property var items: []
 
-    function reload() { items = Videos.settings(app) }
+    // reely's own first: may it show messages over what plays?
+    function reload() {
+        const own = Videos.about(app).watch > 0
+            ? [{ id: "@notes", label: qsTr("Short messages over what plays"), kind: "switch", value: Videos.notesAllowed(app) }] : []
+        items = own.concat(Videos.settings(app))
+    }
     Component.onCompleted: reload()
     Connections { target: Videos; function onSettingsChanged(app) { if (app === root.app) root.reload() } }
     StackView.onActivated: { reload(); list.forceActiveFocus() }
@@ -20,6 +25,10 @@ FocusScope {
     function change(i, step) {
         const s = items[i]
         if (!s) return
+        if (s.id === "@notes") {
+            Videos.setNotesAllowed(app, !s.value)
+            return
+        }
         if (s.kind === "switch") {
             Videos.setSetting(app, s.id, !s.value)
             return

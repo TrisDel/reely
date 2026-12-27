@@ -56,6 +56,10 @@ public:
     virtual void rest() {}               // off the home screen: nothing runs
     virtual void setPulled(bool pulled) { Q_UNUSED(pulled) }     // the store took it back: it does nothing any more
     virtual void forget() {}             // removed completely: what it keeps itself goes
+    // Short messages over what plays (OutsideApp::watch): how often it wants
+    // to look, in minutes (0: never), and looking.
+    virtual int watchEvery() const { return 0; }
+    virtual void watch(Reply reply) { reply({}, {}); }
     // A screen of its own (OutsideApp::screen).
     virtual void screen(const QString &what, const QString &of, PageReply reply) { Q_UNUSED(what) Q_UNUSED(of) reply({}, {}); }
     // What people can choose for it (OutsideApp::settings).

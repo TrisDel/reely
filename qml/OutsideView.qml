@@ -33,7 +33,7 @@ FocusScope {
         loading = home && Videos.homeLoading(app)
         problem = home ? Videos.homeError(app) : ""
         if (home) {
-            hasSettings = Videos.settings(app).length > 0
+            hasSettings = Videos.settings(app).length > 0 || Videos.about(app).watch > 0
             canSearch = Videos.about(app).search !== false
             let watch = 0
             for (const r of Videos.homeRows(app))
