@@ -394,6 +394,15 @@ apps are in `~/.local/share/reely/apps/ID/VERSION`. The websites you agreed to
 are kept in `reely.conf` (`[store] sites`); a new version that needs more waits
 until you allow it.
 
+## Weather
+
+`src/weather/Weather` asks Open-Meteo for the forecast (now, every hour, a
+quarter of an hour for the next two hours, and every day) and its air-quality
+service for the European air index. `qml/WeatherSky.qml` draws the moving sky
+from the weather code (`kind`: sun, partly, cloud, fog, drizzle, rain, pour,
+snow, storm), day or night, and the moon's phase (worked out from a known new
+moon). `tests/fake_weather.py` answers both services.
+
 ## Moments
 
 Your own photos and videos, from Immich (`src/moments/Moments`, the QML

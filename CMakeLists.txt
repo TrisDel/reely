@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.52.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.53.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -169,6 +169,7 @@ qt_add_qml_module(reely
     qml/MomentsList.qml
     qml/MomentsViewer.qml
     qml/MomentsSettings.qml
+    qml/WeatherSky.qml
         qml/PeopleRow.qml
         qml/TrackPanel.qml
         qml/Screensaver.qml
@@ -182,6 +183,8 @@ qt_add_qml_module(reely
         icons/wide/music.png
         icons/wide/weather.png
         icons/wide/moments.png
+        icons/weather/cloud.png
+        icons/weather/glow.png
         icons/wide/apps.png
         icons/wide/settings.png
         icons/wide/install.png
