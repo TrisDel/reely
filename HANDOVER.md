@@ -595,6 +595,10 @@ suite is the safety net — run it before every image build.
 - 0.53.2: the owner's Immich has password sign-in off and OAuth on (with
   2FA there), so Moments connects with an API key. Addresses: internet names
   on https first, home addresses on :2283 first.
+- 0.53.3: the owner's box was killed by the kernel (out of memory, ~3 GB)
+  every few hours. glibc kept freed memory of big decoded pictures; main.cpp
+  sets M_MMAP_THRESHOLD and M_ARENA_MAX. Measure with VmRSS in
+  /proc/PID/status on the test TV, with SS=15 for the screensaver.
 - Releases go out as a pull request: this chat may push branches but not
   main. Push a branch, open a PR with `gh api repos/TrisDel/reely/pulls`, and
   the owner merges it.

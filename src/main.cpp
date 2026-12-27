@@ -49,10 +49,21 @@
 #include "input/RemoteInput.h"
 #ifdef REEL_WEB
 #include "web/WebServer.h"
+
+#include <malloc.h>
 #endif
 
 int main(int argc, char *argv[])
 {
+    // Big pictures (backdrops on the screensaver, photos in Moments) are
+    // decoded on several threads. glibc then keeps the freed memory of each
+    // one for later instead of giving it back, and raises the size from which
+    // it would give it back: over a few hours on the screensaver reely grew
+    // to 3 GB and the kernel stopped it (out of memory). A fixed threshold
+    // makes every big picture's memory go back when it's freed.
+    mallopt(M_MMAP_THRESHOLD, 4 * 1024 * 1024);
+    mallopt(M_ARENA_MAX, 4);
+
     // mpv renders through OpenGL inside the Qt Quick scene graph.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 
