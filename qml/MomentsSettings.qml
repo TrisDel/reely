@@ -15,6 +15,7 @@ FocusScope {
     readonly property var items: [
         { id: "immich", label: qsTr("Immich"), sub: qsTr("%1 · signed in as %2 · %3 photos and videos").arg(Moments.server).arg(Moments.userName || qsTr("you")).arg(Moments.count.toLocaleString(Qt.locale("en_GB"), "f", 0)), value: qsTr("Sign out") },
         { id: "similar", label: qsTr("Hide similar photos"), sub: qsTr("Near-copies that Immich found: the first one is shown"), value: Moments.hideSimilar ? qsTr("On") : qsTr("Off") },
+        { id: "saver", label: qsTr("Moments on the screensaver"), sub: qsTr("Your own photos instead of Apple's films, with where and when they were taken"), value: Moments.onScreensaver ? qsTr("On") : qsTr("Off") },
         { id: "nas", label: qsTr("Shared folder on the NAS"), sub: qsTr("Coming next: photos and videos that aren't in Immich, without the ones that are"), value: "" },
         { id: "never", label: qsTr("What's never shown"), sub: qsTr("Archived, hidden, locked and deleted photos in Immich"), value: "" }
     ]
@@ -122,6 +123,7 @@ FocusScope {
             const id = root.items[currentIndex].id
             if (id === "immich") Moments.signOut()
             else if (id === "similar") Moments.hideSimilar = !Moments.hideSimilar
+            else if (id === "saver") Moments.onScreensaver = !Moments.onScreensaver
             event.accepted = true
         }
     }

@@ -46,6 +46,8 @@ class Moments : public QObject
     Q_PROPERTY(QVariantList people READ people NOTIFY indexChanged)     // [{id, title, cover}]
     Q_PROPERTY(QVariantList albums READ albums NOTIFY indexChanged)     // [{id, title, sub, cover}]
     Q_PROPERTY(bool hideSimilar READ hideSimilar WRITE setHideSimilar NOTIFY settingsChanged)
+    // Your own photos on the screensaver, instead of Apple's films.
+    Q_PROPERTY(bool onScreensaver READ onScreensaver WRITE setOnScreensaver NOTIFY settingsChanged)
 
 public:
     explicit Moments(QObject *parent = nullptr);
@@ -64,6 +66,11 @@ public:
     QVariantList albums() const { return m_albums; }
     bool hideSimilar() const { return m_hideSimilar; }
     void setHideSimilar(bool on);
+    bool onScreensaver() const { return m_onScreensaver && signedIn() && !m_index.isEmpty(); }
+    void setOnScreensaver(bool on);
+    // Photos for the screensaver, in a random order: wide ones, no videos, no
+    // near-copies: [{backdropUrl, name: "Riva del Garda, 4 August 2026"}].
+    Q_INVOKABLE QVariantList screensaverItems(int count = 300) const;
 
     Q_INVOKABLE void signIn(const QString &server, const QString &email, const QString &password);
     Q_INVOKABLE void signOut();
@@ -113,7 +120,7 @@ private:
 
     QNetworkAccessManager m_net;
     QString m_server, m_token, m_user, m_error;
-    bool m_busy = false, m_hideSimilar = true, m_withSize = false;
+    bool m_busy = false, m_hideSimilar = true, m_withSize = false, m_onScreensaver = false;
     QList<QJsonObject> m_index;            // newest first
     QSet<QString> m_similar;               // near-copies Immich found: not shown
     QStringList m_buckets;                 // still to fetch

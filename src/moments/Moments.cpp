@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QNetworkReply>
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -79,6 +80,7 @@ Moments::Moments(QObject *parent) : QObject(parent)
     m_token = s.value(QStringLiteral("moments/token")).toString();
     m_user = s.value(QStringLiteral("moments/user")).toString();
     m_hideSimilar = s.value(QStringLiteral("moments/hideSimilar"), true).toBool();
+    m_onScreensaver = s.value(QStringLiteral("moments/onScreensaver"), false).toBool();
     loadIndex();
 }
 
@@ -92,6 +94,33 @@ void Moments::setHideSimilar(bool on)
     QSettings().setValue(QStringLiteral("moments/hideSimilar"), on);
     emit settingsChanged();
     rebuild();
+}
+
+void Moments::setOnScreensaver(bool on)
+{
+    if (m_onScreensaver == on)
+        return;
+    m_onScreensaver = on;
+    QSettings().setValue(QStringLiteral("moments/onScreensaver"), on);
+    emit settingsChanged();
+}
+
+QVariantList Moments::screensaverItems(int count) const
+{
+    QList<const QJsonObject *> wide;
+    for (const QJsonObject &a : m_index)
+        if (!a.value(QStringLiteral("video")).toBool() && a.value(QStringLiteral("ratio")).toDouble(1.5) >= 1.2
+            && !m_similar.contains(a.value(QStringLiteral("id")).toString()))
+            wide << &a;
+    QVariantList out;
+    QRandomGenerator *random = QRandomGenerator::global();
+    for (int i = 0; i < count && !wide.isEmpty(); ++i) {
+        const QJsonObject &a = *wide.takeAt(random->bounded(int(wide.size())));
+        const QString place = a.value(QStringLiteral("city")).toString(), day = QLocale(QLocale::English).toString(dayOf(a), QStringLiteral("d MMMM yyyy"));
+        out << QVariantMap{{"backdropUrl", picture(a.value(QStringLiteral("id")).toString(), true)},
+                           {"name", place.isEmpty() ? day : place + QStringLiteral(", ") + day}};
+    }
+    return out;
 }
 
 void Moments::setBusy(bool on, const QString &error)
