@@ -1,4 +1,7 @@
 #include "Moments.h"
+#include "MomentsFolder.h"
+
+#include <QThread>
 
 #include <QDateTime>
 #include <QFileInfo>
@@ -21,7 +24,7 @@
 
 namespace {
 QPointer<Moments> theOne;
-constexpr int kTripLeast = 12;           // photos and videos, or it's no trip
+constexpr int kTripLeast = 8;            // photos and videos, or it's no trip
 constexpr double kAwayKm = 40;
 
 QString indexPath()
@@ -81,7 +84,40 @@ Moments::Moments(QObject *parent) : QObject(parent)
     m_user = s.value(QStringLiteral("moments/user")).toString();
     m_hideSimilar = s.value(QStringLiteral("moments/hideSimilar"), true).toBool();
     m_onScreensaver = s.value(QStringLiteral("moments/onScreensaver"), false).toBool();
+    m_folderShare = s.value(QStringLiteral("moments/folder")).toString();
+    if (!m_folderShare.isEmpty())
+        m_folderState = QStringLiteral("connected");
     loadIndex();
+    m_folderWait.setInterval(1000);
+    connect(&m_folderWait, &QTimer::timeout, this, [this] {
+        QFile f(shareState() + QStringLiteral("/status.json"));
+        const QJsonObject o = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        const QString state = o.value(QStringLiteral("state")).toString();
+        if (o.value(QStringLiteral("id")).toString() != m_folderAsked || state == QLatin1String("working") || state.isEmpty()) {
+            // Nobody picks it up: the helper isn't there.
+            if (m_folderWait.property("ticks").toInt() > 60) {
+                m_folderWait.stop();
+                setFolder(QStringLiteral("failed"), tr("Nothing answered. Run sudo reely-setup once on the box, then try again."));
+            }
+            m_folderWait.setProperty("ticks", m_folderWait.property("ticks").toInt() + 1);
+            return;
+        }
+        m_folderWait.stop();
+        if (state == QLatin1String("connected")) {
+            m_folderShare = o.value(QStringLiteral("share")).toString();
+            QSettings().setValue(QStringLiteral("moments/folder"), m_folderShare);
+            setFolder(QStringLiteral("connected"));
+            emit accountChanged();
+            readFolder();
+        } else if (state == QLatin1String("forgotten")) {
+            setFolder({});
+        } else {
+            setFolder(QStringLiteral("failed"), o.value(QStringLiteral("message")).toString());
+        }
+    });
+    // The folder may have new photos since: read it again a little after the start.
+    if (!m_folderShare.isEmpty())
+        QTimer::singleShot(qEnvironmentVariableIsSet("REEL_SHARE_FOLDER") ? 0 : 30000, this, &Moments::readFolder);
 }
 
 Moments *Moments::the() { return theOne; }
@@ -108,7 +144,7 @@ void Moments::setOnScreensaver(bool on)
 QVariantList Moments::screensaverItems(int count) const
 {
     QList<const QJsonObject *> wide;
-    for (const QJsonObject &a : m_index)
+    for (const QJsonObject &a : m_all)
         if (!a.value(QStringLiteral("video")).toBool() && a.value(QStringLiteral("ratio")).toDouble(1.5) >= 1.2
             && !m_similar.contains(a.value(QStringLiteral("id")).toString()))
             wide << &a;
@@ -199,7 +235,10 @@ void Moments::signOut()
     m_token.clear();
     m_user.clear();
     m_index.clear();
-    QFile::remove(indexPath());
+    m_similar.clear();
+    m_people.clear();
+    m_albums.clear();
+    saveIndex();
     ++m_generation;
     emit accountChanged();
     rebuild();
@@ -220,21 +259,25 @@ void Moments::loadIndex()
         m_similar.insert(v.toString());
     m_people = o.value(QStringLiteral("people")).toArray().toVariantList();
     m_albums = o.value(QStringLiteral("albums")).toArray().toVariantList();
+    for (const QJsonValue &v : o.value(QStringLiteral("folder")).toArray())
+        m_folder << v.toObject();
     rebuild();
 }
 
 void Moments::saveIndex() const
 {
-    QJsonArray assets, similar;
+    QJsonArray assets, similar, folder;
     for (const QJsonObject &a : m_index)
         assets.append(a);
+    for (const QJsonObject &a : m_folder)
+        folder.append(a);
     for (const QString &s : m_similar)
         similar.append(s);
     QDir().mkpath(QFileInfo(indexPath()).path());
     QSaveFile f(indexPath());
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QJsonDocument(QJsonObject{{"assets", assets}, {"similar", similar}, {"people", QJsonArray::fromVariantList(m_people)},
-                                          {"albums", QJsonArray::fromVariantList(m_albums)}}).toJson(QJsonDocument::Compact));
+                                          {"albums", QJsonArray::fromVariantList(m_albums)}, {"folder", folder}}).toJson(QJsonDocument::Compact));
         f.commit();
     }
 }
@@ -418,7 +461,16 @@ QString Moments::picture(const QString &id, bool big) const
     return id.isEmpty() ? QString() : QStringLiteral("image://moments/%1/%2").arg(id, big ? QStringLiteral("preview") : QStringLiteral("thumbnail"));
 }
 
-QString Moments::videoUrl(const QString &id) const { return m_server + QStringLiteral("/api/assets/%1/video/playback").arg(id); }
+QString Moments::videoUrl(const QString &id) const
+{
+    if (id.startsWith(QLatin1String("nas:"))) {
+        for (const QJsonObject &a : m_folder)
+            if (a.value(QStringLiteral("id")).toString() == id)
+                return QUrl::fromLocalFile(MomentsFolder::root() + QLatin1Char('/') + a.value(QStringLiteral("path")).toString()).toString();
+        return {};
+    }
+    return m_server + QStringLiteral("/api/assets/%1/video/playback").arg(id);
+}
 
 QString Moments::authHeader() const { return QStringLiteral("Authorization: Bearer ") + m_token; }
 
@@ -480,8 +532,11 @@ QVariantList Moments::findTrips(const QList<QJsonObject> &index)
             for (const QJsonObject &a : items)
                 inCity += a.value(QStringLiteral("city")).toString() == city;
             // One place, or a country when it was more.
-            const QString title = !city.isEmpty() && (inCity * 2 >= items.size() || country.isEmpty()) ? city : !country.isEmpty() ? country : tr("A day out");
             const qint64 length = run.first().daysTo(run.last()) + 1;
+            // Photos from the folder carry no place name: then when it was.
+            const QString title = !city.isEmpty() && (inCity * 2 >= items.size() || country.isEmpty()) ? city : !country.isEmpty() ? country
+                                : length == 1 ? tr("A day out in %1").arg(QLocale(QLocale::English).toString(run.first(), QStringLiteral("MMMM yyyy")))
+                                              : tr("A trip in %1").arg(QLocale(QLocale::English).toString(run.first(), QStringLiteral("MMMM yyyy")));
             QStringList sub;
             if (title != country && !country.isEmpty())
                 sub << country;
@@ -517,8 +572,10 @@ QVariantList Moments::findTrips(const QList<QJsonObject> &index)
 
 void Moments::rebuild()
 {
+    m_all = m_index + m_folder;
+    std::sort(m_all.begin(), m_all.end(), [](const QJsonObject &a, const QJsonObject &b) { return a.value(QStringLiteral("at")).toDouble() > b.value(QStringLiteral("at")).toDouble(); });
     QList<QJsonObject> shown;
-    for (const QJsonObject &a : std::as_const(m_index))
+    for (const QJsonObject &a : std::as_const(m_all))
         if (!m_hideSimilar || !m_similar.contains(a.value(QStringLiteral("id")).toString()))
             shown << a;
     // Months.
@@ -622,7 +679,7 @@ void Moments::list(const QString &kind, const QString &key)
                          : QDate::fromString(key.section(QLatin1Char('_'), 0, 0), Qt::ISODate);
         const QDate to = kind == QLatin1String("month") ? from.addMonths(1).addDays(-1) : kind == QLatin1String("day") ? from
                        : QDate::fromString(key.section(QLatin1Char('_'), 1), Qt::ISODate);
-        for (const QJsonObject &a : std::as_const(m_index))
+        for (const QJsonObject &a : std::as_const(m_all))
             if (const QDate d = dayOf(a); d >= from && d <= to && shown(a))
                 items << a;
         QString title = kind == QLatin1String("month") ? monthTitle(from) : dayTitle(from), sub;
@@ -639,7 +696,7 @@ void Moments::list(const QString &kind, const QString &key)
     if (kind == QLatin1String("ids")) {
         const QStringList ids = key.split(QLatin1Char(','));
         const QSet<QString> want(ids.cbegin(), ids.cend());
-        for (const QJsonObject &a : std::as_const(m_index))
+        for (const QJsonObject &a : std::as_const(m_all))
             if (want.contains(a.value(QStringLiteral("id")).toString()))
                 items << a;
         emit listReady(kind, key, grouped(items.isEmpty() ? QString() : tr("On this day in %1").arg(dayOf(items.first()).year()), {}, items));
@@ -649,7 +706,7 @@ void Moments::list(const QString &kind, const QString &key)
     const auto fromIds = [this, kind, key, shown](const QStringList &ids, const QString &title) {
         const QSet<QString> want(ids.cbegin(), ids.cend());
         QList<QJsonObject> found;
-        for (const QJsonObject &a : std::as_const(m_index))
+        for (const QJsonObject &a : std::as_const(m_all))
             if (want.contains(a.value(QStringLiteral("id")).toString()) && shown(a))
                 found << a;
         emit listReady(kind, key, grouped(title, {}, found, true));
@@ -677,6 +734,17 @@ void Moments::list(const QString &kind, const QString &key)
 
 void Moments::details(const QString &id)
 {
+    if (id.startsWith(QLatin1String("nas:"))) {
+        for (const QJsonObject &a : std::as_const(m_folder))
+            if (a.value(QStringLiteral("id")).toString() == id) {
+                const QString path = a.value(QStringLiteral("path")).toString();
+                QTimer::singleShot(0, this, [this, id, a, path] {
+                    emit detailsReady(id, {{"camera", a.value(QStringLiteral("camera")).toString()}, {"name", path.section(QLatin1Char('/'), -1)},
+                                           {"from", tr("the shared folder")}, {"place", QString()}, {"people", QString()}});
+                });
+            }
+        return;
+    }
     json(QStringLiteral("GET"), QStringLiteral("/api/assets/") + id, {}, [this, id](const QJsonValue &v, int) {
         const QJsonObject exif = v[QStringLiteral("exifInfo")].toObject();
         QStringList people;
@@ -691,5 +759,164 @@ void Moments::details(const QString &id)
                                    .filter(QRegularExpression(QStringLiteral("."))).join(QLatin1Char(' '));
         emit detailsReady(id, {{"place", place.join(QStringLiteral(", "))}, {"people", people.join(QStringLiteral(", "))},
                                {"camera", camera}, {"name", v[QStringLiteral("originalFileName")].toString()}, {"from", QStringLiteral("Immich")}});
+    });
+}
+
+// ---------------------------------------------------------------------------
+// The shared folder on the NAS
+
+QString Moments::shareState() const
+{
+    const QString set = qEnvironmentVariable("REEL_SHARE_STATE");
+    return set.isEmpty() ? QStringLiteral("/var/lib/reely-share") : set;
+}
+
+void Moments::setFolder(const QString &state, const QString &message)
+{
+    m_folderState = state;
+    m_folderMessage = message;
+    emit folderChanged();
+}
+
+void Moments::connectFolder(const QString &share, const QString &user, const QString &password)
+{
+    if (share.trimmed().isEmpty())
+        return setFolder(QStringLiteral("failed"), tr("Type the folder's address first, for example //nas/Family."));
+    m_folderAsked = QStringLiteral("m%1").arg(QDateTime::currentMSecsSinceEpoch());
+    const QByteArray request = QJsonDocument(QJsonObject{{"id", m_folderAsked}, {"action", "connect"}, {"share", share.trimmed()},
+                                                         {"user", user.trimmed()}, {"password", password}}).toJson(QJsonDocument::Compact);
+    QFile f(shareState() + QStringLiteral("/inbox/request"));
+    if (!f.open(QIODevice::WriteOnly) || f.write(request) != request.size())
+        return setFolder(QStringLiteral("failed"), tr("This box can't connect a shared folder yet. Run sudo reely-setup once, then try again."));
+    f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    f.close();
+    setFolder(QStringLiteral("connecting"));
+    m_folderWait.setProperty("ticks", 0);
+    m_folderWait.start();
+}
+
+void Moments::forgetFolder()
+{
+    if (m_folderStop)
+        *m_folderStop = true;
+    m_folderAsked = QStringLiteral("m%1").arg(QDateTime::currentMSecsSinceEpoch());
+    QFile f(shareState() + QStringLiteral("/inbox/request"));
+    if (f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(QJsonObject{{"id", m_folderAsked}, {"action", "forget"}}).toJson(QJsonDocument::Compact));
+    QSettings().remove(QStringLiteral("moments/folder"));
+    m_folderShare.clear();
+    m_folder.clear();
+    m_folderProgress.clear();
+    QFile::remove(MomentsFolder::cacheFile());
+    saveIndex();
+    rebuild();
+    setFolder({});
+    emit accountChanged();
+}
+
+void Moments::readFolder()
+{
+    if (m_folderReading || m_folderShare.isEmpty())
+        return;
+    m_folderReading = true;
+    m_folderStop = std::make_shared<std::atomic_bool>(false);
+    m_folderProgress = tr("Looking at the files…");
+    emit folderChanged();
+    QPointer<Moments> self(this);
+    auto stop = m_folderStop;
+    QThread *t = QThread::create([self, stop] {
+        const auto progress = [self](int done, int all) {
+            QMetaObject::invokeMethod(self, [self, done, all] {
+                if (!self)
+                    return;
+                const QLocale l(QLocale::English);
+                self->m_folderProgress = tr("Reading %1 of %2…").arg(l.toString(done), l.toString(all));
+                emit self->folderChanged();
+            }, Qt::QueuedConnection);
+        };
+        QList<MomentsFolder::Found> copies;
+        const QList<MomentsFolder::Found> kept = MomentsFolder::withoutCopies(MomentsFolder::scan(MomentsFolder::root(), progress, *stop), &copies);
+        QVariantList found;
+        for (const MomentsFolder::Found &f : kept)
+            found << QVariantMap{{"id", QStringLiteral("nas:") + f.sha1}, {"sha1", f.sha1}, {"path", f.path}, {"at", f.at}, {"video", f.video},
+                                 {"seconds", f.seconds}, {"lat", f.lat}, {"lon", f.lon}, {"located", f.located}, {"ratio", f.ratio},
+                                 {"camera", f.camera}, {"copies", int(copies.size())}};
+        if (!*stop)
+            QMetaObject::invokeMethod(self, [self, found] { if (self) self->folderRead(found); }, Qt::QueuedConnection);
+    });
+    connect(t, &QThread::finished, t, &QObject::deleteLater);
+    connect(t, &QThread::finished, this, [this] { m_folderReading = false; });
+    t->start(QThread::LowPriority);
+}
+
+void Moments::folderRead(const QVariantList &found)
+{
+    QList<QJsonObject> todo;
+    for (const QVariant &v : found) {
+        const QVariantMap m = v.toMap();
+        QJsonObject a{{"id", m.value("id").toString()}, {"sha1", m.value("sha1").toString()}, {"path", m.value("path").toString()},
+                      {"at", m.value("at").toDouble()}, {"nas", true}};
+        if (m.value("video").toBool()) {
+            a.insert(QStringLiteral("video"), true);
+            a.insert(QStringLiteral("seconds"), m.value("seconds").toInt());
+        }
+        if (m.value("located").toBool()) {
+            a.insert(QStringLiteral("lat"), m.value("lat").toDouble());
+            a.insert(QStringLiteral("lon"), m.value("lon").toDouble());
+        }
+        if (m.value("ratio").toDouble() > 0)
+            a.insert(QStringLiteral("ratio"), m.value("ratio").toDouble());
+        if (!m.value("camera").toString().isEmpty())
+            a.insert(QStringLiteral("camera"), m.value("camera").toString());
+        todo << a;
+    }
+    m_folderProgress = found.isEmpty() ? QString() : found.first().toMap().value("copies").toString();
+    checkWithImmich({}, todo);
+}
+
+// What Immich has already stays out: the same file (its SHA-1, which Immich
+// knows), or the same moment, to the second.
+void Moments::checkWithImmich(QList<QJsonObject> left, const QList<QJsonObject> &todo)
+{
+    const auto finish = [this](const QList<QJsonObject> &kept, int all) {
+        QSet<qint64> moments;
+        for (const QJsonObject &a : std::as_const(m_index))
+            moments.insert(qint64(a.value(QStringLiteral("at")).toDouble()) * 2 + a.value(QStringLiteral("video")).toBool());
+        m_folder.clear();
+        for (const QJsonObject &a : kept)
+            if (!moments.contains(qint64(a.value(QStringLiteral("at")).toDouble()) * 2 + a.value(QStringLiteral("video")).toBool()))
+                m_folder << a;
+        const QLocale l(QLocale::English);
+        const int inImmich = all - int(m_folder.size());
+        m_folderProgress = all == 0 ? tr("No photos or videos in it")
+                         : inImmich > 0 ? tr("%1 photos and videos, %2 of them already in Immich").arg(l.toString(all), l.toString(inImmich))
+                                        : tr("%1 photos and videos").arg(l.toString(all));
+        saveIndex();
+        rebuild();
+        emit folderChanged();
+    };
+    if (!signedIn() || todo.isEmpty())
+        return finish(left + todo, int(left.size() + todo.size()));
+    // 500 at a time.
+    const QList<QJsonObject> now = todo.mid(0, 500), later = todo.mid(500);
+    QJsonArray ask;
+    for (const QJsonObject &a : now)
+        ask.append(QJsonObject{{"id", a.value(QStringLiteral("id"))}, {"checksum", a.value(QStringLiteral("sha1"))}});
+    json(QStringLiteral("POST"), QStringLiteral("/api/assets/bulk-upload-check"), {{"assets", ask}}, [this, left, now, later, finish](const QJsonValue &v, int) mutable {
+        QSet<QString> known;
+        for (const QJsonValue &r : v[QStringLiteral("results")].toArray())
+            if (r[QStringLiteral("action")].toString() == QLatin1String("reject") && r[QStringLiteral("reason")].toString() == QLatin1String("duplicate"))
+                known.insert(r[QStringLiteral("id")].toString());
+        for (const QJsonObject &a : now)
+            if (!known.contains(a.value(QStringLiteral("id")).toString()))
+                left << a;
+        if (later.isEmpty()) {
+            const int all = int(left.size() + known.size() + property("knownSoFar").toInt());
+            setProperty("knownSoFar", 0);
+            finish(left, all);
+        } else {
+            setProperty("knownSoFar", property("knownSoFar").toInt() + int(known.size()));
+            checkWithImmich(left, later);
+        }
     });
 }

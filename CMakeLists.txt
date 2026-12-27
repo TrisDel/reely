@@ -89,6 +89,7 @@ set(REEL_SOURCES
     src/weather/Weather.h           src/weather/Weather.cpp
     src/moments/Moments.h           src/moments/Moments.cpp
     src/moments/MomentsImages.h     src/moments/MomentsImages.cpp
+    src/moments/MomentsFolder.h     src/moments/MomentsFolder.cpp
 )
 
 if(REEL_HAVE_WEB)

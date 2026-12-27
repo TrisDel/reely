@@ -409,6 +409,18 @@ image provider `image://moments/…` (`MomentsImages`), which sends the sign-in
 and keeps them in `~/.cache/reely/moments/pictures`. `tests/fake_immich.py` is
 a stand-in Immich with two years of photos, a trip and a day at the beach.
 
+A shared folder (SMB) is connected by `deploy/reely-share-helper`, as root,
+when reely drops a request in `/var/lib/reely-share/inbox` (the path unit
+`reely-share.path` starts it). It writes the password to
+`/etc/reely/share-credentials` (root only) and a read-only cifs mount with an
+automount at `/var/lib/reely-share/folder`. `MomentsFolder` reads every photo
+and video there once: EXIF (date, GPS, camera), a video's `mvhd` and `©xyz`,
+the SHA-1 and a 64-bit picture hash, and makes the pictures in the cache.
+Copies inside the folder are the same SHA-1, or the same second with nearly
+the same picture hash. Against Immich: `POST /api/assets/bulk-upload-check`
+with the SHA-1s, and the same second as an Immich photo. `REEL_SHARE_FOLDER`
+points it at any folder, for tests.
+
 ## Build
 
 Needs Qt ≥ 6.5 (Debian 13 ships 6.8) and libmpv.
