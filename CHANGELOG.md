@@ -5,6 +5,22 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.53.2
+- Moments can connect to Immich with an API key, made in Immich under
+  Account Settings → API Keys. That's the way in for an Immich that signs in
+  only through OAuth (password sign-in turned off) or with a second step.
+  When Immich says password sign-in is off, Moments goes to the API key form
+  by itself and explains why. Pictures, videos and everything else use the
+  key; signing out forgets it.
+- Moments understands the Immich address the way you'd type it. A name on
+  the internet, like pics.example.org, is tried on https first; an address in
+  the home, like 192.168.1.20 or immich.local, on Immich's own port 2283
+  first. If the first doesn't answer, the other is tried. Before, a name
+  without a port always got :2283 added, so an internet address didn't work.
+- When something in front of Immich asks for its own sign-in (a second step
+  such as Cloudflare Access or Authelia), Moments says so and suggests
+  Immich's address at home, instead of a vague "Immich said no".
+
 ## 0.53.1
 - Connecting Immich or a shared folder in Moments works with the remote or a
   controller. There's now a keyboard on the screen, as when searching, and

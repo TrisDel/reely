@@ -592,6 +592,9 @@ suite is the safety net — run it before every image build.
 - 0.53.1: Moments' sign-in had plain TextFields, which a remote can't type
   into (no keyboard appears). Typed screens use TvForm.qml or LetterKeys.
   LoginView.qml (Jellyfin) still has TextFields: the same problem.
+- 0.53.2: the owner's Immich has password sign-in off and OAuth on (with
+  2FA there), so Moments connects with an API key. Addresses: internet names
+  on https first, home addresses on :2283 first.
 - Releases go out as a pull request: this chat may push branches but not
   main. Push a branch, open a PR with `gh api repos/TrisDel/reely/pulls`, and
   the owner merges it.

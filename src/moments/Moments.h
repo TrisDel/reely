@@ -65,7 +65,7 @@ public:
     explicit Moments(QObject *parent = nullptr);
     static Moments *the();
 
-    bool signedIn() const { return !m_token.isEmpty(); }
+    bool signedIn() const { return !m_token.isEmpty() || !m_key.isEmpty(); }
     bool ready() const { return signedIn() || m_folderState == QLatin1String("connected"); }
     QString folderState() const { return m_folderState; }
     QString folderShare() const { return m_folderShare; }
@@ -95,6 +95,10 @@ public:
     Q_INVOKABLE QVariantList screensaverItems(int count = 300) const;
 
     Q_INVOKABLE void signIn(const QString &server, const QString &email, const QString &password);
+    static QStringList addressesFor(const QString &typed);
+    // With an API key made in Immich (Account Settings → API Keys): for an
+    // Immich that signs in only through OAuth, or with a second step.
+    Q_INVOKABLE void signInWithKey(const QString &server, const QString &key);
     Q_INVOKABLE void signOut();
     // Everything again from Immich: new photos, people, albums.
     Q_INVOKABLE void refresh();
@@ -125,11 +129,15 @@ signals:
     void indexChanged();
     void settingsChanged();
     void signInFailed(const QString &message);
+    // Immich has password sign-in turned off: an API key is the way in.
+    void needsKey();
     void folderChanged();
     void listReady(const QString &kind, const QString &key, const QVariantMap &list);
     void detailsReady(const QString &id, const QVariantMap &details);
 
 private:
+    void trySignIn(QStringList left, const QString &email, const QString &password, const QString &key, const QString &firstProblem);
+    void addAuth(QNetworkRequest &r) const;
     void json(const QString &method, const QString &pathAndQuery, const QJsonObject &body,
               std::function<void(const QJsonValue &, int status)> done);
     void loadIndex();
@@ -142,7 +150,7 @@ private:
     void setBusy(bool on, const QString &error = {});
 
     QNetworkAccessManager m_net;
-    QString m_server, m_token, m_user, m_error;
+    QString m_server, m_token, m_key, m_tryKey, m_user, m_error;
     bool m_busy = false, m_hideSimilar = true, m_withSize = false, m_onScreensaver = false;
     QList<QJsonObject> m_index;            // newest first
     QList<QJsonObject> m_all;              // Immich's and the folder's, newest first

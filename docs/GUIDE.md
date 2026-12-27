@@ -424,6 +424,14 @@ for more signs). The field being typed in has a coloured border. Letters
 from the phone or a USB keyboard arrive as key presses (`takesText`, see
 RemoteInput); Enter then goes to the next field.
 
+Immich can also be connected with an API key (`signInWithKey`, checked with
+`GET /api/users/me`, then sent as `x-api-key`). When `/api/auth/login`
+answers 401 "Password login has been disabled" (OAuth only), Moments emits
+`needsKey` and the settings switch to the key form. A typed address is tried
+as `addressesFor` says: a name on the internet on https first, an address at
+home on port 2283 first. The stand-in has `--oauth-only` and the key
+`key-for-reely`.
+
 A shared folder (SMB) is connected by `deploy/reely-share-helper`, as root,
 when reely drops a request in `/var/lib/reely-share/inbox` (the path unit
 `reely-share.path` starts it). It writes the password to

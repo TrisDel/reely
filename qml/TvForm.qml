@@ -17,6 +17,8 @@ FocusScope {
     property string hint
     property var fields: []
     property string submitLabel: qsTr("Connect")
+    property string otherLabel: ""      // a third button, like "Use an API key instead"
+    signal other()
     property string error: ""
     property string status: ""          // "Signing in…" and so on
     signal submitted(var values)
@@ -151,8 +153,17 @@ FocusScope {
                 label: qsTr("Cancel")
                 KeyNavigation.up: rows.count ? rows.itemAt(rows.count - 1) : null
                 KeyNavigation.left: connectBtn
-                KeyNavigation.right: keyboard
+                KeyNavigation.right: otherBtn.visible ? otherBtn : keyboard
                 onClicked: root.cancelled()
+            }
+            Pill {
+                id: otherBtn
+                visible: root.otherLabel.length > 0
+                label: root.otherLabel
+                KeyNavigation.up: rows.count ? rows.itemAt(rows.count - 1) : null
+                KeyNavigation.left: cancelBtn
+                KeyNavigation.right: keyboard
+                onClicked: root.other()
             }
         }
     }

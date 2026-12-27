@@ -1,4 +1,6 @@
 #include "Moments.h"
+
+#include <QHostAddress>
 #include "MomentsFolder.h"
 
 #include <QThread>
@@ -81,6 +83,7 @@ Moments::Moments(QObject *parent) : QObject(parent)
     QSettings s;
     m_server = s.value(QStringLiteral("moments/server")).toString();
     m_token = s.value(QStringLiteral("moments/token")).toString();
+    m_key = s.value(QStringLiteral("moments/key")).toString();
     m_user = s.value(QStringLiteral("moments/user")).toString();
     m_hideSimilar = s.value(QStringLiteral("moments/hideSimilar"), true).toBool();
     m_onScreensaver = s.value(QStringLiteral("moments/onScreensaver"), false).toBool();
@@ -169,7 +172,7 @@ void Moments::setBusy(bool on, const QString &error)
 QNetworkReply *Moments::get(const QString &pathAndQuery)
 {
     QNetworkRequest r(QUrl(m_server + pathAndQuery));
-    r.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    addAuth(r);
     r.setTransferTimeout(30000);
     return m_net.get(r);
 }
@@ -177,8 +180,7 @@ QNetworkReply *Moments::get(const QString &pathAndQuery)
 void Moments::json(const QString &method, const QString &pathAndQuery, const QJsonObject &body, std::function<void(const QJsonValue &, int)> done)
 {
     QNetworkRequest r(QUrl(m_server + pathAndQuery));
-    if (!m_token.isEmpty())
-        r.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+    addAuth(r);
     r.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     r.setTransferTimeout(30000);
     QNetworkReply *reply = method == QLatin1String("POST") ? m_net.post(r, QJsonDocument(body).toJson(QJsonDocument::Compact)) : m_net.get(r);
@@ -193,39 +195,131 @@ void Moments::json(const QString &method, const QString &pathAndQuery, const QJs
 // ---------------------------------------------------------------------------
 // Signing in
 
+// The addresses to try for what was typed. With http:// or https://, or a
+// port, just that. A name on the internet (pics.example.org) is usually
+// behind a web server on https; an address at home (192.168.1.20,
+// immich.local, nas) is Immich itself on its own port, 2283. Both are tried,
+// the likelier first.
+QStringList Moments::addressesFor(const QString &typed)
+{
+    QString t = typed.trimmed();
+    while (t.endsWith(QLatin1Char('/')))
+        t.chop(1);
+    if (t.isEmpty())
+        return {};
+    if (t.contains(QStringLiteral("://")))
+        return {t};
+    const QString host = t.section(QLatin1Char('/'), 0, 0);
+    if (host.contains(QLatin1Char(':')))
+        return {QStringLiteral("http://") + t, QStringLiteral("https://") + t};
+    const bool home = QHostAddress(host).protocol() != QAbstractSocket::UnknownNetworkLayerProtocol
+                   || !host.contains(QLatin1Char('.'))
+                   || host.endsWith(QStringLiteral(".local")) || host.endsWith(QStringLiteral(".lan"))
+                   || host.endsWith(QStringLiteral(".home")) || host.endsWith(QStringLiteral(".internal"));
+    const QString atHome = QStringLiteral("http://") + host + QStringLiteral(":2283") + t.mid(host.size());
+    const QString outside = QStringLiteral("https://") + t;
+    return home ? QStringList{atHome, outside} : QStringList{outside, atHome};
+}
+
 void Moments::signIn(const QString &serverIn, const QString &email, const QString &password)
 {
-    QString server = serverIn.trimmed();
-    while (server.endsWith(QLatin1Char('/')))
-        server.chop(1);
-    if (!server.contains(QStringLiteral("://")))
-        server.prepend(QStringLiteral("http://"));
-    // Immich's own port, when only a name or an address was typed.
-    if (!serverIn.contains(QStringLiteral("://")) && !serverIn.contains(QLatin1Char(':')))
-        server += QStringLiteral(":2283");
-    m_server = server;
     m_token.clear();
+    m_key.clear();
     setBusy(true);
-    json(QStringLiteral("POST"), QStringLiteral("/api/auth/login"), {{"email", email.trimmed()}, {"password", password}}, [this, server](const QJsonValue &v, int status) {
-        const QString token = v[QStringLiteral("accessToken")].toString();
-        if (token.isEmpty()) {
-            const QString why = status == 401 ? tr("That email address or password isn't right.")
-                              : status < 0    ? tr("Immich didn't answer at %1. Is the address right?").arg(server)
-                                              : tr("Immich said no (%1).").arg(status);
-            setBusy(false, why);
-            emit signInFailed(why);
+    trySignIn(addressesFor(serverIn), email.trimmed(), password, QString(), QString());
+}
+
+void Moments::signInWithKey(const QString &serverIn, const QString &key)
+{
+    m_token.clear();
+    m_key.clear();
+    if (key.trimmed().isEmpty()) {
+        setBusy(false, tr("Type or paste the API key from Immich."));
+        emit signInFailed(m_error);
+        return;
+    }
+    setBusy(true);
+    trySignIn(addressesFor(serverIn), QString(), QString(), key.trimmed(), QString());
+}
+
+void Moments::trySignIn(QStringList left, const QString &email, const QString &password, const QString &key, const QString &firstProblem)
+{
+    if (left.isEmpty()) {
+        m_tryKey.clear();
+        const QString why = firstProblem.isEmpty() ? tr("Type the address of your Immich.") : firstProblem;
+        setBusy(false, why);
+        emit signInFailed(why);
+        return;
+    }
+    const QString server = left.takeFirst();
+    m_server = server;
+    m_tryKey = key;                  // json() sends it while trying
+    auto done = [this, server, left, email, password, key, firstProblem](const QJsonValue &v, int status) {
+        const QString token = key.isEmpty() ? v[QStringLiteral("accessToken")].toString() : QString();
+        const QString name = v[QStringLiteral("name")].toString();
+        const bool ok = key.isEmpty() ? !token.isEmpty() : (status == 200 && v.isObject() && v[QStringLiteral("id")].isString());
+        if (!ok) {
+            QString why;
+            bool tryNext = false;
+            const QString message = v[QStringLiteral("message")].toString();
+            if (status == 401 && key.isEmpty() && message.contains(QStringLiteral("disabled"), Qt::CaseInsensitive)) {
+                why = tr("Your Immich only lets you sign in through OAuth, so a password can't be used here. Connect with an API key instead.");
+                m_tryKey.clear();
+                setBusy(false, why);
+                emit needsKey();
+                emit signInFailed(why);
+                return;
+            } else if (status == 401) {
+                why = key.isEmpty() ? tr("That email address or password isn't right.")
+                                    : tr("Immich doesn't know that API key. Check that it's typed exactly, or make a new one.");
+            } else if (status == 403 && !key.isEmpty() && message.contains(QStringLiteral("permission"), Qt::CaseInsensitive)) {
+                why = tr("That API key isn't allowed to do enough. In Immich, make a new one with all permissions.");
+            } else if (status < 0 || status == 404 || status == 502 || status == 503) {
+                why = tr("Immich didn't answer at %1. Is the address right?").arg(server);
+                tryNext = true;
+            } else if ((status >= 300 && status < 400) || status == 200 || status == 201 || status == 403) {
+                // A page that isn't Immich's answer: a guard in front of it
+                // (Cloudflare Access, Authelia and the like) wants its own sign-in.
+                why = tr("Something in front of Immich at %1 asks for a sign-in of its own, like a second step. "
+                         "Use Immich's address in your home instead, for example 192.168.1.20:2283.").arg(server);
+                tryNext = true;
+            } else {
+                why = tr("Immich said no (%1).").arg(status);
+            }
+            // A real reason beats "didn't answer"; between two of the same, the first.
+            const bool noAnswer = status < 0 || status == 404 || status == 502 || status == 503;
+            const QString problem = firstProblem.isEmpty() || !noAnswer ? why : firstProblem;
+            if (tryNext && !left.isEmpty()) {
+                trySignIn(left, email, password, key, problem);
+                return;
+            }
+            m_tryKey.clear();
+            setBusy(false, problem);
+            emit signInFailed(problem);
             return;
         }
+        m_tryKey.clear();
         m_token = token;
-        m_user = v[QStringLiteral("name")].toString();
+        m_key = key;
+        m_user = name;
         QSettings s;
         s.setValue(QStringLiteral("moments/server"), m_server);
-        s.setValue(QStringLiteral("moments/token"), m_token);
+        if (key.isEmpty()) {
+            s.setValue(QStringLiteral("moments/token"), m_token);
+            s.remove(QStringLiteral("moments/key"));
+        } else {
+            s.setValue(QStringLiteral("moments/key"), m_key);
+            s.remove(QStringLiteral("moments/token"));
+        }
         s.setValue(QStringLiteral("moments/user"), m_user);
         setBusy(false);
         emit accountChanged();
         refresh();
-    });
+    };
+    if (key.isEmpty())
+        json(QStringLiteral("POST"), QStringLiteral("/api/auth/login"), {{"email", email}, {"password", password}}, done);
+    else
+        json(QStringLiteral("GET"), QStringLiteral("/api/users/me"), {}, done);
 }
 
 void Moments::signOut()
@@ -233,6 +327,7 @@ void Moments::signOut()
     QSettings s;
     s.remove(QStringLiteral("moments"));
     m_token.clear();
+    m_key.clear();
     m_user.clear();
     m_index.clear();
     m_similar.clear();
@@ -472,7 +567,19 @@ QString Moments::videoUrl(const QString &id) const
     return m_server + QStringLiteral("/api/assets/%1/video/playback").arg(id);
 }
 
-QString Moments::authHeader() const { return QStringLiteral("Authorization: Bearer ") + m_token; }
+QString Moments::authHeader() const
+{
+    return m_key.isEmpty() ? QStringLiteral("Authorization: Bearer ") + m_token : QStringLiteral("x-api-key: ") + m_key;
+}
+
+void Moments::addAuth(QNetworkRequest &r) const
+{
+    const QString key = m_tryKey.isEmpty() ? m_key : m_tryKey;
+    if (!key.isEmpty())
+        r.setRawHeader("x-api-key", key.toUtf8());
+    else if (!m_token.isEmpty())
+        r.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
+}
 
 // ---------------------------------------------------------------------------
 // What the first page shows
