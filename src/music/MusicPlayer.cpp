@@ -7,6 +7,7 @@
 #include "../library/LibraryClient.h"
 #include "../player/AudioOptions.h"
 
+#include <utility>
 #include <QRandomGenerator>
 #include <QSettings>
 #include <QTimer>
@@ -15,9 +16,12 @@
 #include <vector>
 
 namespace {
-enum Observed : quint64 { TimePos = 1, Duration, Pause, Idle };
+enum Observed : quint64 { TimePos = 1, Duration, Pause, Idle, NowOnAir };
 
 QString text(const QVariantMap &m, const char *key) { return m.value(QLatin1String(key)).toString(); }
+// From an app (radio, a podcast): not from the music server, so it gets
+// none of the server's sign-in and isn't told about it.
+bool outside(const QVariantMap &track) { return track.value(QStringLiteral("outside")).toBool(); }
 } // namespace
 
 MusicPlayer::MusicPlayer(QObject *parent)
@@ -215,6 +219,8 @@ void MusicPlayer::ensurePlayer()
     mpv_observe_property(m_mpv, Duration, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, Pause, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, Idle, "idle-active", MPV_FORMAT_FLAG);
+    // What a radio station says it plays now.
+    mpv_observe_property(m_mpv, NowOnAir, "metadata/by-key/icy-title", MPV_FORMAT_STRING);
     mpv_set_wakeup_callback(m_mpv, [](void *self) {
         QMetaObject::invokeMethod(static_cast<MusicPlayer *>(self), "processEvents", Qt::QueuedConnection);
     }, this);
@@ -274,7 +280,7 @@ void MusicPlayer::open(int index)
     if (index < 0 || index >= m_queue.size())
         return;
     ensurePlayer();
-    Backend *backend = this->backend();
+    Backend *backend = outside(m_queue.value(index).toMap()) ? nullptr : this->backend();
     const QByteArray headers = backend ? backend->streamHeaders().toUtf8() : QByteArray();
     // One header per entry (they hold commas), as in MpvItem.
     QList<QByteArray> lines = headers.split('\n');
@@ -306,7 +312,8 @@ void MusicPlayer::onTrack(int index)
     m_position = 0;
     m_duration = 0;
     m_reported = false;
-    Backend *backend = this->backend();
+    m_startAt = track().value(QStringLiteral("start")).toDouble();
+    Backend *backend = outside(track()) ? nullptr : this->backend();
     QByteArray headers = backend ? backend->streamHeaders().toUtf8() : QByteArray();
     // A string list: commas inside an entry need escaping.
     headers.replace('\\', "\\\\").replace(',', "\\,").replace('\n', ',');
@@ -354,6 +361,8 @@ void MusicPlayer::processEvents()
             }
         } else if (e->event_id == MPV_EVENT_PLAYBACK_RESTART) {
             m_failures = 0;
+            if (const double at = std::exchange(m_startAt, 0.0); at > 0)
+                seekTo(at);
         } else if (e->event_id == MPV_EVENT_END_FILE) {
             const auto *end = static_cast<mpv_event_end_file *>(e->data);
             const auto it = m_entries.constFind(end->playlist_entry_id);
@@ -375,9 +384,22 @@ void MusicPlayer::processEvents()
                 // Half heard: played, for the server's "recently played".
                 if (!m_reported && m_active && duration() > 0 && m_position > duration() / 2) {
                     m_reported = true;
-                    if (Backend *backend = this->backend())
+                    if (Backend *backend = outside(track()) ? nullptr : this->backend())
                         backend->setPlayed(text(track(), "id"), true, [] {});
                 }
+            } else if (e->reply_userdata == NowOnAir && m_index >= 0 && m_index < m_queue.size()) {
+                // "Artist - Song" under the station's name; its own words go below.
+                QVariantMap t = m_queue[m_index].toMap();
+                const QString now = QString::fromUtf8(*static_cast<char **>(p->data)).simplified().left(200);
+                if (!t.value(QStringLiteral("live")).toBool() || now.isEmpty() || now == text(t, "artist"))
+                    continue;
+                if (!t.contains(QStringLiteral("about")))
+                    t.insert(QStringLiteral("about"), text(t, "artist"));
+                t.insert(QStringLiteral("artist"), now);
+                t.insert(QStringLiteral("album"), text(t, "about"));
+                m_queue[m_index] = t;
+                emit trackChanged();
+                emit queueChanged();
             } else if (e->reply_userdata == Duration) {
                 m_duration = *static_cast<double *>(p->data);
                 emit durationChanged();

@@ -12,7 +12,13 @@ FocusScope {
     property bool big: false
 
     StackView.onActivated: controls.forceActiveFocus()
-    Component.onCompleted: controls.currentIndex = 2
+    // A radio station: nothing to skip or repeat, and no end.
+    readonly property bool live: !!Music.track.live
+    // Radio or a podcast: one thing, not a queue of songs. Left and right
+    // skip in a podcast.
+    readonly property bool single: !!Music.track.outside
+    onSingleChanged: controls.currentIndex = single ? 0 : 2
+    Component.onCompleted: controls.currentIndex = single ? 0 : 2
 
     Rectangle { anchors.fill: parent; color: Theme.background }
     Image {   // the cover's colours: a few pixels of it, stretched
@@ -91,7 +97,14 @@ FocusScope {
         width: words.width
         height: 50 * Theme.s
         y: root.big ? parent.height - 130 * Theme.s : cover.y + cover.height - 210 * Theme.s
+        Rectangle {   // on the air
+            visible: root.live
+            width: onAir.implicitWidth + 28 * Theme.s; height: 40 * Theme.s; radius: 8 * Theme.s
+            color: "#c62828"
+            Text { id: onAir; anchors.centerIn: parent; text: qsTr("Live"); color: Theme.text; font.pixelSize: 24 * Theme.s; font.weight: Font.DemiBold }
+        }
         Rectangle {
+            visible: !root.live
             width: parent.width; height: 8 * Theme.s; radius: height / 2
             color: "#40ffffff"
             Rectangle {
@@ -100,8 +113,8 @@ FocusScope {
                 color: Theme.accent
             }
         }
-        Text { y: 18 * Theme.s; text: Theme.fmtTime(Music.position); color: Theme.textDim; font.pixelSize: 24 * Theme.s }
-        Text { y: 18 * Theme.s; anchors.right: parent.right; text: Theme.fmtTime(Music.duration); color: Theme.textDim; font.pixelSize: 24 * Theme.s }
+        Text { visible: !root.live; y: 18 * Theme.s; text: Theme.fmtTime(Music.position); color: Theme.textDim; font.pixelSize: 24 * Theme.s }
+        Text { visible: !root.live; y: 18 * Theme.s; anchors.right: parent.right; text: Theme.fmtTime(Music.duration); color: Theme.textDim; font.pixelSize: 24 * Theme.s }
     }
 
     ListView {
@@ -116,7 +129,7 @@ FocusScope {
         interactive: false
         keyNavigationEnabled: true
         spacing: 24 * Theme.s
-        model: ["shuffle", "previous", "play", "next", "repeat", "queue"]
+        model: root.single ? ["play"] : ["shuffle", "previous", "play", "next", "repeat", "queue"]
         delegate: Rectangle {
             required property string modelData
             readonly property bool on: controls.activeFocus && ListView.isCurrentItem
@@ -150,6 +163,8 @@ FocusScope {
             case "previous": return qsTr("Previous")
             case "next": return qsTr("Next")
             }
+            if (root.single && !root.live)
+                return (Music.playing ? qsTr("Pause") : qsTr("Play")) + "  ·  " + qsTr("Left: 15 seconds back. Right: 30 seconds ahead.")
             return Music.playing ? qsTr("Pause") : qsTr("Play")
         }
         color: Theme.textDim
@@ -162,6 +177,8 @@ FocusScope {
         else if (big && event.key === Qt.Key_Left) Music.previous()
         else if (big && event.key === Qt.Key_Right) Music.next()
         else if (big && Theme.isSelect(event.key)) Music.togglePause()
+        else if (single && !live && event.key === Qt.Key_Left) Music.seek(-15)
+        else if (single && !live && event.key === Qt.Key_Right) Music.seek(30)
         else if (event.key === Qt.Key_Up) big = true
         else if (event.key === Qt.Key_Down) { }
         else if (Theme.isMenu(event.key)) root.actionsRequested(Music.track)

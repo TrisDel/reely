@@ -8,9 +8,12 @@ Item {
 
     property var video: null
     property bool focused: false
+    // Square for radio, podcasts and albums.
+    readonly property bool square: !!video && video.shape === "square"
+    readonly property real pictureHeight: square ? Theme.squareSize : Theme.landscapeHeight
 
-    width: Theme.landscapeWidth
-    height: Theme.landscapeHeight + 84 * Theme.s
+    width: square ? Theme.squareSize : Theme.landscapeWidth
+    height: pictureHeight + 84 * Theme.s
     z: focused ? 2 : 0
     transformOrigin: Item.Left
     scale: focused ? 1.06 : 1
@@ -19,14 +22,14 @@ Item {
     Rectangle {
         id: art
         width: parent.width
-        height: Theme.landscapeHeight
+        height: card.pictureHeight
         radius: 14 * Theme.s
         color: Theme.surface
         clip: true
         Image {
             anchors.fill: parent
             source: card.video ? card.video.thumbUrl : ""
-            fillMode: card.video && card.video.shape === "poster" ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+            fillMode: card.video && (card.video.shape === "poster" || card.square) ? Image.PreserveAspectFit : Image.PreserveAspectCrop
             asynchronous: true
             sourceSize.width: 640
         }

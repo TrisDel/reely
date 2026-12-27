@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.47.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.48.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,6 +63,7 @@ set(REEL_SOURCES
     src/videos/VideoSource.h        src/videos/YouTubeSource.h
     src/videos/YouTubeSource.cpp    src/videos/VideoHub.h
     src/videos/PeerTubeSource.h     src/videos/PeerTubeSource.cpp
+    src/videos/Listening.h          src/videos/Listening.cpp
     src/videos/VideoHub.cpp
     src/apps/AppRunner.h            src/apps/AppRunner.cpp
     src/apps/OutsideApp.h           src/apps/OutsideApp.cpp

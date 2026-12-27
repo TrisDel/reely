@@ -1,6 +1,7 @@
 #include "OutsideApp.h"
 
 #include "AppRunner.h"
+#include "videos/Listening.h"
 #include "videos/PeerTubeSource.h"
 #include "videos/YouTubeSource.h"
 
@@ -25,6 +26,8 @@ constexpr int kRows = 20, kCards = 60, kChannel = 300;
 constexpr int kBlocks = 300, kParagraph = 5000, kReading = 120000;
 const QString kYouTube = QStringLiteral("youtube.com");
 const QString kPeerTube = QStringLiteral("sepiasearch.org");
+const QString kRadio = QStringLiteral("radio-browser.info");
+const QString kPodcasts = QStringLiteral("itunes.apple.com");
 constexpr qsizetype kMemory = 64 * 1024;
 QPointer<YouTubeSource> theYouTube;
 QPointer<PeerTubeSource> thePeerTube;
@@ -147,6 +150,25 @@ void OutsideApp::help(const QJsonObject &wish, std::function<void(const QJsonVal
     const int count = qBound(1, wish.value(QStringLiteral("count")).toInt(30), kChannel);
     if (what == QLatin1String("recall") || what == QLatin1String("remember"))
         return remember(of, what == QLatin1String("recall") ? QJsonValue(QJsonValue::Undefined) : wish.value(QStringLiteral("value")), std::move(reply));
+    if (what.startsWith(QLatin1String("radio-")) || what.startsWith(QLatin1String("podcast"))) {
+        const bool radio = what.startsWith(QLatin1String("radio-"));
+        if (!m_sites.contains(radio ? kRadio : kPodcasts))
+            return reply({}, QStringLiteral("this app can't use %1: \"%2\" isn't in its sites").arg(radio ? QStringLiteral("radio") : QStringLiteral("podcasts"), radio ? kRadio : kPodcasts));
+        Listening *l = Listening::the();
+        if (!l)
+            return reply({}, QStringLiteral("there's no radio on this box"));
+        if (what == QLatin1String("radio-search") && !of.trimmed().isEmpty())
+            return l->radioSearch(of, qMin(count, 100), std::move(reply));
+        if (what == QLatin1String("radio-tag") && !of.trimmed().isEmpty())
+            return l->radioTag(of, qMin(count, 100), std::move(reply));
+        if (what == QLatin1String("radio-top"))
+            return l->radioTop(of, qMin(count, 100), std::move(reply));
+        if (what == QLatin1String("podcast-search") && !of.trimmed().isEmpty())
+            return l->podcastSearch(of, qMin(count, 50), std::move(reply));
+        if (what == QLatin1String("podcast") && Listening::podcastIdOk(of))
+            return l->podcast(of, std::move(reply));
+        return reply({}, QStringLiteral("\"%1\" is nothing to look for").arg(of.left(80)));
+    }
     if (what.startsWith(QLatin1String("peertube-"))) {
         if (!m_sites.contains(kPeerTube))
             return reply({}, QStringLiteral("this app can't use PeerTube: \"%1\" isn't in its sites").arg(kPeerTube));
@@ -278,6 +300,9 @@ QString OutsideApp::silent(const QString &error) const
 QString OutsideApp::address(const QJsonValue &v) const
 {
     const QString given = v.toString();
+    // Radio stations and podcasts: the pictures reely got for it.
+    if ((m_sites.contains(kRadio) || m_sites.contains(kPodcasts)) && Listening::the() && Listening::the()->gave(given))
+        return given;
     const QUrl url(given, QUrl::StrictMode);
     if (given.size() > 2000 || !url.isValid() || url.scheme() != QLatin1String("https") || url.port() != -1 || !url.userInfo().isEmpty())
         return {};
@@ -308,13 +333,16 @@ QVariantMap OutsideApp::card(const QJsonValue &v) const
     const QJsonValue by = v[QStringLiteral("by")];
     const QString channelId = channelIdOk(by[QStringLiteral("id")].toString()) ? by[QStringLiteral("id")].toString() : QString();
     const QString sub = text(channelId.isEmpty() ? v[QStringLiteral("sub")] : by[QStringLiteral("name")], 100);
+    // Something to listen to plays at once, in reely's music player.
+    const QString kind = v[QStringLiteral("kind")].toString();
+    const bool sound = kind == QLatin1String("sound");
     return {{"key", m_id + QLatin1Char(':') + id}, {"app", m_id}, {"id", id}, {"title", title},
             {"channel", sub}, {"channelId", sub.isEmpty() ? QString() : channelId},
             {"thumbUrl", standIn(address(v[QStringLiteral("art")]))}, {"watchUrl", web},
             {"durationSec", int(qBound(0.0, v[QStringLiteral("seconds")].toDouble(), 1e6))}, {"timestamp", qint64(qBound(0.0, v[QStringLiteral("at")].toDouble(), 1e11))}, {"live", v[QStringLiteral("live")].toBool()},
-            {"shape", v[QStringLiteral("kind")].toString() == QLatin1String("poster") ? QStringLiteral("poster") : QString()},
-            {"read", v[QStringLiteral("kind")].toString() == QLatin1String("article")},
-            {"page", m_runner->can().contains(QStringLiteral("open"))}};
+            {"shape", kind == QLatin1String("poster") ? QStringLiteral("poster") : sound || kind == QLatin1String("album") ? QStringLiteral("square") : QString()},
+            {"read", kind == QLatin1String("article")}, {"sound", sound},
+            {"page", !sound && m_runner->can().contains(QStringLiteral("open"))}};
 }
 
 QVariantList OutsideApp::rows(const QJsonValue &v) const
@@ -458,6 +486,19 @@ bool OutsideApp::resolve(const QVariantMap &video, bool simple, StreamReply repl
         if (const QString id = a[QStringLiteral("youtube")].toString(); m_sites.contains(kYouTube) && YouTubeSource::videoIdOk(id)) {
             streams.insert(QStringLiteral("page"), QStringLiteral("https://www.youtube.com/watch?v=") + id);
             reply(streams, {});
+            return;
+        }
+        // Radio and podcasts: where it is, the directory and the feed say.
+        const QString station = a[QStringLiteral("radio")].toString(), episode = a[QStringLiteral("podcast")].toString();
+        if (Listening *l = Listening::the(); l && ((!station.isEmpty() && m_sites.contains(kRadio)) || (!episode.isEmpty() && m_sites.contains(kPodcasts)))) {
+            const auto found = [reply](const QVariantMap &sound, const QString &problem) {
+                const QVariantMap heard{{"url", sound.value(QStringLiteral("url"))}, {"audioUrl", QString()}, {"sound", sound}};
+                reply(problem.isEmpty() ? heard : QVariantMap(), problem);
+            };
+            if (!station.isEmpty())
+                l->station(station, found);
+            else
+                l->episode(episode, found);
             return;
         }
         // On PeerTube: its site says where the film is.

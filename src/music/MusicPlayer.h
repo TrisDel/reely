@@ -157,6 +157,7 @@ private:
     bool m_reported = false;             // told the server it was played
     int m_failures = 0;                  // in a row
     double m_position = 0, m_duration = 0;
+    double m_startAt = 0;                // where a podcast was left: once it plays
     int m_ticket = 0;
     bool m_searchActive = false, m_searchOpen = false;
     QString m_searchText;

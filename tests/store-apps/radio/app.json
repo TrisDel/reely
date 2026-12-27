@@ -1,0 +1,11 @@
+{
+  "id": "radio",
+  "name": "Radio",
+  "version": "1.0.0",
+  "reely": 7,
+  "about": "Stations from all over",
+  "more": "Tens of thousands of radio stations from all over the world, from the list that the volunteers of Radio Browser keep. Search for a station, or listen to what's popular.",
+  "by": "reely",
+  "licence": "MIT",
+  "sites": ["radio-browser.info"]
+}

@@ -21,7 +21,15 @@ FocusScope {
     property int at: 0                     // how far it was watched
     property bool later: false
 
-    readonly property var buttons: [{ key: "play", label: at > 0 ? qsTr("Resume · %1").arg(Theme.fmtTime(at)) : qsTr("Play") }]
+    // A podcast, a list of stations: a square picture, and Play is for the newest.
+    readonly property bool album: video.shape === "square"
+    readonly property var newest: {
+        const r = (details.rows || [])[0]
+        const v = r && r.videos ? r.videos[0] : null
+        return v && v.sound ? v : null
+    }
+    readonly property var buttons: album ? (newest ? [{ key: "newest", label: qsTr("Play the newest") }] : [])
+        : [{ key: "play", label: at > 0 ? qsTr("Resume · %1").arg(Theme.fmtTime(at)) : qsTr("Play") }]
         .concat(at > 0 ? [{ key: "start", label: qsTr("From the beginning") }] : [])
         .concat([{ key: "later", label: later ? qsTr("In Watch later") : qsTr("Watch later") }])
 
@@ -81,7 +89,7 @@ FocusScope {
             x: Theme.margin
             y: 150 * Theme.s
             width: 400 * Theme.s
-            height: 600 * Theme.s
+            height: (root.album ? 400 : 600) * Theme.s
             imageUrl: root.details.art || root.video.thumbUrl || ""
         }
         Column {
@@ -150,10 +158,11 @@ FocusScope {
                 }
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Down && rows.count > 0) rows.forceActiveFocus()
-                    else if (Theme.isPlayPause(event.key)) root.playRequested(root.video, false)
+                    else if (Theme.isPlayPause(event.key) && !root.album) root.playRequested(root.video, false)
                     else if (Theme.isSelect(event.key)) {
                         const key = root.buttons[currentIndex].key
                         if (key === "later") Videos.setLater(root.video, !root.later)
+                        else if (key === "newest") root.playRequested(root.newest, false)
                         else root.playRequested(root.video, key === "start")
                     } else return
                     event.accepted = true

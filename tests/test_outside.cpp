@@ -19,6 +19,7 @@
 #include "apps/AppRunner.h"
 #include "apps/OutsideApp.h"
 #include "ui/AppShelf.h"
+#include "videos/Listening.h"
 #include "videos/PeerTubeSource.h"
 #include "videos/VideoHub.h"
 #include "videos/YouTubeSource.h"
@@ -77,7 +78,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':7,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':8,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -342,7 +343,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':7,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':8,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -579,6 +580,87 @@ private slots:
         hub.forget("peertube");
         qunsetenv("REEL_PEERTUBE");
         OutsideApp::setPeerTube(nullptr);
+        site.kill();
+        site.waitForFinished();
+    }
+
+    // Radio and podcasts: reely asks the directories, and plays only what they say.
+    void radioAndPodcasts()
+    {
+        const QString python = QStandardPaths::findExecutable("python3");
+        if (AppRunner::deno().isEmpty() || python.isEmpty())
+            QSKIP("no Deno or Python here");
+        QProcess site;
+        site.start(python, {QStringLiteral(REEL_TEST_DIR "/fake_listening.py")});
+        QVERIFY(site.waitForReadyRead(10000));
+        const QByteArray at = "http://127.0.0.1:" + site.readLine().trimmed().split(' ').last();
+        qputenv("REEL_RADIO", at);
+        qputenv("REEL_APPLE", at);
+        Listening listening;
+        QString why;
+        VideoHub hub;
+        OutsideApp *radio = OutsideApp::load(QStringLiteral(REEL_TEST_DIR "/store-apps/radio"), &why);
+        QVERIFY2(radio, qPrintable(why));
+        OutsideApp *pods = OutsideApp::load(QStringLiteral(REEL_TEST_DIR "/store-apps/podcasts"), &why);
+        QVERIFY2(pods, qPrintable(why));
+        hub.addSource(radio);
+        hub.addSource(pods);
+        hub.setAppOn("radio", true);
+        hub.refresh("radio");
+        QTRY_VERIFY_WITH_TIMEOUT(!hub.homeLoading("radio"), 30000);
+        QVERIFY2(!hub.homeRows("radio").isEmpty(), qPrintable(hub.homeError("radio")));
+        const QVariantList stations = hub.homeRows("radio")[0].toMap()["videos"].toList();
+        QStringList names;
+        for (const QVariant &s : stations)
+            names << s.toMap()["title"].toString();
+        QCOMPARE(names, QStringList({"Night Jazz", "Classic Hour", "News Now"}));     // once each, and none at home
+        const QVariantMap jazz = stations[0].toMap();
+        QVERIFY(jazz["sound"].toBool());
+        QVERIFY(!jazz["page"].toBool());
+        QCOMPARE(jazz["shape"].toString(), QStringLiteral("square"));
+        QCOMPARE(jazz["thumbUrl"].toString(), QString(at + "/art/station1.png"));       // reely's own find
+        QCOMPARE(jazz["channel"].toString(), QStringLiteral("Netherlands · jazz, smooth"));
+        QVERIFY(radio->address(QString(at + "/art/station3.png")).isEmpty());          // what it didn't hand out
+
+        QSignalSpy ready(&hub, &VideoHub::soundReady), failed(&hub, &VideoHub::soundFailed);
+        hub.listen(jazz);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 30000);
+        QVariantMap track = ready[0][1].toMap();
+        QCOMPARE(track["url"].toString(), QString(at + "/sound/station1.mp3"));
+        QCOMPARE(track["title"].toString(), QStringLiteral("Night Jazz"));
+        QCOMPARE(track["album"].toString(), QStringLiteral("Radio"));
+        QVERIFY(track["outside"].toBool() && track["live"].toBool());
+        // An id that isn't Radio Browser's, or a station at home, never plays.
+        QVariantMap other = jazz;
+        other["id"] = "00000003-1111-4222-8333-000000000003";
+        hub.listen(other);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 30000);
+
+        // A podcast: its page from the feed, and an episode from there too.
+        QSignalSpy page(&hub, &VideoHub::pageLoaded);
+        hub.openPage("podcasts", "1001");
+        QTRY_COMPARE_WITH_TIMEOUT(page.size(), 1, 30000);
+        const QVariantMap p = page[0][2].toMap();
+        QCOMPARE(p["title"].toString(), QStringLiteral("Slow Trains"));
+        QCOMPARE(p["text"].toString(), QStringLiteral("Trains that take their time.\nEvery week."));
+        QCOMPARE(p["art"].toString(), QString(at + "/art/slow.jpg"));
+        const QVariantList episodes = p["rows"].toList()[0].toMap()["videos"].toList();
+        QCOMPARE(episodes.size(), 3);                                                   // not the one at home
+        QCOMPARE(episodes[1].toMap()["title"].toString(), QStringLiteral("Bread & coffee on board"));
+        QCOMPARE(episodes[1].toMap()["durationSec"].toInt(), 2723);
+        QCOMPARE(episodes[1].toMap()["thumbUrl"].toString(), QString(at + "/art/ep2.jpg"));
+        QCOMPARE(episodes[0].toMap()["thumbUrl"].toString(), QString(at + "/art/slow.jpg"));    // the podcast's own
+        hub.listen(episodes[1].toMap());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 30000);
+        track = ready[1][1].toMap();
+        QCOMPARE(track["url"].toString(), QString(at + "/sound/ep2.mp3"));
+        QCOMPARE(track["artist"].toString(), QStringLiteral("Slow Trains"));
+        QVERIFY(!track["live"].toBool());
+
+        hub.forget("radio");
+        hub.forget("podcasts");
+        qunsetenv("REEL_RADIO");
+        qunsetenv("REEL_APPLE");
         site.kill();
         site.waitForFinished();
     }

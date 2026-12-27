@@ -5,6 +5,19 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.48.0
+- Apps from the store can play sound without a picture now: radio, podcasts
+  and other things to listen to. They play in the music player, with a picture
+  and the title. A station shows Live, and the song that's on when the station
+  says so. A podcast goes on where you stopped, and left and right skip back
+  15 seconds or ahead 30.
+- Two new apps in the store. **Radio** has tens of thousands of stations from
+  all over the world, from the list that the volunteers of Radio Browser keep.
+  **Podcasts** finds any podcast and shows its episodes, the newest first.
+- A podcast's page has a square picture and a button to play the newest
+  episode.
+- The music server's sign-in is never sent to a radio station or a podcast.
+
 ## 0.47.0
 - Apps from the store can show pages to read now, not only films. A page has a
   title, a picture, text, headings, quotes, lists and links to other pages. Up
