@@ -368,6 +368,13 @@ choices and switches, each with a default. `OutsideApp::load` checks them,
 The app asks for them with `settings()`, and gets only values that are still
 allowed. A change asks the app's first page again.
 
+Since 0.50.0 (`"reely": 9`) an app can draw a screen of its own:
+`screen()` cards open `qml/ScreenView.qml`, which asks the app for a scene
+(`OutsideApp::scene` keeps boxes, circles, lines, text and pictures of the
+app's sites, up to 600, on a sheet of 1920 × 1080) and sends it every key,
+one at a time. `after` in a scene asks `tick` later. An app with no `sites`
+runs without `--allow-net`, so it has no network at all.
+
 reely takes only the fields it knows from an answer, and only `https`
 addresses of the app's own websites. `tests/test_outside.cpp` tries every way
 out that we could think of; a release isn't made without it.

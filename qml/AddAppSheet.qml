@@ -119,7 +119,10 @@ FocusScope {
                         textFormat: Text.PlainText
                         text: root.kind === "update" ? qsTr("It also wants to connect to %1.").arg(root.listed(root.app.update ? root.app.update.sites : []))
                             : root.kind === "pulled" ? root.app.pulled || qsTr("No reason was given.")
+                            : (root.app.sites || []).length === 0 ? qsTr("This app doesn't use the internet at all.")
                             : (root.app.sites || []).includes("sepiasearch.org") ? qsTr("This app can only connect to %1, and to the PeerTube sites that the videos are on.").arg(root.listed(root.app.sites))
+                            : (root.app.sites || []).includes("radio-browser.info") ? qsTr("This app can only connect to %1, and to the radio stations you choose.").arg(root.listed(root.app.sites))
+                            : (root.app.sites || []).includes("itunes.apple.com") ? qsTr("This app can only connect to %1, and to the sites of the podcasts you choose.").arg(root.listed(root.app.sites))
                             : qsTr("This app can only connect to %1.").arg(root.listed(root.app.sites || []))
                         color: Theme.text
                         font.pixelSize: 25 * Theme.s

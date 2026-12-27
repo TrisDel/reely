@@ -585,6 +585,21 @@ bool VideoHub::resolve(const QVariantMap &video, bool simple)
     });
 }
 
+void VideoHub::screen(const QString &app, const QString &what, const QString &of)
+{
+    VideoSource *s = source(app);
+    if (!s)
+        return;
+    s->screen(what, of, [this, app](const QVariantMap &scene, const QString &error) {
+        QTimer::singleShot(0, this, [this, app, scene, error] {
+            if (scene.isEmpty())
+                emit sceneFailed(app, error.isEmpty() ? tr("%1 didn't answer.").arg(appName(app)) : error);
+            else
+                emit sceneReady(app, scene);
+        });
+    });
+}
+
 void VideoHub::listen(const QVariantMap &video)
 {
     const QString key = video.value(QStringLiteral("key")).toString(), app = video.value(QStringLiteral("app")).toString();

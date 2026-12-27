@@ -279,7 +279,7 @@ bool AppStore::take(const QByteArray &list, bool fresh)
         if (const int kit = v[QStringLiteral("reely")].toInt(); kit < 1 || kit > OutsideApp::kKit)
             continue;                        // made for a newer reely
         bool good = matches("[a-z][a-z0-9-]{1,30}", e.id) && !e.name.isEmpty() && matches("\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}", e.version)
-            && e.path == QStringLiteral("apps/%1/%2").arg(e.id, e.version) && !e.sites.isEmpty() && e.sites.size() <= 10
+            && e.path == QStringLiteral("apps/%1/%2").arg(e.id, e.version) && e.sites.size() <= 10
             && std::all_of(e.sites.cbegin(), e.sites.cend(), OutsideApp::siteOk);
         for (const char *name : kNames)
             good = good && matches("[0-9a-f]{64}", e.files.value(QLatin1String(name)).toString());
@@ -317,7 +317,8 @@ void AppStore::settle()
             });
         }
         const QStringList yes = accepted(e.id);
-        const bool agreed = !yes.isEmpty() && std::all_of(e.sites.cbegin(), e.sites.cend(), [&](const QString &s) { return yes.contains(s); });
+        // Agreed to once, also to no sites at all (a game without the internet).
+        const bool agreed = QSettings().contains(QStringLiteral("store/sites/") + e.id) && std::all_of(e.sites.cbegin(), e.sites.cend(), [&](const QString &s) { return yes.contains(s); });
         // A new version of what's here, or an app that was added on this
         // box before (a backup put back): in it comes.
         if (agreed && (m_here.contains(e.id) ? newer(e.version, m_here.value(e.id)) : on.contains(e.id)))

@@ -21,7 +21,8 @@ FocusScope {
     // An app with only things to read or to listen to has nothing to watch later.
     property bool onlyReading: false
     property bool hasSettings: false
-    readonly property var buttons: home ? [{ key: "search", label: qsTr("Search") }].concat(onlyReading ? [] : [{ key: "later", label: qsTr("Watch later") }])
+    property bool canSearch: true
+    readonly property var buttons: home ? (canSearch ? [{ key: "search", label: qsTr("Search") }] : []).concat(onlyReading ? [] : [{ key: "later", label: qsTr("Watch later") }])
                                               .concat(hasSettings ? [{ key: "settings", label: qsTr("Settings") }] : [])
                                         : []
     property bool loading: false
@@ -33,9 +34,10 @@ FocusScope {
         problem = home ? Videos.homeError(app) : ""
         if (home) {
             hasSettings = Videos.settings(app).length > 0
+            canSearch = Videos.about(app).search !== false
             let watch = 0
             for (const r of Videos.homeRows(app))
-                for (const v of r.videos || []) if (!v.read && !v.sound && v.shape !== "square") watch++
+                for (const v of r.videos || []) if (!v.read && !v.sound && !v.screen && v.shape !== "square") watch++
             onlyReading = watch === 0 && Videos.laterRows(app).length === 0
         }
         rows.show(home ? Videos.homeRows(app)

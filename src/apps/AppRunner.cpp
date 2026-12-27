@@ -146,10 +146,15 @@ bool AppRunner::start()
     m_process = new QProcess(this);
     m_process->setWorkingDirectory(own);
     m_process->setProgram(program);
-    m_process->setArguments({QStringLiteral("run"), QStringLiteral("--quiet"), QStringLiteral("--no-prompt"), QStringLiteral("--no-remote"),
-                             QStringLiteral("--no-npm"), QStringLiteral("--no-lock"), QStringLiteral("--no-config"),
-                             QStringLiteral("--import-map=map.json"), QStringLiteral("--v8-flags=--max-old-space-size=128"),
-                             QStringLiteral("--allow-net=") + net.join(QLatin1Char(',')), QStringLiteral("boot.ts")});
+    QStringList args{QStringLiteral("run"), QStringLiteral("--quiet"), QStringLiteral("--no-prompt"), QStringLiteral("--no-remote"),
+                     QStringLiteral("--no-npm"), QStringLiteral("--no-lock"), QStringLiteral("--no-config"),
+                     QStringLiteral("--import-map=map.json"), QStringLiteral("--v8-flags=--max-old-space-size=128")};
+    // An app without sites gets no network at all: "--allow-net=" with
+    // nothing after it would be all of it.
+    if (!net.isEmpty())
+        args << QStringLiteral("--allow-net=") + net.join(QLatin1Char(','));
+    args << QStringLiteral("boot.ts");
+    m_process->setArguments(args);
     QProcessEnvironment env;                         // nothing of reely's own
     env.insert(QStringLiteral("HOME"), own);
     env.insert(QStringLiteral("DENO_DIR"), own + QStringLiteral("/deno"));

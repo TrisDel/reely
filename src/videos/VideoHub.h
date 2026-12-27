@@ -112,6 +112,9 @@ public:
     // the music player, {kind: "track", outside: true, url, title, artist,
     // album, artUrl, live}, or soundFailed.
     Q_INVOKABLE void listen(const QVariantMap &video);
+    // An app's own screen: what is "start" (of: the card's id), "key" or
+    // "tick"; sceneReady answers with what to draw, or sceneFailed.
+    Q_INVOKABLE void screen(const QString &app, const QString &what, const QString &of);
 
     // For the web page.
     QVariantMap status() const;
@@ -133,6 +136,8 @@ signals:
     void playRequested(const QVariantMap &video);
     void streamResolved(const QString &watchUrl, const QVariantMap &streams);
     void settingsChanged(const QString &app);
+    void sceneReady(const QString &app, const QVariantMap &scene);
+    void sceneFailed(const QString &app, const QString &message);
     void soundReady(const QString &key, const QVariantMap &track);
     void soundFailed(const QString &key, const QString &message);
     void streamResolveFailed(const QString &watchUrl, const QString &message);

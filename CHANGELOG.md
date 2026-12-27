@@ -5,6 +5,16 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.50.0
+- Apps from the store can have a screen of their own now, for games, clocks
+  and boards. The app draws the whole screen and gets every key, from the
+  remote or a game controller. Back closes it.
+- Two new apps in the store: **Memory**, the card game where you find the
+  pairs, and **Clocks**, four big clocks with the time in cities around the
+  world. Neither uses the internet.
+- An app that doesn't need the internet gets no network at all.
+- An app's page no longer shows Search when the app can't search.
+
 ## 0.49.0
 - Apps from the store can have settings now. They're under **Settings** on
   the app's first page. Left and right change a choice, OK turns a switch on

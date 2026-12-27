@@ -56,6 +56,8 @@ public:
     virtual void rest() {}               // off the home screen: nothing runs
     virtual void setPulled(bool pulled) { Q_UNUSED(pulled) }     // the store took it back: it does nothing any more
     virtual void forget() {}             // removed completely: what it keeps itself goes
+    // A screen of its own (OutsideApp::screen).
+    virtual void screen(const QString &what, const QString &of, PageReply reply) { Q_UNUSED(what) Q_UNUSED(of) reply({}, {}); }
     // What people can choose for it (OutsideApp::settings).
     virtual QVariantList settings() const { return {}; }
     virtual bool setSetting(const QString &id, const QVariant &value) { Q_UNUSED(id) Q_UNUSED(value) return false; }

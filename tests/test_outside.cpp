@@ -78,7 +78,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':9,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':10,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -343,7 +343,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':9,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':10,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });
@@ -582,6 +582,67 @@ private slots:
         OutsideApp::setPeerTube(nullptr);
         site.kill();
         site.waitForFinished();
+    }
+
+    // A screen of its own ("reely": 9): what's drawn is checked, keys go to
+    // the app, and an app without sites gets no network at all.
+    void ownScreen()
+    {
+        if (AppRunner::deno().isEmpty())
+            QSKIP("no Deno here");
+        QString why;
+        OutsideApp *a = OutsideApp::load(QStringLiteral(REEL_TEST_DIR "/store-apps/memory"), &why);
+        QVERIFY2(a, qPrintable(why));
+        VideoHub hub;
+        hub.addSource(a);
+        hub.setAppOn("memory", true);
+        hub.refresh("memory");
+        QTRY_VERIFY_WITH_TIMEOUT(!hub.homeLoading("memory"), 30000);
+        const QVariantMap card = hub.homeRows("memory").value(0).toMap()["videos"].toList().value(0).toMap();
+        QVERIFY(card["screen"].toBool());
+        QVERIFY(!card["page"].toBool());
+        QSignalSpy ready(&hub, &VideoHub::sceneReady), failed(&hub, &VideoHub::sceneFailed);
+        hub.screen("memory", "start", card["id"].toString());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 30000);
+        const QVariantMap first = ready[0][1].toMap();
+        QCOMPARE(first["background"].toString(), QStringLiteral("#101218"));
+        const QVariantList shapes = first["shapes"].toList();
+        QCOMPARE(shapes[0].toMap()["text"].toString(), QStringLiteral("Memory"));
+        QCOMPARE(shapes.size(), 2 + 1 + 12 * 2);                        // the words, where you are, and 12 cards
+        hub.screen("memory", "key", "ok");                                 // one turned over
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 30000);
+        hub.screen("memory", "key", "jump");                               // no such key: not asked
+        QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 30000);
+        QCOMPARE(ready.size(), 2);
+
+        // What a scene may hold, and nothing more.
+        const QVariantMap s = a->scene(QJsonDocument::fromJson(q("{'background':'red','after':5,'say':'Hello','shapes':["
+            "{'kind':'box','x':10,'y':20,'w':30,'h':40,'color':'#abc','radius':1e9},{'kind':'text','x':0,'y':0,'text':'  '},{'kind':'star','x':1},"
+            "{'kind':'picture','x':0,'y':0,'w':10,'h':10,'url':'https://elsewhere.org/a.png'},{'kind':'line','x':0,'y':0,'x2':100,'y2':0,'color':'nope'}]}")).object());
+        QCOMPARE(s["background"].toString(), QStringLiteral("#0b0c0f"));
+        QCOMPARE(s["after"].toInt(), 100);
+        QCOMPARE(s["say"].toString(), QStringLiteral("Hello"));
+        const QVariantList kept = s["shapes"].toList();
+        QCOMPARE(kept.size(), 2);                                          // the box and the line
+        QCOMPARE(kept[0].toMap()["radius"].toDouble(), 3000.0);
+        QCOMPARE(kept[1].toMap()["color"].toString(), QStringLiteral("#ffffff"));
+        hub.forget("memory");
+
+        // No sites: no network at all, not even at home.
+        QTcpServer home;
+        QVERIFY(home.listen(QHostAddress::LocalHost));
+        AppRunner r("offline", "import { app } from \"reely\"; app({ home: async () => { try { await fetch(\"http://127.0.0.1:" + QByteArray::number(home.serverPort())
+                                   + "/\"); return \"out\"; } catch (e) { return \"no: \" + e; } } });", {});
+        Answer answer;
+        wait(r, "home", {}, &answer);
+        QVERIFY2(answer.value.toString().startsWith("no: NotCapable"), qPrintable(answer.value.toString() + answer.error));
+        QVERIFY(!home.hasPendingConnections());
+        // And before "reely": 9 an app without sites isn't one.
+        QByteArray none = kGood;
+        none.replace("\"sites\":[\"archive.org\",\"a.example.com\"]", "\"sites\":[]");
+        QVERIFY(!made(none, "x", &why));
+        none.replace("\"reely\":1", "\"reely\":9");
+        QVERIFY2(made(none, "x", &why), qPrintable(why));
     }
 
     // Settings ("reely": 8): what app.json declares, checked; what's chosen,
