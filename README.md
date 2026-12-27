@@ -61,6 +61,7 @@ more. Keep the apps you like on your home screen and take the others off.
 | **PeerTube** (store) | Videos from independent sites, no ads |
 | **NBA**, **NFL** and **MLB** | Highlights of every game, without the score. You can add them from the store |
 | **Old Films** | Films up to 1930 from the Internet Archive, free to watch. You can add it from the store |
+| **Wiki Reader** (store) | Wikipedia to read on the TV: today's article, the most read and this day in history |
 
 You can add, remove and move apps with the **Apps** tile, or by holding **OK**
 on any tile. When you remove an app from the home screen, everything you saved

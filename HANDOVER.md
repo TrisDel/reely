@@ -567,8 +567,15 @@ suite is the safety net — run it before every image build.
   AppStore::moveOut puts them back on boxes that had them, in the same place.
   tests/store-apps holds copies of both for test_outside: copy them again from
   reely-apps when they change.
-- Agreed order for what apps learn next: pages to read (6), then apps that draw
-  their own screen, for simple games and tools (7). Drawings first.
+- "reely": 6 (0.47.0): pages to read. article() cards, Page.read blocks,
+  qml/ReadView.qml, and Wiki Reader in the store. The store's check knows an
+  app to read needs open and not play.
+- Being built, one at a time, each released before the next (the owner said to
+  go on without waiting for him): sound without a picture (radio, podcasts),
+  settings for each app, apps with their own screen together with the
+  controller, short messages over what plays, maps and charts, voice for apps,
+  the phone as a second screen, home devices with permission, and signing in
+  (last, without API keys).
 - Bluetooth and standby work on the owner's box, and the PS5 controller wakes it.
 - Asked about: searching and commands by voice, kept local.
 - Texts: write whole, natural sentences, the way you would say them. The owner

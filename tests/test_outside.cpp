@@ -77,7 +77,7 @@ private slots:
         QCOMPARE(app->about()["sites"].toStringList(), (QStringList{"archive.org", "a.example.com"}));
         const QList<QByteArray> bad{
             "", "{", q("{'id':'../x','name':'X','reely':1,'sites':['a.org']}"), q("{'id':'x1','name':'','reely':1,'sites':['a.org']}"),
-            q("{'id':'x1','name':'X','reely':6,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
+            q("{'id':'x1','name':'X','reely':7,'sites':['a.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':[]}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['10.0.0.7']}"), q("{'id':'x1','name':'X','reely':1,'sites':['nas.local']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['localhost']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org:80']}"),
             q("{'id':'x1','name':'X','reely':1,'sites':['*.org']}"), q("{'id':'x1','name':'X','reely':1,'sites':['a.org,b.org']}"),
@@ -168,6 +168,24 @@ private slots:
         hub.openPage("harbour", "x");
         QTRY_COMPARE(page.size(), 1);
         QCOMPARE(page[0][2].toMap()["facts"].toString(), QStringLiteral("1926 · 1h"));
+        // A page to read: what may be shown, in order, and nothing else.
+        page.clear();
+        hub.openPage("harbour", "read");
+        QTRY_COMPARE(page.size(), 1);
+        const QVariantMap read = page[0][2].toMap();
+        QStringList kinds;
+        for (const QVariant &b : read["read"].toList())
+            kinds << b.toMap()["kind"].toString();
+        QCOMPARE(kinds, QStringList({"heading", "text", "text", "picture", "quote", "list", "link"}));
+        const QVariantList blocks = read["read"].toList();
+        QCOMPARE(blocks[1].toMap()["text"].toString(), QStringLiteral("From Amsterdam\n\nto Vienna."));
+        QCOMPARE(blocks[2].toMap()["text"].toString().size(), 5000);
+        QCOMPARE(blocks[3].toMap()["url"].toString(), QStringLiteral("https://archive.org/1.jpg"));
+        QCOMPARE(blocks[3].toMap()["caption"].toString(), QStringLiteral("Snow"));
+        QCOMPARE(blocks[4].toMap()["by"].toString(), QStringLiteral("The guard"));
+        QCOMPARE(blocks[5].toMap()["items"].toStringList(), QStringList({"Beds", "Seats"}));
+        QCOMPARE(blocks[6].toMap()["key"].toString(), QStringLiteral("harbour:day"));
+        QVERIFY(read["rows"].toList()[0].toMap()["videos"].toList()[0].toMap()["read"].toBool());
         QVERIFY(hub.resolve(card));
         QTRY_COMPARE(found.size(), 1);
         QCOMPARE(found[0][1].toMap()["url"].toString(), QStringLiteral("https://archive.org/a.mp4"));
@@ -324,7 +342,7 @@ private slots:
         QVERIFY(app);
         QVERIFY(!app->address(QString("https://i.ytimg.com/vi/x/hqdefault.jpg")).isEmpty());
         QVERIFY(app->address(QString("https://ytimg.com.evil.org/x")).isEmpty());
-        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':6,'sites':['youtube.com']}")));
+        QVERIFY(!made(q("{'id':'courts','name':'Courts','reely':7,'sites':['youtube.com']}")));
         if (AppRunner::deno().isEmpty())
             QSKIP("no Deno here");
         YouTubeSource tube([] { return QStringLiteral(REEL_TEST_DIR "/fake_ytdlp.py"); });

@@ -344,6 +344,13 @@ five minutes of nothing, and it's locked up twice:
 - Linux itself (Landlock) keeps the process out of the home folder, even if
   Deno's lock had a hole. On a system without Landlock only Deno's lock is there.
 
+Since 0.47.0 (`"reely": 6`) an app can also give pages to read: a card made
+with `article()` has `read` set, and `open` answers with `read`, a list of
+blocks (heading, text, picture, quote, list, link). `OutsideApp::reading` keeps
+at most 300 blocks and 120000 characters, and a link only when the app can
+`open`. `qml/ReadView.qml` shows them; `OutsidePageView` uses it when a page has
+something to read.
+
 reely takes only the fields it knows from an answer, and only `https`
 addresses of the app's own websites. `tests/test_outside.cpp` tries every way
 out that we could think of; a release isn't made without it.
