@@ -82,6 +82,8 @@ FocusScope {
     // Animations only once the page has settled: everything pops in static
     // when the launcher appears, and only your key presses animate after.
     property bool entered: false
+    property int cameFrom: 0             // the last move: -1 or 1 (see tiles.go)
+    property bool cameUpOrDown: false
     // The window can gain focus several hundred ms after the page first
     // paints (compositor activation, mpv startup), and the focused tile's
     // scale must land instantly when it does: keep animations off until
@@ -221,6 +223,10 @@ FocusScope {
             currentIndex = i >= 0 ? i : root.currentKey === "" ? 0 : Math.min(Math.max(currentIndex, 0), root.apps.length - 1)
         }
         function go(i) {
+            // Which way focus went: the new tile leans in from there.
+            const across = Math.floor(i / columns) === Math.floor(currentIndex / columns)
+            root.cameUpOrDown = !across
+            root.cameFrom = across ? (i > currentIndex ? -1 : 1) : (i > currentIndex ? 1 : -1)
             currentIndex = i
             root.currentKey = root.apps[i].key
         }
@@ -237,29 +243,26 @@ FocusScope {
             height: tiles.cellHeight
             z: tileFocused ? 1 : 0
 
-            // soft shadow under the focused icon (the PosterCard pattern)
-            Rectangle {
-                id: shadowSource
-                anchors.fill: iconBox
-                radius: iconBox.radius
-                color: "black"
-                layer.enabled: shadow.visible
-                visible: false
-            }
-            MultiEffect {
+            // Every tile floats a little on a soft shadow; the focused one grows
+            // up from its foot, rises higher on a deeper shadow, catches a sweep
+            // of light and leans a moment the way you came, like a TV's app icons.
+            // The shadow is one picture for all, so a small box stays smooth.
+            Image {
                 id: shadow
-                anchors.fill: shadowSource
-                source: shadowSource
-                shadowEnabled: true
-                shadowBlur: 0.8
-                shadowVerticalOffset: 24 * Theme.s
-                shadowColor: "#cc000000"
-                opacity: tileFocused ? 1 : 0
-                visible: opacity > 0
-                Behavior on opacity {
-                    enabled: root.entered
-                    NumberAnimation { duration: Theme.fast }
-                }
+                source: "../icons/tile-shadow.png"
+                // The picture has room around the tile: 200 of 1440 on each side.
+                readonly property real pad: iconBox.width * 200 / 1040
+                width: iconBox.width + 2 * pad
+                height: iconBox.height + 2 * pad
+                x: iconBox.x - pad
+                y: iconBox.y - pad + (tileFocused ? 30 : 10) * Theme.s
+                opacity: tileFocused ? 0.95 : 0.5
+                scale: tileFocused ? iconBox.scale * 0.98 : 0.94
+                transformOrigin: Item.Bottom
+                smooth: true
+                Behavior on opacity { enabled: root.entered; NumberAnimation { duration: Theme.fast } }
+                Behavior on y { enabled: root.entered; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: root.entered; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
             }
 
             Rectangle {
@@ -270,7 +273,9 @@ FocusScope {
                 radius: 33 * Theme.s
                 color: "transparent" // the artwork carries its own background
                 clip: true
-                scale: held ? 1.16 : tileFocused ? 1.09 : 1
+                // Growing upwards: from its foot, so it rises rather than spreads.
+                transformOrigin: Item.Bottom
+                scale: held ? 1.2 : tileFocused ? 1.15 : 1
                 opacity: root.moving && !held ? 0.4 : appEnabled ? 1 : 0.45
                 Behavior on opacity { NumberAnimation { duration: Theme.fast } }
                 Behavior on scale {
@@ -283,7 +288,63 @@ FocusScope {
                     own: Videos.about(cell.key).icon || ""
                     wide: true
                 }
+                // A sweep of light across it when it gets the focus, kept inside
+                // its round corners (only while it runs, so it costs nothing after).
+                Rectangle {
+                    id: glareMask
+                    anchors.fill: parent
+                    radius: iconBox.radius
+                    visible: false
+                    layer.enabled: sweepGo.running
+                }
+                Item {
+                    anchors.fill: parent
+                    visible: sweepGo.running
+                    layer.enabled: sweepGo.running
+                    layer.effect: MultiEffect { maskEnabled: true; maskSource: glareMask }
+                Rectangle {
+                    id: sweep
+                    width: parent.width * 0.55
+                    height: parent.height * 2
+                    y: -parent.height / 2
+                    x: -width
+                    rotation: 18
+                    opacity: 0
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "#00ffffff" }
+                        GradientStop { position: 0.5; color: "#38ffffff" }
+                        GradientStop { position: 1; color: "#00ffffff" }
+                    }
+                    ParallelAnimation {
+                        id: sweepGo
+                        NumberAnimation { target: sweep; property: "x"; from: -sweep.width; to: iconBox.width; duration: 650; easing.type: Easing.InOutQuad }
+                        SequentialAnimation {
+                            NumberAnimation { target: sweep; property: "opacity"; to: 1; duration: 120 }
+                            PauseAnimation { duration: 380 }
+                            NumberAnimation { target: sweep; property: "opacity"; to: 0; duration: 150 }
+                        }
+                    }
+                }
+                }
+                // Leaning the way you came, then settling.
+                transform: Rotation {
+                    id: lean
+                    origin.x: iconBox.width / 2
+                    origin.y: iconBox.height
+                    axis { x: root.cameUpOrDown ? 1 : 0; y: root.cameUpOrDown ? 0 : 1; z: 0 }
+                    angle: 0
+                }
+                NumberAnimation { id: settle; target: lean; property: "angle"; to: 0; duration: 420; easing.type: Easing.OutBack }
             }
+            onTileFocusedChanged: {
+                if (!tileFocused || !root.entered || root.moving) return
+                lean.angle = root.cameFrom * 7
+                settle.restart()
+                sweepGo.restart()
+            }
+
+
 
             // Being moved: arrows on both sides.
             Repeater {
@@ -325,7 +386,7 @@ FocusScope {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: cell.name        // under every tile; brighter where you are
-                    color: tileFocused ? Theme.text : "#b9bcc4"
+                    color: tileFocused ? Theme.text : "#9a9ea8"
                     font.pixelSize: 28 * Theme.s
                     font.weight: Font.DemiBold
                 }
