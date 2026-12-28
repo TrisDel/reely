@@ -5,6 +5,18 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.57.0
+- The home screen's tiles look like a TV's app icons: every tile floats on a
+  soft shadow, and the one you're on grows upwards from its foot, rises on a
+  deeper shadow, catches a sweep of light and leans a moment the way you
+  came. Its name turns white, the others are a little dimmer.
+- New tiles for reely's own apps, in layers: light from the top left, the
+  drawing standing off the tile on a soft shadow with a little volume, and a
+  light edge. Each drawing is kept in `icons/src`, and `tools/tile.py` makes
+  them all again. The store's apps have new tiles in the same style.
+- The shadows are one picture for every tile, instead of an effect for each,
+  which keeps a slow box smooth.
+
 ## 0.56.0
 - The live USB stick is made on GitHub for every release and attached to
   it as `reely-live-X.Y.Z.img.xz`, with its SHA-256. Write it with
