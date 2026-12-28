@@ -2258,6 +2258,108 @@ async function videosDo(action, json, done) {
   catch (e) { toast(e.message) }
 }
 const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0")
+// ---- Subscriptions from YouTube, through Google Takeout --------------------
+// Google gives them as a file: subscriptions.csv, in a zip (its folders are
+// named in your own language). Read here, in the browser: the file never
+// goes anywhere but to your box, and only the channels in it.
+let takeout = null          // { channels: [{id, name, on}], note }
+async function zipCsvs(bytes) {
+  const v = new DataView(bytes.buffer), out = []
+  let end = -1
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 70000); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break }
+  if (end < 0) throw new Error("That isn't a zip file.")
+  let at = v.getUint32(end + 16, true)
+  const count = v.getUint16(end + 10, true)
+  for (let n = 0; n < count && v.getUint32(at, true) === 0x02014b50; n++) {
+    const method = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true)
+    const nameLen = v.getUint16(at + 28, true), extra = v.getUint16(at + 30, true), note = v.getUint16(at + 32, true)
+    const local = v.getUint32(at + 42, true)
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen))
+    at += 46 + nameLen + extra + note
+    if (!/\.csv$/i.test(name) || size > 20e6) continue
+    const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true)
+    const raw = bytes.subarray(start, start + size)
+    let data
+    if (method === 0) data = raw
+    else if (method === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer())
+    else continue
+    out.push({ name, text: new TextDecoder().decode(data) })
+  }
+  return out
+}
+// Each line: a channel's id (UC and 22 more), its address and its name.
+function channelsIn(text) {
+  const found = [], seen = new Set()
+  for (const line of text.split(/\r?\n/)) {
+    const id = (line.match(/\bUC[\w-]{22}\b/) || [])[0]
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(c => c.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"').trim())
+    const name = cells.filter(c => c && !c.includes(id)).pop() || id
+    found.push({ id, name })
+  }
+  return found
+}
+async function readTakeout(file, app) {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const texts = /\.zip$/i.test(file.name) || (bytes[0] === 0x50 && bytes[1] === 0x4b) ? await zipCsvs(bytes) : [{ name: file.name, text: new TextDecoder().decode(bytes) }]
+    let channels = []
+    for (const t of texts) { const c = channelsIn(t.text); if (c.length > channels.length) channels = c }
+    if (!channels.length) throw new Error("There are no YouTube channels in that file. Choose the zip from Google Takeout, or subscriptions.csv inside it.")
+    const mine = new Set(videos.channels.filter(c => c.app === app.id).map(c => c.id))
+    let room = (videos.channelsMax || 100) - videos.channels.length
+    takeout = { channels: channels.map(c => { const already = mine.has(c.id); const on = !already && room-- > 0; return { ...c, already, on } }), note: "" }
+  } catch (e) {
+    takeout = { channels: [], note: e.message || String(e) }
+  }
+  renderVideos()
+}
+function takeoutCard(app) {
+  const card = el("div", { class: "card" }, el("h3", { text: "Bring your subscriptions from YouTube" }))
+  if (!takeout || !takeout.channels.length) {
+    card.append(el("p", { class: "note", text: "reely doesn't sign in to YouTube, but it can follow the channels you're subscribed to. Google lets you download that list:" }),
+      el("ol", { class: "note", style: "margin: 0 16px 10px 34px; padding: 0" },
+        el("li", {}, "Go to ", el("a", { href: "https://takeout.google.com/settings/takeout/custom/youtube", target: "_blank", rel: "noopener", text: "Google Takeout for YouTube" }), " and sign in there, in your own browser."),
+        el("li", { text: "Under \"All YouTube data included\", choose only subscriptions. Then make the export, with the zip that Google offers." }),
+        el("li", { text: "Download the zip when Google says it's ready (usually within minutes), and choose it here. subscriptions.csv from inside it works too." })))
+    const pick = el("input", { type: "file", accept: ".zip,.csv,application/zip,text/csv", hidden: "hidden" })
+    pick.onchange = () => { if (pick.files[0]) readTakeout(pick.files[0], app) }
+    card.append(pick, el("div", { style: "padding: 0 16px 14px" }, el("button", { class: "wide", text: "Choose the file from Google", onclick: () => pick.click() })))
+    if (takeout && takeout.note) card.append(el("p", { class: "note", style: "color: var(--warn, #f0b27a)", text: takeout.note }))
+    return card
+  }
+  const list = takeout.channels, chosen = list.filter(c => c.on).length
+  const room = (videos.channelsMax || 100) - videos.channels.length
+  card.append(el("p", { class: "note", text: `${list.length} channels in the file. reely follows up to ${videos.channelsMax || 100}, and has room for ${Math.max(0, room)} more: untick the ones you'd rather leave out.` }))
+  const box = el("div", { style: "max-height: 360px; overflow: auto; padding: 0 8px" })
+  for (const c of list) {
+    const tick = el("input", { type: "checkbox", ...(c.already ? { disabled: "disabled" } : {}) })
+    tick.checked = c.on || c.already
+    tick.onchange = () => {
+      if (tick.checked && list.filter(x => x.on).length >= room) { tick.checked = false; toast("That's as many as fit: untick another first"); return }
+      c.on = tick.checked; renderVideos()
+    }
+    box.append(el("label", { class: "console" }, tick, el("span", { class: "what" }, el("b", { text: c.name }), c.already ? el("span", { text: "followed already" }) : null)))
+  }
+  card.append(box)
+  const go = async () => {
+    const send = list.filter(c => c.on).map(c => ({ id: c.id, name: c.name }))
+    try {
+      const r = await api("/api/videos/import", { method: "POST", json: { app: app.id, channels: send } })
+      videos = r
+      const i = r.imported || {}
+      toast(i.added ? `Following ${i.added} more channel${i.added === 1 ? "" : "s"}. Their new videos come in on the TV over the next minutes.` : "Nothing new to follow")
+      takeout = null
+      renderVideos()
+    } catch (e) { toast(e.message || String(e)) }
+  }
+  card.append(el("div", { style: "display:flex; gap:10px; padding: 10px 16px 14px; flex-wrap: wrap" },
+    el("button", { class: "wide", text: chosen ? `Follow ${chosen} channel${chosen === 1 ? "" : "s"}` : "Choose at least one", ...(chosen ? {} : { disabled: "disabled" }), onclick: go }),
+    el("button", { class: "outbtn", text: "Cancel", onclick: () => { takeout = null; renderVideos() } })))
+  return card
+}
+
 async function followChannel(app, text) {
   toast("Looking it up…")
   try {
@@ -2323,6 +2425,7 @@ function renderVideos() {
   if (app.follow) mine.append(el("div", { style: "display:flex; flex-direction:column; gap:10px; padding: 8px 16px 14px" }, add,
     el("button", { class: "outbtn", text: "Follow a channel", onclick: () => { if (add.value.trim()) followChannel(app.id, add.value) } })))
   parts.push(mine)
+  if (app.id === "youtube") parts.push(takeoutCard(app))
 
   const tiles = el("div", { class: "card" }, el("h3", { text: "On the TV's home screen" }))
   for (const a of videos.apps) {
