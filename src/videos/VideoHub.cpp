@@ -792,6 +792,33 @@ void VideoHub::setFollowed(const QString &app, const QString &channelId, const Q
         refresh(app);
 }
 
+QVariantMap VideoHub::followMany(const QString &app, const QVariantList &channels)
+{
+    const VideoSource *s = source(app);
+    int added = 0, already = 0, full = 0, wrong = 0;
+    for (const QVariant &c : channels) {
+        const QString id = c.toMap().value(QStringLiteral("id")).toString().trimmed();
+        const QString name = c.toMap().value(QStringLiteral("name")).toString().simplified();
+        if (!s || !s->channelIdOk(id))
+            ++wrong;
+        else if (isFollowed(app, id))
+            ++already;
+        else if (m_channels.size() >= kMaxChannels)
+            ++full;
+        else {
+            // The first in the file ends up first, as it was on YouTube.
+            m_channels.insert(added, QVariantMap{{"app", app}, {"id", id}, {"name", name.isEmpty() ? id : name.left(100)}});
+            ++added;
+        }
+    }
+    if (added) {
+        save();
+        emit changed();
+        refresh(app);
+    }
+    return {{"added", added}, {"already", already}, {"full", full}, {"wrong", wrong}};
+}
+
 void VideoHub::followText(const QString &app, const QString &text, std::function<void(QString, QString)> done)
 {
     VideoSource *s = source(app);
@@ -896,7 +923,7 @@ QVariantMap VideoHub::status() const
         const QVariantMap m = a.toMap();
         return !m.value(QStringLiteral("on")).toBool() && source(m.value(QStringLiteral("id")).toString())->outside();
     });
-    return {{"apps", mine}, {"channels", m_channels}, {"later", withProgress(m_later)}};
+    return {{"apps", mine}, {"channels", m_channels}, {"channelsMax", kMaxChannels}, {"later", withProgress(m_later)}};
 }
 
 bool VideoHub::playOnTv(const QString &key)

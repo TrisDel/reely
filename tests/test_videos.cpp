@@ -163,6 +163,37 @@ private slots:
         QVERIFY(!h.searchError().isEmpty());
     }
 
+    // Subscriptions brought from YouTube: many at once, in their order, the
+    // ones followed already and the ones that aren't channels counted apart,
+    // and no more than there's room for.
+    void followMany()
+    {
+        VideoHub h;
+        h.addSource(new YouTubeSource([] { return QString(); }));
+        const auto id = [](int n) { return QStringLiteral("UC%1").arg(n, 22, 10, QLatin1Char('0')); };
+        h.setFollowed("youtube", id(1), "One", true);
+        QVariantList list{QVariantMap{{"id", id(2)}, {"name", "  Two  "}}, QVariantMap{{"id", id(1)}, {"name", "One"}},
+                          QVariantMap{{"id", "../x"}, {"name", "Bad"}}, QVariantMap{{"id", id(3)}, {"name", ""}}};
+        QVariantMap r = h.followMany("youtube", list);
+        QCOMPARE(r["added"].toInt(), 2);
+        QCOMPARE(r["already"].toInt(), 1);
+        QCOMPARE(r["wrong"].toInt(), 1);
+        const QVariantList c = h.channels("youtube");
+        QCOMPARE(c.size(), 3);
+        QCOMPARE(c[0].toMap()["name"].toString(), QStringLiteral("Two"));     // the file's order, first
+        QCOMPARE(c[1].toMap()["name"].toString(), id(3));                    // no name: its id
+        list.clear();
+        for (int n = 10; n < 140; ++n)
+            list << QVariantMap{{"id", id(n)}, {"name", QString::number(n)}};
+        r = h.followMany("youtube", list);
+        QCOMPARE(r["added"].toInt(), 97);
+        QCOMPARE(r["full"].toInt(), 33);
+        QCOMPARE(h.channels("youtube").size(), 100);
+        QCOMPARE(h.followMany("nothing", list)["wrong"].toInt(), 130);       // an app that isn't there
+        for (const QVariant &x : h.channels("youtube"))
+            h.setFollowed("youtube", x.toMap()["id"].toString(), {}, false);
+    }
+
     void followingAndNew()
     {
         VideoHub *h = hub();

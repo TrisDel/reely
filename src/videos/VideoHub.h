@@ -97,6 +97,9 @@ public:
     QVariantList channels(const QString &app = {}) const;             // [{app, id, name}]
     Q_INVOKABLE bool isFollowed(const QString &app, const QString &channelId) const;
     Q_INVOKABLE void setFollowed(const QString &app, const QString &channelId, const QString &name, bool on);
+    // Many at once, such as subscriptions brought from YouTube: [{id, name}].
+    // {added, already, full: no room left for these, wrong: not channels}.
+    QVariantMap followMany(const QString &app, const QVariantList &channels);
     // From "@name" or an address: looked up first; done(name, error).
     void followText(const QString &app, const QString &text, std::function<void(QString, QString)> done);
 

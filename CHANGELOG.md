@@ -5,6 +5,15 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.58.0
+- Bring the channels you're subscribed to on YouTube, without signing in to
+  YouTube on the box. Google Takeout gives you the list as a zip; choose it
+  on the phone page (⚙️ → Videos → Video apps → YouTube), untick any you'd
+  rather leave out, and reely follows them all at once. It reads the zip in
+  the phone's browser, whatever language Google named its folders in, and
+  sends the box only the channels. Ones you follow already are left as they
+  are, and reely says so when there are more than the 100 it follows.
+
 ## 0.57.0
 - The home screen's tiles look like a TV's app icons: every tile floats on a
   soft shadow, and the one you're on grows upwards from its foot, rises on a

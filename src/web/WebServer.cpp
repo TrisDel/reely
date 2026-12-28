@@ -1128,6 +1128,7 @@ QHttpServerResponse WebServer::soundAction(const QString &action, const QHttpSer
 // POST /api/videos/play      {"key"}              a video handed out before, on the TV
 // POST /api/videos/later     {"key", "on"}
 // POST /api/videos/unfollow  {"app", "id"}
+// POST /api/videos/import    {"app", "channels": [{id, name}]}   {added, already, full, wrong} and the status
 QHttpServerResponse WebServer::videosAction(const QString &action, const QHttpServerRequest &request) const
 {
     if (!s_videos)
@@ -1147,7 +1148,14 @@ QHttpServerResponse WebServer::videosAction(const QString &action, const QHttpSe
         s_videos->setLater(s_videos->known(key), on);
     else if (action == QLatin1String("unfollow"))
         s_videos->setFollowed(app, body.value(QStringLiteral("id")).toString(), {}, false);
-    else
+    else if (action == QLatin1String("import")) {
+        const QJsonArray list = body.value(QStringLiteral("channels")).toArray();
+        if (list.isEmpty() || list.size() > 2000)
+            return jsonError("send the channels as a list of {id, name}", QHttpServerResponse::StatusCode::BadRequest);
+        QVariantMap out = s_videos->status();
+        out.insert(QStringLiteral("imported"), s_videos->followMany(app, list.toVariantList()));
+        return QHttpServerResponse(QJsonObject::fromVariantMap(out));
+    } else
         ok = false;
     if (!ok)
         return jsonError("reely doesn't know that one: search again", QHttpServerResponse::StatusCode::NotFound);
