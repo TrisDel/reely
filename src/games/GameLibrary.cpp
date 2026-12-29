@@ -3,6 +3,7 @@
 #include "../core/AudioLevel.h"
 #include "../search/Finder.h"
 #include "BoxArt.h"
+#include "GameDetails.h"
 
 #ifdef REEL_WEB
 #include "web/WebServer.h"
@@ -13,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -112,7 +114,18 @@ GameLibrary::GameLibrary(QObject *parent)
     detectRetroarch();
     m_art = new BoxArt(this);
     connect(m_art, &BoxArt::artChanged, this, &GameLibrary::updateArt);
-    connect(this, &GameLibrary::runningChanged, this, [this] { m_art->setPaused(m_running || m_quiet); });
+    connect(m_art, &BoxArt::snapChanged, this, [this](const QString &system, const QString &file) {
+        emit snapFound(system, file, BoxArt::snapOf(system, file));
+    });
+    m_details = new GameDetails(this);
+    m_detailsLater.setSingleShot(true);
+    m_detailsLater.setInterval(1500);
+    connect(&m_detailsLater, &QTimer::timeout, this, &GameLibrary::scan);
+    connect(m_details, &GameDetails::found, &m_detailsLater, qOverload<>(&QTimer::start));
+    connect(this, &GameLibrary::runningChanged, this, [this] {
+        m_art->setPaused(m_running || m_quiet);
+        m_details->setPaused(m_running || m_quiet);
+    });
     scan();
 
     m_setupPoll.setInterval(400);
@@ -170,6 +183,12 @@ void GameLibrary::setQuiet(bool quiet)
 {
     m_quiet = quiet;
     m_art->setPaused(m_running || m_quiet);
+    m_details->setPaused(m_running || m_quiet);
+}
+
+QString GameLibrary::snapOf(const QString &systemId, const QString &fileName) const
+{
+    return isPlainName(fileName) ? BoxArt::snapOf(systemId, fileName) : QString();
 }
 
 QString GameLibrary::artOf(const QString &systemId, const QString &fileName) const
@@ -209,6 +228,8 @@ void GameLibrary::scan()
     const QVariantList before[] = {m_systems, m_installed, m_recent};
     m_systems.clear();
     m_installed.clear();
+    m_played = QSettings().value(QStringLiteral("games/played")).toMap();
+    QList<GameDetails::Rom> lookUp;
     const QDir root = gamesRoot();
     for (const System &system : kSystems) {
         if (corePath(system).isEmpty())
@@ -223,8 +244,10 @@ void GameLibrary::scan()
         roms.removeDuplicates();
         QVariantList entries;
         entries.reserve(roms.size());
-        for (const QString &rom : std::as_const(roms))
+        for (const QString &rom : std::as_const(roms)) {
             entries << romEntry(system, rom);
+            lookUp.append({system.id, rom, dir.filePath(rom)});
+        }
         const QVariantMap entry{{QStringLiteral("id"), system.id},
                                 {QStringLiteral("name"), system.name},
                                 {QStringLiteral("extensions"), system.extensions},
@@ -250,6 +273,7 @@ void GameLibrary::scan()
             m_artUrls.insert(r.value(QStringLiteral("system")).toString() + QLatin1Char('/') + r.value(QStringLiteral("name")).toString(),
                              r.value(QStringLiteral("art")).toString());
         }
+    m_details->want(lookUp);
     // The same as before: the shelves stay as they are.
     if (before[0] != m_systems || before[1] != m_installed || before[2] != m_recent)
         emit changed();
@@ -264,15 +288,36 @@ QVariantMap GameLibrary::romEntry(const System &system, const QString &file) con
     QString title = QString(base).remove(tags).simplified();
     if (title.isEmpty())
         title = base;
+    // The lists' way of sorting, "Legend of Zelda, The - Link's Awakening",
+    // the way it's said: "The Legend of Zelda - Link's Awakening".
+    static const QRegularExpression article(QStringLiteral("^(.+?), (The|A|An)( - .*)?$"));
+    if (const auto m = article.match(title); m.hasMatch())
+        title = m.captured(2) + QLatin1Char(' ') + m.captured(1) + m.captured(3);
     const QString art = BoxArt::state(system.id, file);
     if (art == QLatin1String("pending"))
         m_art->want(system.id, file, gamesRoot().filePath(system.folder + QLatin1Char('/') + file));
+    else                    // the box is settled: then a picture from the game
+        m_art->wantSnap(system.id, file, gamesRoot().filePath(system.folder + QLatin1Char('/') + file));
     static const QHash<QString, QString> shortNames{
         {QStringLiteral("nes"), QStringLiteral("NES")}, {QStringLiteral("snes"), QStringLiteral("SNES")},
         {QStringLiteral("gb"), QStringLiteral("Game Boy")}, {QStringLiteral("gba"), QStringLiteral("Game Boy Advance")},
         {QStringLiteral("genesis"), QStringLiteral("Mega Drive")}};
     const QString png = BoxArt::pathFor(system.id, file);
-    return {{QStringLiteral("name"), file},
+    // The box's shape, so its card can be as wide as the box is: read from
+    // the file's header once.
+    double shape = 0;
+    if (art == QLatin1String("found")) {
+        const qint64 when = QFileInfo(png).lastModified().toSecsSinceEpoch();
+        const auto it = m_shapes.constFind(png);
+        if (it != m_shapes.constEnd() && it->first == when) {
+            shape = it->second;
+        } else {
+            const QSize size = QImageReader(png).size();
+            shape = size.height() > 0 ? double(size.width()) / size.height() : 0;
+            m_shapes.insert(png, {when, shape});
+        }
+    }
+    QVariantMap out{{QStringLiteral("name"), file},
             {QStringLiteral("system"), system.id},
             {QStringLiteral("title"), title},
             {QStringLiteral("console"), shortNames.value(system.id, system.id)},
@@ -281,7 +326,11 @@ QVariantMap GameLibrary::romEntry(const System &system, const QString &file) con
             {QStringLiteral("art"), art == QLatin1String("found")
                  ? QUrl::fromLocalFile(png).toString() + QStringLiteral("?v=")
                        + QString::number(QFileInfo(png).lastModified().toSecsSinceEpoch())
-                 : QString()}};
+                 : QString()},
+            {QStringLiteral("shape"), shape},
+            {QStringLiteral("played"), m_played.value(system.id + QLatin1Char('/') + file).toLongLong()}};
+    out.insert(GameDetails::of(system.id, file));
+    return out;
 }
 
 bool GameLibrary::hasRom(const QString &systemId, const QString &fileName) const
@@ -474,6 +523,7 @@ bool GameLibrary::deleteRom(const QString &systemId, const QString &fileName)
         return false;
     }
     m_art->forget(system->id, fileName);
+    GameDetails::forget(system->id, fileName);
     m_lastError.clear();
     scan();
     return true;
@@ -772,6 +822,9 @@ void GameLibrary::play(const QString &systemId, const QString &fileName)
     recent.removeAll(key);
     recent.prepend(key);
     settings.setValue(QStringLiteral("games/recent"), recent.mid(0, 10));
+    QVariantMap played = settings.value(QStringLiteral("games/played")).toMap();
+    played.insert(key, QDateTime::currentSecsSinceEpoch());
+    settings.setValue(QStringLiteral("games/played"), played);
     QTimer::singleShot(0, this, &GameLibrary::scan);
     m_currentSystem = system->id;
     m_currentTitle = QFileInfo(fileName).completeBaseName();

@@ -18,6 +18,7 @@
 
 #include "games/BoxArt.h"
 #include "core/AudioLevel.h"
+#include "games/GameDetails.h"
 #include "games/GameLibrary.h"
 
 #include <QBuffer>
@@ -351,6 +352,26 @@ private slots:
         QDir().mkpath(site.filePath("db"));
         writeFile(site.filePath("db/Nintendo - Super Nintendo Entertainment System.dat"),
                   "game (\n\tname \"Star Courier (Japan)\"\n\trom ( name \"Star Courier (Japan).sfc\" size 9 crc CBF43926 md5 00 )\n)\n");
+        // What the games are (by checksum; Star Courier only by its name),
+        // and pictures from inside two of them: one in-game, one title screen.
+        const QString snes = "Nintendo - Super Nintendo Entertainment System.dat";
+        for (const char *list : {"genre", "releaseyear", "maxusers", "developer"})
+            QDir().mkpath(site.filePath(QStringLiteral("metadat/") + QLatin1String(list)));
+        writeFile(site.filePath("metadat/genre/" + snes),
+                  "game (\n\tcomment \"Sky Jumper (USA)\"\n\tgenre \"Platform\"\n\trom ( crc CBF43926 )\n)\n"
+                  "game (\n\tcomment \"Star Courier (USA)\"\n\tgenre \"Shoot'em Up\"\n\trom ( crc 0BADF00D )\n)\n");
+        writeFile(site.filePath("metadat/releaseyear/" + snes),
+                  "game (\n\tcomment \"Sky Jumper (USA)\"\n\treleaseyear \"1992\"\n\trom ( crc CBF43926 )\n)\n");
+        writeFile(site.filePath("metadat/maxusers/" + snes),
+                  "game (\n\tcomment \"Sky Jumper (USA)\"\n\tusers 2\n\trom ( crc CBF43926 )\n)\n");
+        writeFile(site.filePath("metadat/developer/" + snes),
+                  "game (\n\tcomment \"Sky Jumper (USA)\"\n\tdeveloper \"Moss Works\"\n\trom ( crc CBF43926 )\n)\n");
+        QImage screen(256, 224, QImage::Format_RGB32);
+        screen.fill(Qt::green);
+        for (const char *kind : {"Named_Snaps", "Named_Titles"})
+            QDir().mkpath(site.filePath(QStringLiteral("Nintendo - Super Nintendo Entertainment System/") + QLatin1String(kind)));
+        QVERIFY(screen.save(site.filePath("Nintendo - Super Nintendo Entertainment System/Named_Snaps/Star Courier (USA).png")));
+        QVERIFY(screen.save(site.filePath("Nintendo - Super Nintendo Entertainment System/Named_Titles/Legend of Moss, The (Europe).png")));
         const QString hub = "libretro-thumbnails/Sega_-_Mega_Drive_-_Genesis";
         QDir().mkpath(site.filePath("repos/" + hub + "/git/trees"));
         writeFile(site.filePath("repos/" + hub + "/git/trees/master:Named_Boxarts"),
@@ -386,11 +407,13 @@ private slots:
         writeFile(art.filePath("genesis/blue hog.md.none"), "");
         QCOMPARE(BoxArt::state("genesis", "blue hog.md"), QStringLiteral("pending"));
         QDir().mkpath(games.filePath("snes"));
-        for (const char *n : {"star courier.sfc", "the legend of moss.sfc", "Crystal Keep (USA).smc", "mario-final.sfc"})
+        for (const char *n : {"star courier.sfc", "the legend of moss.sfc", "Crystal Keep (USA).smc", "mario-final.sfc",
+                              "Legend of Moss, The - Green Edition (Europe).sfc"})
             writeFile(games.filePath("snes/" + QString::fromLatin1(n)));
         writeFile(games.filePath("snes/zz-unknown-name.sfc"), "123456789");
         // the cached list from an earlier test run would hide the fetch
         QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/reely/boxart-index").removeRecursively();
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/reely/game-details").removeRecursively();
 
         GameLibrary library;
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(BoxArt::pathFor("snes", "star courier.sfc")), 10000);
@@ -405,10 +428,40 @@ private slots:
         QVERIFY(!QFile::exists(art.filePath("genesis/blue hog.md.none")));
         // The shelves carry it.
         QTRY_VERIFY(library.systems().size() == 2
-                    && library.systems().at(0).toMap().value("roms").toList().at(2).toMap().value("art").toString().startsWith("file:"));
+                    && library.systems().at(0).toMap().value("roms").toList().at(0).toMap().value("art").toString().startsWith("file:"));
         const QVariantMap rom = library.systems().at(0).toMap().value("roms").toList().at(0).toMap();
         QCOMPARE(rom.value("title").toString(), QStringLiteral("Crystal Keep"));   // no "(USA)"
         QCOMPARE(rom.value("console").toString(), QStringLiteral("SNES"));
+        QCOMPARE(rom.value("shape").toDouble(), 0.75);                         // the box's width / height
+        QCOMPARE(rom.value("shape").toDouble(), 0.75);
+
+        // What each game is: by its contents, or by its name.
+        const auto romOf = [&library](const QString &file) {
+            for (const QVariant &r : library.systems().at(0).toMap().value("roms").toList())
+                if (r.toMap().value("name") == file)
+                    return r.toMap();
+            return QVariantMap();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(romOf("zz-unknown-name.sfc").value("kind").toString(), QStringLiteral("Platformers"), 10000);
+        const QVariantMap jumper = romOf("zz-unknown-name.sfc");
+        QCOMPARE(jumper.value("genre").toString(), QStringLiteral("Platform"));
+        QCOMPARE(jumper.value("year").toInt(), 1992);
+        QCOMPARE(jumper.value("players").toInt(), 2);
+        QCOMPARE(jumper.value("maker").toString(), QStringLiteral("Moss Works"));
+        QTRY_COMPARE_WITH_TIMEOUT(romOf("star courier.sfc").value("kind").toString(), QStringLiteral("Shooters"), 10000);
+        QVERIFY(!romOf("star courier.sfc").contains("year"));
+        QVERIFY(romOf("Crystal Keep (USA).smc").value("kind").toString().isEmpty());
+        QCOMPARE(romOf("Legend of Moss, The - Green Edition (Europe).sfc").value("title").toString(),
+                 QStringLiteral("The Legend of Moss - Green Edition"));
+        QCOMPARE(GameDetails::kindOf("Role-playing (RPG)"), QStringLiteral("Role-playing"));
+        QCOMPARE(GameDetails::kindOf("Beat'em Up"), QStringLiteral("Fighting"));
+
+        // A picture from inside the game, or its title screen; none for the others.
+        QTRY_VERIFY_WITH_TIMEOUT(library.snapOf("snes", "star courier.sfc").startsWith("file:"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(library.snapOf("snes", "the legend of moss.sfc").startsWith("file:"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(art.filePath("snes/Crystal Keep (USA).smc.nosnap")), 10000);
+        QCOMPARE(library.snapOf("snes", "Crystal Keep (USA).smc"), QString());
+        QCOMPARE(library.snapOf("snes", "../x"), QString());
 
         // The phone's search, and its choice.
         BoxArt *boxArt = library.boxArt();

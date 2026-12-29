@@ -118,7 +118,7 @@ target_link_libraries(test_weather PRIVATE Qt6::Network Qt6::Qml Qt6::Test)
 add_test(NAME weather COMMAND test_weather)
 
 qt_add_executable(test_games test_games.cpp ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp
-    ../src/games/BoxArt.h ../src/games/BoxArt.cpp ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp
+    ../src/games/BoxArt.h ../src/games/BoxArt.cpp ../src/games/GameDetails.h ../src/games/GameDetails.cpp ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp
     ../src/search/Finder.h ../src/search/Finder.cpp)
 target_include_directories(test_games PRIVATE ../src ../src/games)
 target_link_libraries(test_games PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Test)
@@ -179,7 +179,7 @@ endif()
 if(REEL_HAVE_WEB)
     qt_add_executable(test_web test_web.cpp ../src/web/WebServer.h ../src/web/WebServer.cpp
         ../src/web/PadHub.h ../src/web/PadHub.cpp ../src/web/WebWatch.h ../src/web/WebWatch.cpp
-        ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp
+        ../src/games/GameLibrary.h ../src/games/GameLibrary.cpp ../src/games/BoxArt.h ../src/games/BoxArt.cpp ../src/games/GameDetails.h ../src/games/GameDetails.cpp
         ../src/input/RemoteControl.h ../src/input/RemoteControl.cpp
         ../src/core/AudioLevel.h ../src/core/AudioLevel.cpp ../src/core/NowPlaying.h
         ../src/core/Installer.h ../src/core/Installer.cpp ../src/core/Updater.h ../src/core/Updater.cpp ../src/core/Power.h ../src/core/Power.cpp ../src/core/Standby.h ../src/core/Standby.cpp ../src/core/ScreensaverClips.h ../src/core/ScreensaverClips.cpp ../src/core/SoundCheck.h ../src/core/SoundCheck.cpp ../src/voice/Voice.h ../src/voice/Voice.cpp ../src/voice/VoiceWords.h ../src/voice/VoiceWords.cpp

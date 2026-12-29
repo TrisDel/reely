@@ -43,7 +43,7 @@ more. Keep the apps you like on your home screen and take the others off.
 | 🎵 **Your music** | Albums, artists and playlists from the same server, with covers and an equalizer, while you browse on. |
 | 🏀 **Sports highlights** | Short NBA recaps, NFL highlights and MLB games, without spoiling the score. |
 | 💻 **Watch it elsewhere** | Take a film along to your phone or laptop at the same second, and back to the TV. In the browser, nothing to install. |
-| 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, for up to four players. Plug in a PlayStation, Xbox or Switch controller, or use your phones. |
+| 🎮 **Retro games** | NES, SNES, Mega Drive, Game Boy and Game Boy Advance, for up to four players, laid out like a film library: by genre, with each game's year, maker and how many can play. Plug in a PlayStation, Xbox or Switch controller, or use your phones. |
 | 🌄 **A screensaver worth looking at** | Your own artwork drifting by, or your own aerial clips, with the time in the corner. |
 | 🌙 **Standby** | The box can sleep and be back within seconds. You try it first, and your remote, a paired controller or the phone app wakes it. |
 | ⚙️ **Settings on the TV** | One tile for Bluetooth, standby, sound, picture, servers, the screensaver and updates. |

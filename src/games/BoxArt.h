@@ -50,6 +50,12 @@ public:
     static QString pathFor(const QString &system, const QString &romFile);
     // "found", "none" (looked, nothing; or the name tile chosen), "pending"
     static QString state(const QString &system, const QString &romFile);
+    // A picture from the game itself, for the big area above the rows: the
+    // project's Named_Snaps, else its title screen (Named_Titles). Looked
+    // for after every box, kept as <rom file>.snap.png; "" without one.
+    static QString snapPathFor(const QString &system, const QString &romFile);
+    static QString snapOf(const QString &system, const QString &romFile);   // its address, or ""
+    void wantSnap(const QString &system, const QString &romFile, const QString &path = {}, const QString &pictureName = {});
 
     // Look for a picture for this ROM (no-op when it has one or was looked for).
     void want(const QString &system, const QString &romFile, const QString &path = {});
@@ -74,12 +80,7 @@ public:
     // an iNES header too).
     static QStringList checksums(const QString &path);
 
-signals:
-    void artChanged(const QString &system, const QString &romFile);
-
-private:
-    struct Job { QString system, romFile, pictureName, path; bool link = false; };
-    // A list of names, made ready for many look-ups.
+    // A list of names, made ready for many look-ups (GameDetails too).
     struct Names {
         explicit Names(const QStringList &names);
         QString find(const QString &romFile) const;
@@ -88,6 +89,15 @@ private:
         QStringList joined;
         QSet<QString> all;
     };
+    // The libretro folders a console's games are in (Game Boy: two).
+    static QStringList folders(const QString &system, const QString &romFile);
+
+signals:
+    void artChanged(const QString &system, const QString &romFile);
+    void snapChanged(const QString &system, const QString &romFile);
+
+private:
+    struct Job { QString system, romFile, pictureName, path; bool link = false; bool snap = false; };
     using Lists = QHash<QString, std::shared_ptr<Names>>;     // by folder; the worker's
     static const Names &names(Lists &lists, const QString &folder);
     static QString officialName(const Job &job, const QStringList &folders);
@@ -100,7 +110,6 @@ private:
     static Choice choose(Lists &lists, const Job &job, const QStringList &order, bool databaseMayCome);
     // `heavy` on the worker, then `then` back here.
     void work(std::function<void()> heavy, std::function<void()> then);
-    static QStringList folders(const QString &system, const QString &romFile);
     static QStringList index(const QString &folder);  // cached list, maybe empty
     bool needsIndex(const QString &folder) const;      // missing or old, and not tried just now
     void fetchIndex(const QString &folder, const std::function<void()> &then = {}, bool github = false);
@@ -113,6 +122,9 @@ private:
 
     QNetworkAccessManager *m_nam;
     QList<Job> m_queue;
+    QList<Job> m_snaps;                       // when there's no box to look for
+    void noSnap(const Job &job);
+    static bool saveSnap(const QString &system, const QString &romFile, const QByteArray &data);
     bool m_busy = false;
     QHash<QString, QDateTime> m_indexTried;   // folder -> last fetch try (failed or not)
     QHash<QString, QDateTime> m_databaseTried;

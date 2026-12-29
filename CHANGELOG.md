@@ -5,6 +5,26 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.59.0
+- Games looks like a film library now. The game you're on is large at the
+  top, on a picture from inside the game, with its year, console, genre,
+  how many can play it and who made it. Below are rows: Continue playing,
+  Play together, then one for each kind of game you have (Platformers,
+  Role-playing, Racing and so on). Along the top you can switch to every
+  genre, to a row per console, or to All games.
+- Every row ends in "See all": the row on a page of its own, in a grid, by
+  name, by year or by when you last played. By name, the letters down the
+  right jump straight to a letter.
+- Pictures fill their cards. In the rows, each card is as wide as its box,
+  so a wide SNES box gets a wide card. In the grid, a box of another shape
+  sits whole on its own colours, blurred. A game without a box shows the
+  picture from inside it, with its name. Every card has its name under it.
+- What each game is comes from the libretro database (the one RetroArch
+  uses), found by the game's checksum or else by its name, once for each
+  game. The pictures from inside the games come from the same place as the
+  boxes. Nothing to set up, and no account.
+- "Legend of Zelda, The" is called "The Legend of Zelda".
+
 ## 0.58.0
 - Bring the channels you're subscribed to on YouTube, without signing in to
   YouTube on the box. Google Takeout gives you the list as a zip; choose it
