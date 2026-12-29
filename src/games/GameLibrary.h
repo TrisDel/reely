@@ -8,6 +8,7 @@
 #include <QtQml/qqmlregistration.h>
 
 class BoxArt;
+class GameDetails;
 
 // The games app: which emulated systems reely knows, what ROMs live in
 // ~/games/<system>, and launching them through RetroArch (fullscreen,
@@ -108,6 +109,8 @@ public:
     // is only said with artFound: `systems` stays as it is, or every shelf
     // would be built anew each time.
     Q_INVOKABLE QString artOf(const QString &systemId, const QString &fileName) const;
+    // A picture from inside the game, for the big area above the rows ("" without one).
+    Q_INVOKABLE QString snapOf(const QString &systemId, const QString &fileName) const;
     // No looking up of pictures now: a video plays.
     Q_INVOKABLE void setQuiet(bool quiet);
     // Launches the ROM fullscreen; no-op while one is running or when
@@ -134,6 +137,7 @@ signals:
     void setupChanged();
     void gamePausedChanged();
     void artFound(const QString &system, const QString &name, const QString &url);
+    void snapFound(const QString &system, const QString &name, const QString &url);
 
 private:
     struct System {
@@ -174,6 +178,10 @@ private:
     QVariantList m_systems;
     QVariantList m_recent;
     BoxArt *m_art = nullptr;
+    GameDetails *m_details = nullptr;
+    QTimer m_detailsLater;              // details came: the shelves again, once
+    QVariantMap m_played;               // "system/file" -> when it was last played
+    mutable QHash<QString, QPair<qint64, double>> m_shapes;   // a box's file -> its mtime, width / height
     void updateArt(const QString &systemId, const QString &fileName);
     QHash<QString, QString> m_artUrls;   // "system/file" -> its picture
     bool m_quiet = false;

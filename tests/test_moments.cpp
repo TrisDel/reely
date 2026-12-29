@@ -168,7 +168,13 @@ private slots:
         QCOMPARE(trip["days"].toList().size(), 6);
         QVERIFY(trip["days"].toList()[1].toMap()["title"].toString().endsWith("· Malcesine"));
         QVERIFY(trip["items"].toList().size() >= 36);
-        const QVariantMap first = trip["items"].toList()[0].toMap();
+        // The first from Italy (photos at home can be on those days too,
+        // depending on today's date).
+        QVariantMap first;
+        for (const QVariant &item : trip["items"].toList())
+            if (first.isEmpty() && item.toMap()["place"].toString().endsWith("Italy"))
+                first = item.toMap();
+        QVERIFY(!first.isEmpty());
         QVERIFY(first["thumb"].toString().startsWith("image://moments/"));
         // A person and an album: Immich says which.
         m.list("person", m.people()[0].toMap()["id"].toString());

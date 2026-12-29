@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(reely VERSION 0.58.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
+project(reely VERSION 0.59.0 LANGUAGES CXX) # also in CHANGELOG.md; each release is tagged vX.Y.Z
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,6 +70,7 @@ set(REEL_SOURCES
     src/apps/AppStore.h             src/apps/AppStore.cpp
     src/games/GameLibrary.h         src/games/GameLibrary.cpp
     src/games/BoxArt.h              src/games/BoxArt.cpp
+    src/games/GameDetails.h         src/games/GameDetails.cpp
     src/ui/QrCode.h                 src/ui/QrCode.cpp
     src/ui/BoxInfo.h                src/ui/BoxInfo.cpp
     src/ui/AppShelf.h               src/ui/AppShelf.cpp
@@ -130,6 +131,7 @@ qt_add_qml_module(reely
         qml/FindView.qml
         qml/FoundCard.qml
         qml/RomCard.qml
+        qml/GamesGridView.qml
         qml/GamesSearchView.qml
         qml/SearchButton.qml
         qml/SearchGlass.qml

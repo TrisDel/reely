@@ -913,8 +913,12 @@ ApplicationWindow {
     }
     Component {
         id: gamesPage
-        GamesView { onSearchRequested: stack.push(gamesSearchPage) }
+        GamesView {
+            onSearchRequested: stack.push(gamesSearchPage)
+            onAllRequested: (title, roms) => stack.push(gamesGridPage, { title: title, roms: roms })
+        }
     }
+    Component { id: gamesGridPage; GamesGridView { } }
     Component { id: gamesSearchPage; GamesSearchView { } }
     Component {
         id: findPage

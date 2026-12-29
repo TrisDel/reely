@@ -235,6 +235,39 @@ QString BoxArt::state(const QString &system, const QString &romFile)
     return QStringLiteral("pending");
 }
 
+QString BoxArt::snapPathFor(const QString &system, const QString &romFile)
+{
+    return dir() + QLatin1Char('/') + system + QLatin1Char('/') + romFile + QStringLiteral(".snap.png");
+}
+
+QString BoxArt::snapOf(const QString &system, const QString &romFile)
+{
+    const QFileInfo png(snapPathFor(system, romFile));
+    return png.exists() ? QUrl::fromLocalFile(png.filePath()).toString() + QStringLiteral("?v=")
+                              + QString::number(png.lastModified().toSecsSinceEpoch())
+                        : QString();
+}
+
+void BoxArt::wantSnap(const QString &system, const QString &romFile, const QString &path, const QString &pictureName)
+{
+    if (folders(system, romFile).isEmpty())
+        return;
+    const QString png = snapPathFor(system, romFile);
+    const QFileInfo none(png.chopped(9) + QStringLiteral(".nosnap"));
+    if (QFile::exists(png) || (none.exists() && none.lastModified().daysTo(QDateTime::currentDateTime()) < kRetryDays))
+        return;
+    const QString key = QStringLiteral("snap:") + system + QLatin1Char('/') + romFile;
+    if (m_queued.contains(key)
+        || (m_failed.contains(key) && m_failed.value(key).secsTo(QDateTime::currentDateTimeUtc()) < 3600))
+        return;
+    m_queued.insert(key);
+    Job job{system, romFile, pictureName, path};
+    job.snap = true;
+    m_snaps.append(job);
+    if (!m_busy)
+        QMetaObject::invokeMethod(this, &BoxArt::next, Qt::QueuedConnection);
+}
+
 QStringList BoxArt::folders(const QString &system, const QString &romFile)
 {
     const bool color = romFile.endsWith(QLatin1String(".gbc"), Qt::CaseInsensitive);
@@ -561,6 +594,8 @@ void BoxArt::next()
 {
     if (m_busy || m_paused)
         return;
+    if (m_queue.isEmpty() && !m_snaps.isEmpty())
+        m_queue.append(m_snaps.takeFirst());      // the boxes first, then the pictures from the games
     if (m_queue.isEmpty()) {
         m_lists = std::make_shared<Lists>();     // a few megabytes, until the next time
         return;
@@ -594,22 +629,29 @@ void BoxArt::next()
             return;
         }
         m_queue.removeIf([&job](const Job &j) {
-            return j.system == job.system && j.romFile == job.romFile && j.pictureName == job.pictureName;
+            return j.system == job.system && j.romFile == job.romFile && j.pictureName == job.pictureName && j.snap == job.snap;
         });
         if (choice->name.isEmpty()) {
-            m_queued.remove(job.system + QLatin1Char('/') + job.romFile);
+            if (job.snap)
+                noSnap(job);
+            m_queued.remove((job.snap ? QStringLiteral("snap:") : QString()) + job.system + QLatin1Char('/') + job.romFile);
             m_busy = false;
             next();
             return;
         }
         QStringList urls;
         const QString file = QString::fromUtf8(QUrl::toPercentEncoding(fileSafe(choice->name))) + QStringLiteral(".png");
-        for (const QString &folder : choice->from.isEmpty() ? order : choice->from) {
-            urls << baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder)) + QStringLiteral("/Named_Boxarts/") + file;
-            if (const QString other = githubUrl(QLatin1Char('/') + repoOf(folder) + QStringLiteral("/master/Named_Boxarts/") + file, false); !other.isEmpty())
-                urls << other;
-        }
-        download({job.system, job.romFile, choice->name, job.path}, urls);
+        const QStringList kinds = job.snap ? QStringList{QStringLiteral("Named_Snaps"), QStringLiteral("Named_Titles")}
+                                           : QStringList{QStringLiteral("Named_Boxarts")};
+        for (const QString &kind : kinds)
+            for (const QString &folder : choice->from.isEmpty() ? order : choice->from) {
+                urls << baseUrl() + QLatin1Char('/') + QString::fromUtf8(QUrl::toPercentEncoding(folder)) + QLatin1Char('/') + kind + QLatin1Char('/') + file;
+                if (const QString other = githubUrl(QLatin1Char('/') + repoOf(folder) + QStringLiteral("/master/") + kind + QLatin1Char('/') + file, false); !other.isEmpty())
+                    urls << other;
+            }
+        Job get{job.system, job.romFile, choice->name, job.path};
+        get.snap = job.snap;
+        download(get, urls);
     });
 }
 
@@ -646,7 +688,7 @@ BoxArt::Choice BoxArt::choose(Lists &lists, const Job &job, const QStringList &o
                 if (!out.name.isEmpty())
                     out.from = {folder};
             }
-    if (out.name.isEmpty() && listed) {          // nothing fits: remember for a while
+    if (out.name.isEmpty() && listed && !job.snap) {   // nothing fits: remember for a while
         const QString none = pathFor(job.system, job.romFile).chopped(4) + QStringLiteral(".none");
         QDir().mkpath(QFileInfo(none).absolutePath());
         const bool contents = std::any_of(order.cbegin(), order.cend(), [](const QString &folder) {
@@ -681,16 +723,23 @@ void BoxArt::download(const Job &job, const QStringList &urls)
         const QString why = reply->errorString();
         auto saved = std::make_shared<bool>(false);
         work([saved, data, job] {
-            *saved = !data.isEmpty() && data.size() <= kMaxPicture && savePicture(job.system, job.romFile, data);
+            *saved = !data.isEmpty() && data.size() <= kMaxPicture
+                && (job.snap ? saveSnap(job.system, job.romFile, data) : savePicture(job.system, job.romFile, data));
         }, [this, saved, job, urls, why] {
             if (!*saved && urls.size() > 1) {
                 download(job, urls.mid(1));
                 return;
             }
-            const QString key = job.system + QLatin1Char('/') + job.romFile;
+            const QString key = (job.snap ? QStringLiteral("snap:") : QString()) + job.system + QLatin1Char('/') + job.romFile;
             m_queued.remove(key);
-            if (*saved) {
+            if (*saved && job.snap) {
+                emit snapChanged(job.system, job.romFile);
+            } else if (*saved) {
                 emit artChanged(job.system, job.romFile);
+                wantSnap(job.system, job.romFile, job.path, job.pictureName);
+            } else if (job.snap) {
+                noSnap(job);
+                m_failed.insert(key, QDateTime::currentDateTimeUtc());
             } else {
                 m_failed.insert(key, QDateTime::currentDateTimeUtc());
                 qInfo("reely: box art for %s: download failed (%s)", qPrintable(job.romFile), qPrintable(why));
@@ -717,6 +766,31 @@ bool BoxArt::savePicture(const QString &system, const QString &romFile, const QB
     QFile::remove(png.chopped(4) + QStringLiteral(".none"));
     QFile::remove(png.chopped(4) + QStringLiteral(".keep"));
     return true;
+}
+
+bool BoxArt::saveSnap(const QString &system, const QString &romFile, const QByteArray &data)
+{
+    QImage image = QImage::fromData(data);
+    if (image.isNull() || image.width() < 64 || image.height() < 64)
+        return false;
+    if (image.width() > 1280)
+        image = image.scaledToWidth(1280, Qt::SmoothTransformation);
+    const QString png = snapPathFor(system, romFile);
+    QDir().mkpath(QFileInfo(png).absolutePath());
+    QSaveFile f(png);
+    if (!f.open(QIODevice::WriteOnly) || !image.save(&f, "PNG") || !f.commit())
+        return false;
+    QFile::remove(png.chopped(9) + QStringLiteral(".nosnap"));
+    return true;
+}
+
+void BoxArt::noSnap(const Job &job)
+{
+    const QString none = snapPathFor(job.system, job.romFile).chopped(9) + QStringLiteral(".nosnap");
+    QDir().mkpath(QFileInfo(none).absolutePath());
+    QFile f(none);
+    if (f.open(QIODevice::WriteOnly))
+        f.write("1");
 }
 
 bool BoxArt::useName(const QString &system, const QString &romFile, const QString &pictureName)
@@ -753,4 +827,6 @@ void BoxArt::forget(const QString &system, const QString &romFile)
     QFile::remove(png);
     QFile::remove(png.chopped(4) + QStringLiteral(".none"));
     QFile::remove(png.chopped(4) + QStringLiteral(".keep"));
+    QFile::remove(snapPathFor(system, romFile));
+    QFile::remove(png.chopped(4) + QStringLiteral(".nosnap"));
 }

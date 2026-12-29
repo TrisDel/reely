@@ -54,9 +54,15 @@ def add(when, place, video=False, people=()):
 
 
 today = datetime.date.today()
-# At home: a few a week, for two years, and every year around today.
+garda = datetime.date(today.year - 1 if today.month < 9 else today.year, 8, 3)
+beach = garda + datetime.timedelta(days=30)
+# At home: a few a week, for two years, and every year around today (not on
+# the beach day, which the tests count: whether one falls on it depends on
+# today's date). The same number of them, so the other counts stay.
 for d in range(0, 730, 3):
     day = today - datetime.timedelta(days=d + 1)
+    if day == beach:
+        day -= datetime.timedelta(days=1)       # the same photos, the day before
     for k in range(random.randint(1, 3)):
         add(datetime.datetime(day.year, day.month, day.day, 9 + k * 3, 15), HOME, video=k == 2, people=[PEOPLE[d % 2]["id"]])
 for years in (1, 2, 3):
@@ -64,14 +70,12 @@ for years in (1, 2, 3):
     for k in range(5):
         add(datetime.datetime(day.year, day.month, day.day, 10 + k, 0), HOME, video=k == 4, people=[PEOPLE[0]["id"]])
 # Lake Garda, last August: six days.
-garda = datetime.date(today.year - 1 if today.month < 9 else today.year, 8, 3)
 for d in range(6):
     day = garda + datetime.timedelta(days=d)
     for k in range(6):
         add(datetime.datetime(day.year, day.month, day.day, 9 + k * 2, 30), PLACES["malcesine" if d == 1 else "garda"], video=k == 5,
             people=[PEOPLE[0]["id"], PEOPLE[1]["id"]])
 # A day at the beach.
-beach = garda + datetime.timedelta(days=30)
 for k in range(14):
     add(datetime.datetime(beach.year, beach.month, beach.day, 11, k * 3), PLACES["beach"])
 # Near-copies: three of the beach photos are one.
