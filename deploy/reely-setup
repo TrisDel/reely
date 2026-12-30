@@ -33,6 +33,7 @@ SPLASH_THEME=${REEL_SPLASH_THEME:-$(dirname "$0")/plymouth/reely}  # the boot pi
 PLYMOUTH_THEMES=${REEL_PLYMOUTH_THEMES:-/usr/share/plymouth/themes}
 PLYMOUTH_CONF=${REEL_PLYMOUTH_CONF:-/etc/plymouth/plymouthd.conf}
 GRUB_DROPIN=${REEL_GRUB_DROPIN:-/etc/default/grub.d/reely.cfg}
+LOGIND_DROPIN=${REEL_LOGIND_DROPIN:-/etc/systemd/logind.conf.d/reely.conf}
 BOOT_STAMP=${REEL_BOOT_STAMP:-/var/lib/reely/boot-screen.sum}
 UNIT_DIR=${REEL_UNIT_DIR:-/etc/systemd/system}             # tests point these elsewhere
 BIN_DIR=${REEL_BIN_DIR:-/usr/local/bin}
@@ -251,6 +252,27 @@ UPDATEUNIT
     ok "updates: looked for daily, installed from the TV, the phone or the web page"
 else
     warn "no updater ($UPDATE_HELPER): update with the package by hand"
+fi
+
+# The box's power button: Debian's own default is to shut down, also when
+# the press is the one that woke the box from standby, or when it reaches
+# the box just after. reely takes the short press instead (standby, or the
+# choice to switch off); held for a few seconds, the box still shuts down.
+if [ "$PANEL" = 1 ]; then
+    ok "power button: left as it is (the panel shares this machine)"
+else
+    install -d -m 0755 "$(dirname "$LOGIND_DROPIN")"
+    cat > "$LOGIND_DROPIN" <<'LOGIND'
+# Written by reely-setup. The power button: a short press is reely's (standby
+# or wake); held down, the box shuts down properly.
+[Login]
+HandlePowerKey=ignore
+HandlePowerKeyLongPress=poweroff
+LOGIND
+    chmod 0644 "$LOGIND_DROPIN"
+    # logind reads it again without a restart (a restart would end reely's session).
+    in_chroot || systemctl kill -s HUP systemd-logind 2>/dev/null || true
+    ok "power button: a short press is reely's, held down it shuts down"
 fi
 
 # Wake-on-LAN: the wired network cards listen for the phone app's "Turn

@@ -165,7 +165,7 @@ run() { # name sysfs os [env...] -- [script] args
         REEL_BIN_DIR="$T/localbin" REEL_PREFIX="$T/prefix" CALLS_LOG="$LOG" \
         REEL_SYSTEMD_RUN="$T" REEL_ASOUND="$T/asound-gk41" REEL_ASOUND_CONF="$T/asound.conf" \
         REEL_PLYMOUTH="$T/bin/plymouth" REEL_PLYMOUTH_THEMES="$T/boot/themes" REEL_PLYMOUTH_CONF="$T/boot/plymouthd.conf" \
-        REEL_GRUB_DROPIN="$T/boot/grub.d/reely.cfg" REEL_BOOT_STAMP="$T/boot/stamp" \
+        REEL_GRUB_DROPIN="$T/boot/grub.d/reely.cfg" REEL_LOGIND_DROPIN="$T/logind.d/reely.conf" REEL_BOOT_STAMP="$T/boot/stamp" \
         REEL_UPDATE_INITRAMFS="$T/bin/update-initramfs" REEL_UPDATE_GRUB="$T/bin/update-grub" \
         REEL_UPDATE_ALTERNATIVES="$T/bin/update-alternatives" REEL_PLYMOUTH_HOOK="$T/plymouth-hook" REEL_AVAHI_SERVICES="$T/avahi" "${envs[@]}" \
         bash "$script" "$@" > "$T/$name.out" 2>&1
@@ -444,6 +444,8 @@ is_file "$T/boot/themes/reely/splash.png" "boot: reely's picture in place"
 is_file "$T/boot/themes/reely/reely.script" "boot: its script in place"
 expect "$T/boot/plymouthd.conf" "Theme=reely" "boot: reely's picture chosen"
 expect "$T/boot/grub.d/reely.cfg" "GRUB_TIMEOUT_STYLE=hidden" "boot: menu hidden"
+expect "$T/logind.d/reely.conf" "HandlePowerKey=ignore" "power button: a short press is reely's"
+expect "$T/logind.d/reely.conf" "HandlePowerKeyLongPress=poweroff" "power button: held down, it shuts down"
 expect "$T/boot/grub.d/reely.cfg" 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT quiet splash' "boot: quiet, the box's own kernel options kept"
 expect "$T/boot/grub.d/reely.cfg" "i915.fastboot=1" "boot: Intel keeps the firmware's screen mode"
 expect "$T/boot.calls" "update-initramfs -u" "boot: initramfs rebuilt"

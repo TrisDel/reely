@@ -5,6 +5,25 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.60.0
+- Standby no longer gets stuck when the TV was switched to another input.
+  Then the HDMI port can be left half-way through a picture, and a box
+  that went to sleep like that sometimes never woke up again: not from the
+  phone, not from a short press of its power button. Now the box lets go of
+  the screen just before it sleeps (it switches to an empty console for a
+  moment) and takes it back after waking, which also gives the TV a fresh
+  picture.
+- The box's power button: a short press goes to standby (or asks whether to
+  shut down, where standby isn't set up). It no longer shuts the box down,
+  which Debian did, sometimes even with the very press that had just woken
+  it. Hold it down for a few seconds to shut down.
+- A standby no longer waits behind the daily look for updates (it happened
+  minutes later, out of the blue). It still waits while updates install.
+- reely's log says what woke the box: the phone app, the power button or
+  the clock. In the light kind of standby a network card doesn't count its
+  own wake-ups, so a wake from the phone used to be written down as "by
+  hand".
+
 ## 0.59.1
 - After waking from standby, the remote works again straight away. reely
   gave the focus back to what had it before standby, which was often gone

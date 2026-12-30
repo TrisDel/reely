@@ -106,7 +106,11 @@ void Standby::answered(const QString &id, bool ok, const QString &message)
     const QJsonObject a = m_updater->lastAnswer();
     const int seconds = int(a.value(QStringLiteral("slept")).toDouble());
     const QString by = a.value(QStringLiteral("by")).toString();
-    qInfo("reely: back from standby after %d s (%s)", seconds, by.isEmpty() ? "woken by hand" : qPrintable(by));
+    qInfo("reely: back from standby after %d s (%s)", seconds,
+          by.isEmpty() ? "not known what woke it"
+          : by == QLatin1String("button") ? "its power button"
+          : by == QLatin1String("network") ? "the network: the phone app"
+          : qPrintable(by));
     if ((by == QLatin1String("usb") || by == QLatin1String("bluetooth") || by == QLatin1String("network")) && !m_wakers.contains(by)) {
         m_wakers << by;
         s.setValue(QStringLiteral("standby/wakers"), m_wakers);
