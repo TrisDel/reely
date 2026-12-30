@@ -113,6 +113,14 @@ bool RemoteInput::eventFilter(QObject *watched, QEvent *event)
         if (press && !ke->isAutoRepeat())
             AudioLevel::instance()->setMuted(!AudioLevel::instance()->muted());
         return true;
+    case Qt::Key_PowerOff:
+    case Qt::Key_PowerDown:
+    case Qt::Key_Sleep:
+    case Qt::Key_Suspend:
+    case Qt::Key_Standby:
+        if (press && !ke->isAutoRepeat())
+            emit powerPressed();
+        return true;
     default:
         break;
     }

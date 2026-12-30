@@ -23,7 +23,8 @@ Requests, written by reely (anything else is refused):
     {"id": "...", "action": "bluetooth-report"}    (what the kernel says about it)
     {"id": "...", "action": "admin", "name": "...", "password": "...", "key": "ssh-ed25519 ..."}
 The last five answer in answer.json: {"id", "action", "ok", "message"},
-after a sleep also "slept" (seconds) and "by" (clock, usb, bluetooth, network or "")
+after a sleep also "slept" (seconds) and "by" (clock, usb, bluetooth, network,
+button: its power button, or "": not known)
 (never the password), not in status.json.
 
 Status, /var/lib/reely-update/status.json (readable by reely):
@@ -70,6 +71,8 @@ ETHTOOL = os.environ.get("REEL_ETHTOOL", "ethtool")
 JOURNALCTL = os.environ.get("REEL_JOURNALCTL", "journalctl")
 CLOCK = os.environ.get("REEL_CLOCK", "")          # tests: a file with the seconds slept
 SLEEP_WAIT = float(os.environ.get("REEL_SLEEP_WAIT", "30"))
+TTY = os.environ.get("REEL_TTY", "/dev/tty0")          # tests: a file, or nothing
+EMPTY_CONSOLE = 12                                     # no login prompt there: black
 
 # Admin logins: the installer's rules (deploy/live/reely-install-helper).
 NAME_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -309,6 +312,75 @@ def wake_counts():
     return out
 
 
+def wake_events():
+    """Each wakeup source's count of events, by its name ("0000:01:00.0" for a
+    network card, "PNP0C0C:00" for the power button). In the light kind of
+    standby a network card doesn't count in its own wakeup_count, but here."""
+    out = {}
+    for d in glob.glob(os.path.join(SYS, "class/wakeup/*")):
+        name = peek(os.path.join(d, "name"))
+        if name:
+            out[name] = peek(os.path.join(d, "event_count"))
+    return out
+
+
+def woken_by(before, after):
+    """What these say woke the box: "network", "button" or ""."""
+    changed = {n for n, c in after.items() if n in before and c != before[n]}
+    cards = {os.path.basename(os.path.realpath(os.path.join(d, "device"))) for d in network_cards()}
+    if changed & cards:
+        return "network"
+    if any(n.startswith(("PNP0C0C", "LNXPWRBN")) for n in changed):
+        return "button"
+    return ""
+
+
+# The screen is let go of before the sleep: reely's screen (cage) gives the
+# HDMI port back when its console isn't the one showing. A TV that switched to
+# another input can leave the port stuck mid-picture ("Atomic commit failed:
+# Device or resource busy"), and a box that sleeps like that may never wake.
+# After the sleep, its console again: the TV gets the picture afresh.
+VT_GETSTATE, VT_ACTIVATE = 0x5603, 0x5606
+
+
+def console_now():
+    try:
+        fd = os.open(TTY, os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        return None
+    try:
+        state = bytearray(6)
+        fcntl.ioctl(fd, VT_GETSTATE, state)
+        return int.from_bytes(state[0:2], "little")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def show_console(number, log):
+    """Switch to that console, and wait (up to 10 s) until it's showing."""
+    try:
+        fd = os.open(TTY, os.O_RDWR | os.O_NOCTTY)
+    except OSError as e:
+        log.write("no consoles: %s\n" % e)
+        return False
+    try:
+        fcntl.ioctl(fd, VT_ACTIVATE, number)
+    except OSError as e:
+        log.write("couldn't switch to console %d: %s\n" % (number, e))
+        return False
+    finally:
+        os.close(fd)
+    end = time.monotonic() + 10
+    while time.monotonic() < end:
+        if console_now() == number:
+            return True
+        time.sleep(0.1)
+    log.write("console %d didn't show within 10 s\n" % number)
+    return False
+
+
 def slept_so_far():
     """Seconds in standby since the start: only one of the two clocks runs on."""
     if CLOCK:
@@ -327,20 +399,31 @@ def sleep_box(wake, bluetooth, log):
     if wake and not (poke(alarm, "+%d" % wake) and peek(alarm)):
         return False, "This box has no clock that can wake it, so it wasn't tried.", {}
     allow_wakers(bluetooth)
-    before, counts = slept_so_far(), wake_counts()
-    # -i: reely asked, so nothing else has a say (its own "stay awake" neither).
-    r = subprocess.run([SYSTEMCTL, "suspend", "-i"], env=ENV, stdout=log, stderr=log, check=False)
-    end = time.monotonic() + SLEEP_WAIT
-    while r.returncode == 0 and time.monotonic() < end and slept_so_far() - before < 0.3:
-        time.sleep(0.2)
-    slept = slept_so_far() - before
-    poke(alarm, "0")
+    screen = console_now()
+    if screen is not None and screen != EMPTY_CONSOLE:
+        show_console(EMPTY_CONSOLE, log)
+        time.sleep(1)                        # the port settles on the empty console
+    try:
+        before, counts, events = slept_so_far(), wake_counts(), wake_events()
+        # -i: reely asked, so nothing else has a say (its own "stay awake" neither).
+        r = subprocess.run([SYSTEMCTL, "suspend", "-i"], env=ENV, stdout=log, stderr=log, check=False)
+        end = time.monotonic() + SLEEP_WAIT
+        while r.returncode == 0 and time.monotonic() < end and slept_so_far() - before < 0.3:
+            time.sleep(0.2)
+        slept = slept_so_far() - before
+    finally:
+        poke(alarm, "0")
+        if screen is not None and screen != EMPTY_CONSOLE and not show_console(screen, log):
+            time.sleep(1)
+            show_console(screen, log)        # once more: without it the TV stays black
     if slept < 0.3:
         return False, "The box didn't go to sleep.", {}
     by = "clock" if wake and slept >= wake - 2 else ""
     for d, (kind, count) in wake_counts().items():
         if not by and d in counts and count != counts[d][1]:
             by = kind
+    if not by:
+        by = woken_by(events, wake_events())
     return True, "", {"slept": round(slept, 1), "by": by}
 
 
@@ -642,7 +725,15 @@ def main():
         except OSError:
             if req["id"] == "daily":
                 return 0
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            # Standby doesn't wait behind the daily check (it would happen
+            # minutes later, out of the blue); an install it doesn't interrupt.
+            if req["action"] == "sleep":
+                busy = read_status()
+                if busy.get("state") == "working" and busy.get("action") != "check":
+                    answer(req["id"], "sleep", False, "The box is busy with updates. Try again in a minute.")
+                    return 0
+            else:
+                fcntl.flock(lock, fcntl.LOCK_EX)
         if req["action"] == "sleep":
             with open(os.path.join(STATE, "last-sleep.log"), "w") as log:
                 ok, message, more = sleep_box(req["wake"], req["bluetooth"], log)

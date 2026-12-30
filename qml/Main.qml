@@ -42,6 +42,17 @@ ApplicationWindow {
             win.restoreFocus()
     }
 
+    // The power button (the box's, or a remote's power or sleep key): standby
+    // where it works, else the question whether to shut down. Not the press that just woke the
+    // box: that one sometimes arrives right after waking.
+    property double wokeAt: 0
+    function powerButton() {
+        if (Standby.asleep || win.shuttingDown || Date.now() - wokeAt < 10000) return
+        if (Games.running || Installer.state === "working") return
+        if (Standby.possible && Standby.works) goStandby()
+        else if (Updater.supported) askShutDown()
+    }
+
     Binding { target: Theme; property: "s"; value: win.height / 1080 }
 
     // ---- Navigation ------------------------------------------------------
@@ -661,12 +672,14 @@ ApplicationWindow {
         }
         function onWoke(what, seconds, by) {
             win.lastActivity = Date.now()
+            win.wokeAt = Date.now()
             ahead.restart()
             if (what === "try") { win.askSound(); hearIt.restart() }
             else if (what === "button")
                 win.standbyWorks(by === "clock" ? qsTr("That button didn't wake the box: it woke up by itself after a minute.")
                     : seconds < 8 ? qsTr("The box woke up again after %1 seconds. If you didn't press anything by then, something else is waking it.").arg(Math.max(1, seconds))
-                    : by === "network" ? qsTr("The phone app woke the box.") : qsTr("Your button woke the box."))
+                    : by === "network" ? qsTr("The phone app woke the box.")
+                    : by === "button" ? qsTr("The box's power button woke it.") : qsTr("Your button woke the box."))
         }
         function onFailed(message) { toast.show(qsTr("Standby didn't work: %1").arg(message)) }
     }

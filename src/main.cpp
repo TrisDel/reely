@@ -127,6 +127,8 @@ int main(int argc, char *argv[])
         // Main.qml's idle timer (screensaver) restarts on any key.
         QObject::connect(input, &RemoteInput::activity, window,
                          [window] { QMetaObject::invokeMethod(window, "userActivity"); });
+        QObject::connect(input, &RemoteInput::powerPressed, window,
+                         [window] { QMetaObject::invokeMethod(window, "powerButton"); });
     }
 
     // Controllers: the remote in reely, and leaving a game with one.

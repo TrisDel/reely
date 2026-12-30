@@ -36,6 +36,9 @@ public:
 signals:
     // Any key at all was pressed (used for the screensaver's idle timer).
     void activity();
+    // The box's power button (or a remote's power or sleep key): Debian leaves
+    // its short press to reely (reely-setup).
+    void powerPressed();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
