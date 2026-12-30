@@ -12,6 +12,7 @@
 #include <QSettings>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTest>
 #include <QTimer>
 #include <QProcess>
@@ -1419,6 +1420,24 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(up.state(), QStringLiteral("done"), 3000);
         QVERIFY(!up.any());
         QVERIFY(up.reboot());
+        // Once the box runs the new kernel, or has started again since (a
+        // note from before "bootInto"), no restart is asked for any more.
+        const auto installed = [&](const QJsonObject &more) {
+            QJsonObject o{{"id", asked.value("id")}, {"action", "install"}, {"state", "done"}, {"step", "installed"},
+                          {"percent", 100}, {"current", "0.19.0"}, {"available", ""}, {"others", 0}, {"reboot", true}};
+            for (auto it = more.begin(); it != more.end(); ++it)
+                o.insert(it.key(), it.value());
+            answer(o);
+        };
+        installed({{"bootInto", QSysInfo::kernelVersion()}, {"installedAt", QDateTime::currentSecsSinceEpoch()}});
+        QVERIFY(!Updater().reboot());                             // a fresh one reads the file at once
+        installed({{"bootInto", "1.2.3-another"}, {"installedAt", QDateTime::currentSecsSinceEpoch()}});
+        QVERIFY(Updater().reboot());
+        installed({{"installedAt", 1000}});                       // installed long before this start
+        QVERIFY(!Updater().reboot());
+        installed({{"installedAt", QDateTime::currentSecsSinceEpoch() + 60}});
+        QVERIFY(Updater().reboot());
+        installed({{"installedAt", QDateTime::currentSecsSinceEpoch()}});
         // reely, started again by the new package, says it was updated.
         {
             Updater next;

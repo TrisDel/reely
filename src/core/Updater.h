@@ -51,7 +51,9 @@ public:
     QString notes() const { return m_status.value(QStringLiteral("notes")).toString(); }
     int others() const { return m_status.value(QStringLiteral("others")).toInt(); }
     bool any() const { return !available().isEmpty() || others() > 0; }
-    bool reboot() const { return m_status.value(QStringLiteral("reboot")).toBool(); }
+    // A restart is still needed: not once the box runs the new kernel (or,
+    // for a note from before "bootInto", has started again since).
+    bool reboot() const;
     qint64 checked() const { return m_status.value(QStringLiteral("checked")).toLongLong(); }
     QString state() const;
     QString step() const { return m_status.value(QStringLiteral("step")).toString(); }

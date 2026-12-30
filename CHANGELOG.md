@@ -5,6 +5,13 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.60.1
+- "Restart to finish updating" goes away once the box has restarted. The
+  note was written when a new Linux kernel was installed, and stayed until
+  the next daily look for updates, so the box asked again after every
+  restart. Now reely checks for itself whether the box already runs the new
+  kernel.
+
 ## 0.60.0
 - Standby no longer gets stuck when the TV was switched to another input.
   Then the HDMI port can be left half-way through a picture, and a box
