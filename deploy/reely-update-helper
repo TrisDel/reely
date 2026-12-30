@@ -33,7 +33,7 @@ Status, /var/lib/reely-update/status.json (readable by reely):
  reely isn't from the package), "available": a newer reely ("" for none),
  "notes": what's new in it, "others": how many other updates, "packages":
  their names (the first 40), "kernel": a new kernel among them, "reboot": the
- box needs a restart to finish, "updated"}. apt's output: last.log there.
+ box needs a restart to finish (into "bootInto", the newest kernel), "updated"}. apt's output: last.log there.
 """
 import fcntl
 import glob
@@ -679,7 +679,7 @@ def check(status, log):
     status.set(state="done", step="checked", percent=100, checked=int(time.time()), current=current,
                available=available, notes=notes_for(current, available), others=len(others),
                packages=others[:40], kernel=any(p.startswith("linux-image") for p in others),
-               reboot=bool(newest_kernel()) and newest_kernel() != RUNNING_KERNEL, force=True)
+               reboot=bool(newest_kernel()) and newest_kernel() != RUNNING_KERNEL, bootInto=newest_kernel(), force=True)
 
 
 def install(status, log):
@@ -707,7 +707,7 @@ def install(status, log):
     kernel = newest_kernel()
     status.set(state="done", step="installed", percent=100, checked=int(time.time()), current=current,
                available="", notes="", others=0, packages=[], kernel=False,
-               reboot=bool(kernel) and kernel != RUNNING_KERNEL, installedAt=int(time.time()), force=True)
+               reboot=bool(kernel) and kernel != RUNNING_KERNEL, bootInto=kernel, installedAt=int(time.time()), force=True)
 
 
 def main():

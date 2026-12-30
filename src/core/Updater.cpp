@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QSysInfo>
 
 #ifdef REEL_WEB
 #include "WebServer.h"
@@ -221,6 +222,21 @@ bool Updater::install()
     qInfo("reely: installing updates (reely %s → %s, %d other)", qPrintable(current()),
           qPrintable(available().isEmpty() ? current() : available()), others());
     return true;
+}
+
+bool Updater::reboot() const
+{
+    if (!m_status.value(QStringLiteral("reboot")).toBool())
+        return false;
+    const QString into = m_status.value(QStringLiteral("bootInto")).toString();
+    if (!into.isEmpty())
+        return QSysInfo::kernelVersion() != into;
+    const qint64 installed = m_status.value(QStringLiteral("installedAt")).toLongLong();
+    QFile uptime(QStringLiteral("/proc/uptime"));
+    if (installed <= 0 || !uptime.open(QIODevice::ReadOnly))
+        return true;
+    const qint64 started = QDateTime::currentSecsSinceEpoch() - qint64(uptime.readAll().split(' ').value(0).toDouble());
+    return started < installed;               // started again since it was installed: done
 }
 
 bool Updater::restartBox() { return send(QStringLiteral("reboot")); }
