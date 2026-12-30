@@ -1,0 +1,13 @@
+== sleep kind
+cat: /sys/power/mem_sleep: No such file or directory
+== network ports
+eth0: up, wake 
+sh: 4: ip: not found
+== usb
+== acpi
+cat: /proc/acpi/wakeup: No such file or directory
+== last standby
+== updates
+== standby log
+No journal files were found.
+No journal files were found.

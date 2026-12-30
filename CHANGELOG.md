@@ -5,6 +5,14 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.59.1
+- After waking from standby, the remote works again straight away. reely
+  gave the focus back to what had it before standby, which was often gone
+  by then (the screensaver, or the menu standby was chosen from), so the
+  keys did nothing until an app was opened from the phone. Now the focus
+  goes to whatever is on the screen, and if it's ever lost somewhere out of
+  sight, the next key press brings it back.
+
 ## 0.59.0
 - Games looks like a film library now. The game you're on is large at the
   top, on a picture from inside the game, with its year, console, genre,
