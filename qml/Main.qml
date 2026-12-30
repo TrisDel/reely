@@ -36,6 +36,10 @@ ApplicationWindow {
         // focus now, so this key wakes it instead of acting on the page behind.
         if (screensaver.active && !screensaver.activeFocus)
             screensaver.forceActiveFocus()
+        // And if the focus is on nothing, or on something no longer on the
+        // screen, it goes back to what's showing: the keys always do something.
+        else if (!win.activeFocusItem || !win.activeFocusItem.visible)
+            win.restoreFocus()
     }
 
     Binding { target: Theme; property: "s"; value: win.height / 1080 }
@@ -751,11 +755,12 @@ ApplicationWindow {
         z: 1000
         visible: win.shuttingDown || Standby.asleep
         color: "black"
-        // The button that wakes the box does nothing else.
-        property Item before: null
+        // The button that wakes the box does nothing else. Afterwards the
+        // focus goes to what's in charge now: what had it before may have
+        // closed meanwhile (the menu standby was chosen from, the screensaver).
         onVisibleChanged: {
-            if (visible) { before = win.activeFocusItem; forceActiveFocus() }
-            else if (before) { before.forceActiveFocus(); before = null }
+            if (visible) forceActiveFocus()
+            else win.restoreFocus()
         }
         Keys.onPressed: event => event.accepted = true
         Keys.onReleased: event => event.accepted = true
