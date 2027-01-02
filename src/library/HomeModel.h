@@ -3,6 +3,7 @@
 #include <QAbstractListModel>
 #include <QList>
 #include <QPointer>
+#include <QVariantMap>
 #include <QUrlQuery>
 #include <QtQml/qqmlregistration.h>
 
@@ -48,6 +49,10 @@ public:
     bool isEmpty() const { return m_rows.isEmpty(); }
     // Creates a (hidden) row; it becomes visible when its model gets items.
     ItemListModel *addRow(const QString &title, int order, RowOptions options, Source source = {});
+    // Where to go back to after watching: {row, index} of that item, or
+    // (finished) of what comes next in its series, in the rows' order. {}
+    // when it isn't in any row (yet).
+    Q_INVOKABLE QVariantMap find(const QString &itemId, const QString &seriesId, bool finished) const;
     // Every row that can be reloaded, with where its data comes from.
     QList<std::pair<ItemListModel *, Source>> sources() const;
 

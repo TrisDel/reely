@@ -32,6 +32,8 @@ public:
     // Whole entry as a JS object, for handing an item to another view.
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE int indexOf(const QString &itemId) const;
+    // The first item of that series but not notId (the episode just watched).
+    int indexOfSeries(const QString &seriesId, const QString &notId) const;
 
     // Replaces the content. When the same items come back in the same order
     // (a refresh), only their data changes, so views keep focus and scroll.

@@ -2,6 +2,7 @@
 #include "ItemListModel.h"
 
 #include <algorithm>
+#include <functional>
 
 HomeModel::HomeModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -60,6 +61,24 @@ ItemListModel *HomeModel::addRow(const QString &title, int order, RowOptions opt
 
     connect(model, &ItemListModel::countChanged, this, [this, model] { onRowCountChanged(model); });
     return model;
+}
+
+QVariantMap HomeModel::find(const QString &itemId, const QString &seriesId, bool finished) const
+{
+    const auto look = [this](const std::function<int(const ItemListModel *)> &in) -> QVariantMap {
+        for (int row = 0; row < m_visible.size(); ++row) {
+            const ItemListModel *items = m_rows.at(m_visible.at(row)).items.data();
+            if (const int i = items ? in(items) : -1; i >= 0)
+                return {{QStringLiteral("row"), row}, {QStringLiteral("index"), i}};
+        }
+        return {};
+    };
+    // Stopped half-way: the same one, to go on with it.
+    if (!finished && !itemId.isEmpty())
+        if (QVariantMap at = look([&](const ItemListModel *m) { return m->indexOf(itemId); }); !at.isEmpty())
+            return at;
+    // Watched to the end: the next of that series, wherever it is.
+    return look([&](const ItemListModel *m) { return m->indexOfSeries(seriesId, itemId); });
 }
 
 QList<std::pair<ItemListModel *, HomeModel::Source>> HomeModel::sources() const

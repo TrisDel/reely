@@ -31,6 +31,10 @@ ApplicationWindow {
     // Called from C++ (RemoteInput) on every key, before the key is delivered.
     function userActivity() {
         lastActivity = Date.now()
+        // You've moved yourself: the home no longer puts the focus on what
+        // was just watched.
+        if (!player.showing && stack.currentItem && stack.currentItem.following)
+            stack.currentItem.stopFollowing()
         Power.activity()   // also: "stay on" in the last minute
         // Safety net: if the screensaver is showing without focus, give it
         // focus now, so this key wakes it instead of acting on the page behind.
@@ -1192,6 +1196,10 @@ ApplicationWindow {
     }
 
     PlayerView {
+        onWatched: (item, reachedEnd) => {
+            const home = stack.find(page => page.objectName === "home")
+            if (home) home.follow(item, reachedEnd)
+        }
         id: player
         onFailed: message => toast.show(message)
         onVoiceNote: text => toast.show(text)

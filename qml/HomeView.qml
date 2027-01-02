@@ -14,6 +14,30 @@ FocusScope {
     signal searchRequested()
     property var focusedItem: null
 
+    // Back from watching: the focus goes to what was watched, or when it was
+    // watched to the end, to what comes next in that series (in Next Up,
+    // usually), once the rows are refreshed. Not after you've moved yourself.
+    property var following: null          // {itemId, seriesId, finished, until}
+    function follow(item, finished) {
+        if (!item) return
+        following = { itemId: item.itemId || "", seriesId: item.type === "Episode" ? (item.seriesId || "") : "",
+                      finished: finished, until: Date.now() + 30000 }
+        Qt.callLater(goToFollowed)
+    }
+    function stopFollowing() { following = null }
+    function goToFollowed() {
+        if (!following) return
+        if (Date.now() > following.until) { following = null; return }
+        const at = Library.home.find(following.itemId, following.seriesId, following.finished)
+        if (at.row === undefined) return
+        rows.moved = true
+        rows.currentIndex = at.row
+        rows.positionViewAtIndex(at.row, ListView.Beginning)
+        const row = rows.itemAtIndex(at.row)
+        if (row) row.select(at.index)
+        else Qt.callLater(() => { const r = rows.itemAtIndex(at.row); if (r) r.select(at.index) })
+    }
+
     Component.onCompleted: Library.loadHome()
     StackView.onActivated: rows.forceActiveFocus()
 
@@ -201,7 +225,10 @@ FocusScope {
         // happened to arrive first.
         property bool moved: false
         Keys.onPressed: event => { if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) moved = true }
-        onCountChanged: if (count > 0 && (currentIndex < 0 || !moved)) currentIndex = 0
+        onCountChanged: {
+            if (count > 0 && (currentIndex < 0 || !moved)) currentIndex = 0
+            Qt.callLater(root.goToFollowed)
+        }
 
         delegate: MediaRow {
             width: rows.width
@@ -215,6 +242,7 @@ FocusScope {
             onItemActivated: item => root.openItem(item, model.playDirect)
             onItemPlay: item => root.playItem(item)
             onItemMenu: item => root.actionsRequested(item)
+            onRefreshed: Qt.callLater(root.goToFollowed)
         }
     }
 

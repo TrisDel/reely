@@ -95,6 +95,46 @@ for key, s, e, title, offset, views in (("2111", 1, 1, "Good News About Hell", 0
                   "grandparentArt": "/library/metadata/201/art/1",
                   "Media": [{"videoCodec": "h264", "duration": 3_000_000,
                              "Part": [{"key": f"/library/parts/{key}/1/file.mkv", "Stream": []}]}]}
+# --lively-deck (for trying the TV by hand): On Deck changes as you watch,
+# and a second show is being watched, so Next Up has more than one.
+LIVELY = "--lively-deck" in sys.argv
+LAST_VIEWED = {"201": 2, "202": 1}    # show -> when it was last watched (for On Deck's order)
+
+
+def _second_show():
+    ITEMS["202"] = {"ratingKey": "202", "type": "show", "title": "Slow Horses", "year": 2022, "summary": "Spies.",
+                    "leafCount": 2, "viewedLeafCount": 1, "librarySectionID": "2",
+                    "thumb": "/library/metadata/202/thumb/1", "art": "/library/metadata/202/art/1"}
+    ITEMS["221"] = {"ratingKey": "221", "type": "season", "title": "Season 1", "index": 1, "parentRatingKey": "202",
+                    "parentTitle": "Slow Horses", "leafCount": 2, "viewedLeafCount": 1, "thumb": "/library/metadata/221/thumb/1"}
+    for key, e, title, views in (("2211", 1, "Failure's Contagious", 1), ("2212", 2, "Work Drinks", 0)):
+        ITEMS[key] = {"ratingKey": key, "type": "episode", "title": title, "index": e, "parentIndex": 1,
+                      "parentRatingKey": "221", "grandparentRatingKey": "202", "grandparentTitle": "Slow Horses",
+                      "duration": 3_000_000, "viewOffset": 0, "viewCount": views,
+                      "thumb": f"/library/metadata/{key}/thumb/1", "grandparentThumb": "/library/metadata/202/thumb/1",
+                      "grandparentArt": "/library/metadata/202/art/1",
+                      "Media": [{"videoCodec": "h264", "duration": 3_000_000,
+                                 "Part": [{"key": f"/library/parts/{key}/1/file.mkv", "Stream": []}]}]}
+
+
+if LIVELY:
+    _second_show()
+    for _v in ITEMS.values():               # as long as the test video: watched to the end
+        if _v.get("type") == "episode":
+            _v["duration"] = _v["Media"][0]["duration"] = 5_000
+            _v["viewOffset"] = min(_v["viewOffset"], 2_000)
+
+
+def on_deck():
+    """Like Plex: films part-way through, and each show's episode in progress or next, the last watched first."""
+    out = [ITEMS["101"]] if ITEMS["101"].get("viewOffset") and not ITEMS["101"].get("viewCount") else []
+    for show in sorted(LAST_VIEWED, key=lambda k: -LAST_VIEWED[k]):
+        eps = sorted((v for v in ITEMS.values() if v.get("grandparentRatingKey") == show),
+                     key=lambda v: (v["parentIndex"], v["index"]))
+        nxt = next((v for v in eps if not v.get("viewCount")), None)
+        if nxt:
+            out.append(nxt)
+    return out
 
 
 # Music: Mira Vale (two albums, one without a cover) and The Low Tide.
@@ -274,6 +314,8 @@ class Handler(BaseHTTPRequestHandler):
                 items = [v for v in items if v["ratingKey"] == "101" and q["director"] == "501"]
             return self.mc(Metadata=sorted(items, key=lambda v: v["title"]))
         if path == "/library/onDeck":
+            if LIVELY:
+                return self.mc(Metadata=[brief(v) for v in on_deck()])
             return self.mc(Metadata=[brief(ITEMS[k]) for k in ("101", "2112", "2121")])
         if path.startswith("/library/metadata/"):
             parts = path.split("/")
@@ -306,12 +348,20 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/:/scrobble", "/:/unscrobble"):
             item = ITEMS[q["key"]]
             item["viewCount"] = 1 if path == "/:/scrobble" else 0
+            item["viewOffset"] = 0
+            if item.get("grandparentRatingKey"):
+                LAST_VIEWED[item["grandparentRatingKey"]] = max(LAST_VIEWED.values()) + 1
             self.log(f"SCROBBLE {q['key']} {item['viewCount']}")
             return self.reply(200, b"")
         if path == "/:/timeline":
             self.log(f"TIMELINE {q.get('ratingKey')} {q.get('state')} {q.get('time')} {q.get('duration')}")
-            if q.get("state") == "stopped":
+            if q.get("state") == "stopped" and not (LIVELY and ITEMS[q["ratingKey"]].get("viewCount")):
                 ITEMS[q["ratingKey"]]["viewOffset"] = int(q.get("time", 0))
+            # Like Plex: past 90%, it's watched.
+            if LIVELY and int(q.get("time", 0)) >= 0.9 * int(q.get("duration") or 1e12):
+                ITEMS[q["ratingKey"]].update(viewCount=1, viewOffset=0)
+            if ITEMS[q["ratingKey"]].get("grandparentRatingKey"):
+                LAST_VIEWED[ITEMS[q["ratingKey"]]["grandparentRatingKey"]] = max(LAST_VIEWED.values()) + 1
             return self.reply(200, b"")
         # What a browser gets (HLS), as Plex lays it out: a first playlist that
         # names a second one in a folder of its own.
@@ -344,6 +394,7 @@ def main():
     ap.add_argument("--media")
     ap.add_argument("--hls", help="a folder with index.m3u8 and its pieces, for watching in a browser")
     ap.add_argument("--off-deck", action="store_true")
+    ap.add_argument("--lively-deck", action="store_true", help="On Deck changes as you watch; a second show")
     args = ap.parse_args()
     global OFF_DECK
     OFF_DECK = args.off_deck

@@ -27,6 +27,8 @@ FocusScope {
     readonly property bool paused: mpv.paused
 
     signal closed(bool goHome)
+    // A film or episode from the library has stopped: to the end or not.
+    signal watched(var item, bool reachedEnd)
     signal failed(string message)          // it never opened
     // A video app's video: how far it got (every 15 s, and when it stops).
     property var video: null
@@ -261,6 +263,8 @@ FocusScope {
             // At the natural end, report the full runtime so Jellyfin marks it watched.
             const pos = reachedEnd && root.item.runtimeSeconds > 0 ? root.item.runtimeSeconds : lastPosition
             Library.reportStopped(root.item.itemId, pos)
+            if (root.opened)
+                root.watched(root.item, reachedEnd)
             root.item = null
             Display.restore()
             root.closed(root.goHomeAfter)

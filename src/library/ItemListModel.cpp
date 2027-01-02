@@ -58,6 +58,16 @@ QVariantMap ItemListModel::get(int row) const
     return m_items.at(row).toVariantMap();
 }
 
+int ItemListModel::indexOfSeries(const QString &seriesId, const QString &notId) const
+{
+    if (seriesId.isEmpty())
+        return -1;
+    for (int i = 0; i < m_items.size(); ++i)
+        if (m_items.at(i).seriesId == seriesId && m_items.at(i).id != notId)
+            return i;
+    return -1;
+}
+
 int ItemListModel::indexOf(const QString &itemId) const
 {
     for (int i = 0; i < m_items.size(); ++i)
