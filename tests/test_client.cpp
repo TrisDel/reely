@@ -327,6 +327,35 @@ private slots:
         QVERIFY(nextUp->get(0).value("progress").toDouble() > 0.4);
     }
 
+    // Back from watching: where the focus goes.
+    void homeFindsWhatWasWatched()
+    {
+        HomeModel home;
+        const auto episode = [](const char *id, const char *series) {
+            MediaItem m;
+            m.id = QString::fromLatin1(id);
+            m.type = QStringLiteral("Episode");
+            m.seriesId = QString::fromLatin1(series);
+            return m;
+        };
+        MediaItem film;
+        film.id = QStringLiteral("film");
+        film.type = QStringLiteral("Movie");
+        home.addRow("Continue Watching: Movies", 0, {})->setItems({film});
+        home.addRow("Continue Watching: Shows", 1, {})->setItems({episode("a3", "a"), episode("b7", "b")});
+        home.addRow("Next Up", 10, {})->setItems({episode("c2", "c"), episode("b8", "b"), episode("a4", "a")});
+        const auto at = [&home](const char *id, const char *series, bool finished) {
+            const QVariantMap m = home.find(QString::fromLatin1(id), QString::fromLatin1(series), finished);
+            return m.isEmpty() ? QStringLiteral("-") : QStringLiteral("%1,%2").arg(m["row"].toInt()).arg(m["index"].toInt());
+        };
+        QCOMPARE(at("b7", "b", false), QStringLiteral("1,1"));   // stopped half-way: the same one
+        QCOMPARE(at("b7", "b", true), QStringLiteral("2,1"));    // to the end: the next of that series
+        QCOMPARE(at("a3", "a", true), QStringLiteral("2,2"));
+        QCOMPARE(at("film", "", false), QStringLiteral("0,0"));
+        QCOMPARE(at("film", "", true), QStringLiteral("-"));     // a film to the end: nothing follows
+        QCOMPARE(at("z1", "z", true), QStringLiteral("-"));      // the series is done
+    }
+
     void recentlyAddedWhenAskedFor()
     {
         // home/recentlyAdded=true: one row per video library (no music; the

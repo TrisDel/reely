@@ -14,6 +14,15 @@ FocusScope {
     signal itemActivated(var item)
     signal itemPlay(var item)
     signal itemMenu(var item)
+    // Its items were loaded again (after watching something).
+    signal refreshed()
+
+    function select(index) {
+        if (index < 0 || index >= list.count) return
+        list.currentIndex = index
+        list.positionViewAtIndex(index, ListView.Beginning)
+        if (list.activeFocus) row.itemFocused(row.current())
+    }
 
     readonly property real cardHeight: landscape ? Theme.landscapeHeight : Theme.posterHeight
     height: header.height + 20 * Theme.s + cardHeight + 70 * Theme.s
@@ -87,6 +96,7 @@ FocusScope {
                 list.currentIndex = i >= 0 ? i : Math.min(list.keepIndex, list.count - 1)
                 list.positionViewAtIndex(list.currentIndex, ListView.Beginning)
                 if (list.activeFocus) row.itemFocused(row.current())
+                row.refreshed()
             }
         }
     }

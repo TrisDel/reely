@@ -5,6 +5,13 @@ Each release is delivered as `reely-X.Y.Z.tar.gz` (the source folder; a git
 (`reely X.Y.Z`) and shown on the web page. Releases up to 0.6.2 were called
 "reel".
 
+## 0.60.2
+- After an episode, the TV home puts the focus on the next one: watched to
+  the end, the next episode of that show is selected (in Next Up, usually),
+  so OK plays it. Stopped half-way, the same episode is selected, to go on
+  with it. Before, the focus stayed in Continue Watching, and in Next Up at
+  the place it had been, so you had to go down and then left.
+
 ## 0.60.1
 - "Restart to finish updating" goes away once the box has restarted. The
   note was written when a new Linux kernel was installed, and stayed until
